@@ -395,16 +395,6 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
     } catch (error) {
       console.warn('Falha ao carregar vínculos antigos de alunos:', error);
     }
-    try {
-      const legacyStudents = await listPersonalStudents();
-      legacyStudents.forEach((student: any) => {
-        if (student?.id && student.id !== uid && !alunosMap.has(student.id)) {
-          alunosMap.set(student.id, { ...student, uid: student.id });
-        }
-      });
-    } catch (error) {
-      console.warn('Falha ao carregar vínculos antigos de alunos:', error);
-    }
 
     const userDoc = await getDoc(doc(db, 'users', uid));
     const refIds: string[] = [];
