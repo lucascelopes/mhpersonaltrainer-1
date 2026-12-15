@@ -17,7 +17,26 @@ export type WorkoutExerciseDraft = {
   load: string;
   interval: string;
   videoUrl: string;
+  seriesValues?: { reps: string; load: string; interval: string }[];
 };
+
+function SeriesEditor({ exercise, onChange }: { exercise: WorkoutExerciseDraft; onChange: (next: WorkoutExerciseDraft) => void }) {
+  const [tab, setTab] = useState(0);
+  const count = Math.min(30, Math.max(1, Number.parseInt(exercise.sets, 10) || 1));
+  const values = Array.from({ length: count }, (_, i) => exercise.seriesValues?.[i] || { reps: exercise.reps, load: exercise.load, interval: exercise.interval });
+  const current = Math.min(tab, count - 1);
+  const change = (field: 'reps' | 'load' | 'interval', value: string) => {
+    const next = values.map((item, i) => i === current ? { ...item, [field]: value } : item);
+    const serialize = (key: 'reps' | 'load' | 'interval') => next.every(item => item[key] === next[0][key]) ? next[0][key] : next.map(item => item[key] || '-').join(' / ');
+    onChange({ ...exercise, seriesValues: next, reps: serialize('reps'), load: serialize('load'), interval: serialize('interval') });
+  };
+  return <div>
+    <div role="tablist" aria-label="Séries">{values.map((_, i) => <button type="button" role="tab" aria-selected={i === current} key={i} onClick={() => setTab(i)}>Série {i + 1}</button>)}</div>
+    <div className={styles.metrics} role="tabpanel">
+      {(['reps', 'load', 'interval'] as const).map(field => <label key={field}>{field === 'reps' ? 'Repetições' : field === 'load' ? 'Carga' : 'Descanso'}<input value={values[current][field]} onChange={e => change(field, e.target.value)} /></label>)}
+    </div>
+  </div>;
+}
 
 export type WorkoutTemplate = {
   title: string;
@@ -392,10 +411,8 @@ export default function WorkoutComposer({
                   <strong>{exercise.name}</strong>
                   <div className={styles.metrics}>
                     <label>Séries<input inputMode="numeric" value={exercise.sets} onChange={(event) => updateExercise(exercise.id, 'sets', event.target.value)} /></label>
-                    <label>Reps<input value={exercise.reps} onChange={(event) => updateExercise(exercise.id, 'reps', event.target.value)} /></label>
-                    <label>Carga<input inputMode="decimal" value={exercise.load} onChange={(event) => updateExercise(exercise.id, 'load', event.target.value)} placeholder="kg" /></label>
-                    <label>Descanso<input inputMode="numeric" value={exercise.interval} onChange={(event) => updateExercise(exercise.id, 'interval', event.target.value)} placeholder="seg" /></label>
                   </div>
+                  <SeriesEditor exercise={exercise} onChange={next => onExercisesChange(selectedExercises.map(item => item.id === exercise.id ? next : item))} />
                 </div>
                 <button
                   type="button"

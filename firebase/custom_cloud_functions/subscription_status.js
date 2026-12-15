@@ -1,6 +1,7 @@
 const functions = require("firebase-functions/v1");
 const cors = require("cors")({ origin: true });
 const admin = require("firebase-admin");
+if (!admin.apps.length) admin.initializeApp();
 const { getConfigValue } = require("./runtime_config");
 
 if (!admin.apps.length) {
@@ -57,20 +58,20 @@ exports.subscriptionStatus = functions
           });
         }
 
-        const { userId, subscriptionId, customerId } = req.body || {};
-        let subId = subscriptionId;
-        let custId = customerId;
-        let userEmail = "";
-
-        if (!subId && userId) {
-          const userSnap = await firestore.doc(`users/${userId}`).get();
-          if (userSnap.exists) {
-            const data = userSnap.data() || {};
-            subId = data.subscribeId || data.subscriptionId;
-            custId = custId || data.customer || data.customerId;
-            userEmail = data.email || "";
-          }
+        const bearer = /^Bearer (.+)$/.exec(req.get('Authorization') || '');
+        let identity;
+        try {
+          if (!bearer) throw new Error('missing token');
+          identity = await admin.auth().verifyIdToken(bearer[1], true);
+        } catch {
+          return res.status(401).json({ error: 'Autenticação necessária.' });
         }
+        const userSnap = await firestore.doc(`users/${identity.uid}`).get();
+        if (!userSnap.exists) return res.status(404).json({ error: 'Conta não encontrada.' });
+        const userData = userSnap.data() || {};
+        let subId = userData.subscribeId || userData.subscriptionId;
+        let custId = userData.customer || userData.customerId;
+        const userEmail = identity.email_verified ? identity.email || userData.email || '' : '';
 
         let subscription = null;
         if (subId) {
@@ -105,6 +106,12 @@ exports.subscriptionStatus = functions
 
         if (!subscription) {
           return res.status(200).json({ status: "not_found" });
+        }
+
+        const subscriptionCustomer = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer?.id;
+        if ((custId && subscriptionCustomer !== custId) ||
+            (!custId && (!userEmail || (await stripe.customers.retrieve(subscriptionCustomer)).email?.toLowerCase() !== userEmail.toLowerCase()))) {
+          return res.status(403).json({ error: 'Assinatura não pertence à conta.' });
         }
 
         return res.status(200).json(buildNormalized(subscription));

@@ -260,16 +260,31 @@ export async function cancelSubscription(
       : `${API_BASE_URL}/api/payments/cancel-subscription`;
     const response = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getFirebaseAuth().currentUser?.getIdToken() || ''}` },
       body: JSON.stringify({ subscriptionId }),
     });
 
-    if (!response.ok) throw new Error('Failed to cancel subscription');
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || 'Não foi possível cancelar a assinatura.');
+    }
 
     return { success: true, error: null };
   } catch (error: any) {
     return { success: false, error: error.message };
   }
+}
+
+export async function openBillingPortal(subscriptionId: string): Promise<string> {
+  const token = await getFirebaseAuth().currentUser?.getIdToken();
+  if (!token || !STRIPE_FUNCTIONS_BASE_URL) throw new Error('Entre na conta para gerenciar a cobrança.');
+  const response = await fetch(buildStripeFunctionUrl(STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT), {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ subscriptionId, action: 'portal' }),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.url) throw new Error(data.error || 'Não foi possível abrir o portal.');
+  return data.url;
 }
 
 export async function getSubscriptionStatus(
@@ -284,9 +299,11 @@ export async function getSubscriptionStatus(
     }
 
     if (STRIPE_FUNCTIONS_BASE_URL) {
+      const token = await getFirebaseAuth().currentUser?.getIdToken();
+      if (!token) throw new Error('Entre na conta para consultar a assinatura.');
       const response = await fetch(buildStripeFunctionUrl(STRIPE_SUBSCRIPTION_STATUS_ENDPOINT), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ userId }),
       });
       if (!response.ok) throw new Error('Failed to get subscription status');
@@ -521,3 +538,4 @@ export function formatCurrency(value: number, currency: string = 'BRL'): string 
     currency,
   }).format(value);
 }
+import { getFirebaseAuth } from './firebase';

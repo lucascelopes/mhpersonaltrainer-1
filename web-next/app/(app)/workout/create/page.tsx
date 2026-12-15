@@ -152,6 +152,7 @@ export default function WorkoutCreatePage() {
         repeticoes: selectedExercises.map((exercise) => exercise.reps),
         carga: selectedExercises.map((exercise) => exercise.load),
         intervalo: selectedExercises.map((exercise) => exercise.interval),
+        seriesValues: selectedExercises.map(exercise => exercise.seriesValues || []),
         videoUrls: selectedExercises.map((exercise) => exercise.videoUrl),
         fotoUrls: selectedExercises.map((exercise) => exercise.photoUrl),
         duracao,

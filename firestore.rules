@@ -124,8 +124,7 @@ service cloud.firestore {
         (
           (hasString(data, 'personalAccountId') && data.personalAccountId == request.auth.uid) ||
           (hasNestedPersonalId(data) && data.personalAccount.id == request.auth.uid) ||
-          (hasPersonalReference(data) && data.personalAccount == userPath(request.auth.uid)) ||
-          currentPersonalListsData(data)
+          (hasPersonalReference(data) && data.personalAccount == userPath(request.auth.uid))
         );
     }
 
@@ -153,7 +152,6 @@ service cloud.firestore {
         (
           request.auth.uid == uid ||
           isAdmin() ||
-          currentPersonalListsUser(uid) ||
           (userExists(uid) && linkedToCurrentPersonal(userData(uid)))
         );
     }
@@ -228,6 +226,10 @@ service cloud.firestore {
         request.auth.uid == uid &&
         request.resource.data.uid == uid &&
         !isTruthy(request.resource.data.admin) &&
+        !isTruthy(request.resource.data.assinatura) &&
+        !isTruthy(request.resource.data.planoChatGPT) &&
+        !(hasField(request.resource.data, 'stripeSubscriptionStatus') &&
+          request.resource.data.stripeSubscriptionStatus in ['active', 'trialing', 'past_due']) &&
         !(
           isTruthy(request.resource.data.professorAccount) &&
           (
@@ -241,7 +243,12 @@ service cloud.firestore {
     function safeOwnUserUpdate(uid) {
       return signedIn() &&
         request.auth.uid == uid &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['admin']) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'admin', 'academyAccount', 'assinatura', 'planoChatGPT', 'subscriptionStatus',
+          'statusAssinatura', 'stripeSubscriptionStatus', 'stripeCustomerId', 'customer',
+          'customerId', 'subscribeId', 'subscriptionId', 'stripePriceId',
+          'stripeCurrentPeriodEnd', 'stripeCancelAtPeriodEnd', 'stripeAtivo'
+        ]) &&
         !(
           request.resource.data.diff(resource.data).affectedKeys().hasAny(['accountType']) &&
           request.resource.data.accountType == 'personal' &&
@@ -257,7 +264,11 @@ service cloud.firestore {
     function safeManagedUserUpdate() {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
         'admin',
-        'professorAccount'
+        'professorAccount', 'accountType', 'academyAccount', 'assinatura',
+        'planoChatGPT', 'subscriptionStatus', 'statusAssinatura',
+        'stripeSubscriptionStatus', 'stripeCustomerId', 'customer', 'customerId',
+        'subscribeId', 'subscriptionId', 'stripePriceId', 'stripeCurrentPeriodEnd',
+        'stripeCancelAtPeriodEnd', 'stripeAtivo'
       ]);
     }
 

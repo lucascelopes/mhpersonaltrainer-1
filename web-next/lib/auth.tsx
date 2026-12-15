@@ -186,7 +186,7 @@ const mapUserData = (uid: string, data: Record<string, any>): User => ({
   genero: data.genero,
   createdTime: data.created_time?.toDate?.() || new Date(),
   lastActiveTime: data.last_active_time?.toDate?.(),
-  professorAccount: toBool(data.professorAccount),
+  professorAccount: !(data.accountType === 'aluno' || data.personalAccountId || data.personalAccount) && toBool(data.professorAccount),
   admin: toBool(data.admin),
   academyAccount: toBool(data.academyAccount),
   assinatura: toBool(data.assinatura),
@@ -281,6 +281,26 @@ const fetchUserDoc = async (uid: string): Promise<User | null> => {
   }
   const data = userDoc.data();
   let user = mapUserData(uid, data);
+  const isStudentAccount = data.accountType === 'aluno' || !!data.personalAccountId ||
+    !!data.personalAccount || !!data.nameDoSeuPersonal;
+  if (!isStudentAccount && !user.professorAccount) {
+    try {
+      const [nestedPersonal, legacyPersonal] = await Promise.all([
+        getDocs(query(collection(db, 'users', uid, 'personalAccount'), limit(1))),
+        getDocs(query(collection(db, 'professorAccount'), where('uid', '==', uid), limit(1))),
+      ]);
+      if (!nestedPersonal.empty || !legacyPersonal.empty) {
+        user = { ...user, professorAccount: true };
+        const legacyCode = nestedPersonal.docs[0]?.data()?.codigoPersonal ??
+          legacyPersonal.docs[0]?.data()?.codigoPersonal;
+        if (isMissingCode(user.codigoPersonal) && !isMissingCode(legacyCode)) {
+          user = { ...user, codigoPersonal: legacyCode };
+        }
+      }
+    } catch (error) {
+      console.warn('Could not resolve legacy personal account:', error);
+    }
+  }
   if (user.professorAccount) {
     const resolved = await resolvePersonalCode(uid, data.codigoPersonal);
     if (resolved.code !== null) {

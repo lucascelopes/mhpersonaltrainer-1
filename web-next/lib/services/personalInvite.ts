@@ -60,3 +60,10 @@ export async function claimPersonalInvite(code: string): Promise<void> {
   const result = await call({ code });
   if (!result.data?.linked) throw new Error('Invite link did not complete.');
 }
+
+
+export async function listPersonalStudents(): Promise<any[]> {
+  const call = httpsCallable<void, any[]>(inviteFunctions(), 'listPersonalStudents');
+  const result = await call();
+  return Array.isArray(result.data) ? result.data : [];
+}

@@ -2,7 +2,7 @@
   "expo": {
     "name": "MH Personal Trainer",
     "slug": "mh-personal-trainer",
-    "version": "8.9.72",
+    "version": "8.9.73",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -20,7 +20,7 @@
       "infoPlist": {
         "NSMotionUsageDescription": "Permita acesso ao sensor de movimento para contar seus passos e corridas no app."
       },
-      "buildNumber": "142"
+      "buildNumber": "143"
     },
     "android": {
       "adaptiveIcon": {
@@ -30,7 +30,7 @@
       "backgroundColor": "#1D2428",
       "package": "com.mycompany.mfitfitnessapp",
       "edgeToEdgeEnabled": true,
-      "versionCode": 142,
+      "versionCode": 143,
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.ACTIVITY_RECOGNITION"

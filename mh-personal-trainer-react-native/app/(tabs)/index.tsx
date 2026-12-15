@@ -30,6 +30,7 @@ import { Pedometer } from 'expo-sensors';
 import { addDoc, collection, doc, getDoc, getDocs, increment, limit, orderBy, query, setDoc, updateDoc } from 'firebase/firestore';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAuthStore } from '../../src/store/authStore';
+import { claimPersonalInvite } from '../../src/services/personalInvite';
 import { useResponsive } from '../../src/hooks/useResponsive';
 import { useAiAccessStatus } from '../../src/hooks/useAiAccessStatus';
 import { useDashboardData } from '../../src/hooks/useDashboardData';
@@ -3026,6 +3027,9 @@ function ChatGPTPlanHomeScreen({ padding, refreshing, onRefresh }: BaseHomeProps
 
 function SuspendedHomeScreen({ padding, refreshing, onRefresh }: BaseHomeProps) {
   const { colors, typography, spacing, borderRadius } = useTheme();
+  const { user, setUser } = useAuthStore();
+  const [recoveryCode, setRecoveryCode] = useState('');
+  const [recovering, setRecovering] = useState(false);
 
   return (
     <ScrollView
@@ -3050,6 +3054,16 @@ function SuspendedHomeScreen({ padding, refreshing, onRefresh }: BaseHomeProps) 
               size="large"
               style={{ marginTop: spacing.lg }}
             />
+            <TextInput value={recoveryCode} onChangeText={setRecoveryCode} keyboardType="number-pad" maxLength={10} placeholder="Código do novo personal" placeholderTextColor={colors.secondaryText} style={{ marginTop: spacing.lg, minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: borderRadius.md, paddingHorizontal: spacing.md, color: colors.primaryText }} />
+            <Button title={recovering ? 'Vinculando...' : 'Recuperar vínculo com personal'} disabled={recovering || !/^\d{1,10}$/.test(recoveryCode.trim())} onPress={() => {
+              if (!user) return;
+              setRecovering(true);
+              void claimPersonalInvite(recoveryCode).then(() => {
+                setUser({ ...user, codigoPersonal: Number(recoveryCode), acessoSuspenso: false });
+                showAlert('Vínculo recuperado', 'Seu acesso foi reativado.');
+                router.replace('/(tabs)');
+              }).catch(error => showAlert('Não foi possível recuperar', error?.message || 'Confira o código e tente novamente.')).finally(() => setRecovering(false));
+            }} size="large" style={{ marginTop: spacing.md }} />
           </View>
         </View>
       </SafeAreaView>
