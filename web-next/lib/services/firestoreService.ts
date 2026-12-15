@@ -381,10 +381,14 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
     });
   };
 
-    const linkedStudents = await getDocs(
-      query(usersRef, where('personalAccountId', '==', uid), limit(200))
-    );
-    linkedStudents.forEach(addAluno);
+    try {
+      const linkedStudents = await getDocs(
+        query(usersRef, where('personalAccountId', '==', uid), limit(200))
+      );
+      linkedStudents.forEach(addAluno);
+    } catch (error) {
+      console.warn('Falha ao carregar alunos vinculados diretamente:', error);
+    }
     try {
       const legacyStudents = await listPersonalStudents();
       legacyStudents.forEach((student: any) => {
@@ -416,24 +420,28 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
     }
 
     const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
-    const personalSnapshot = await getDocs(personalAccountRef);
-    personalSnapshot.forEach((docItem) => {
-      const data = docItem.data();
-      if (Array.isArray(data.userList)) {
-        appendRefs(data.userList);
-      }
-    });
+    try {
+      const personalSnapshot = await getDocs(personalAccountRef);
+      personalSnapshot.forEach((docItem) => {
+        const data = docItem.data();
+        if (Array.isArray(data.userList)) appendRefs(data.userList);
+      });
+    } catch (error) {
+      console.warn('Falha ao carregar referências do personal:', error);
+    }
 
     const professorAccountRef = collection(db, 'professorAccount');
-    const professorSnapshot = await getDocs(
-      query(professorAccountRef, where('uid', '==', uid), limit(1))
-    );
-    professorSnapshot.forEach((docItem) => {
-      const data = docItem.data();
-      if (Array.isArray(data.userList)) {
-        appendRefs(data.userList);
-      }
-    });
+    try {
+      const professorSnapshot = await getDocs(
+        query(professorAccountRef, where('uid', '==', uid), limit(1))
+      );
+      professorSnapshot.forEach((docItem) => {
+        const data = docItem.data();
+        if (Array.isArray(data.userList)) appendRefs(data.userList);
+      });
+    } catch (error) {
+      console.warn('Falha ao carregar referências antigas do personal:', error);
+    }
 
     if (refIds.length > 0) {
       const uniqueRefs = Array.from(new Set(refIds));
