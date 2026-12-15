@@ -22,8 +22,10 @@ interface ExerciseCardProps {
   onDragHandlePressIn?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  onVideoPress?: () => void;
   showActions?: boolean;
   isCompleted?: boolean;
+  isSkipped?: boolean;
   isActive?: boolean;
   hideAdditionalInfo?: boolean;
 }
@@ -38,8 +40,10 @@ export function ExerciseCard({
   onDragHandlePressIn,
   onEdit,
   onDelete,
+  onVideoPress,
   showActions = false,
   isCompleted = false,
+  isSkipped = false,
   isActive = false,
   hideAdditionalInfo = false,
 }: ExerciseCardProps) {
@@ -59,6 +63,7 @@ export function ExerciseCard({
           borderWidth: isActive ? 2 : 0,
         },
         isCompleted && styles.completedContainer,
+        isSkipped && styles.skippedContainer,
       ]}
       onPress={onPress}
       onLongPress={onLongPress}
@@ -180,10 +185,14 @@ export function ExerciseCard({
       </View>
 
       {!hideAdditionalInfo && exercise.videoUrl && (
-        <View style={[styles.videoIndicator, { backgroundColor: colors.primary + '15' }]}>
+        <TouchableOpacity
+          style={[styles.videoIndicator, { backgroundColor: colors.primary + '15' }]}
+          onPress={onVideoPress || onPress}
+          disabled={!onVideoPress && !onPress}
+        >
           <Ionicons name="play-circle-outline" size={14} color={colors.primary} />
           <Text style={[styles.videoText, { color: colors.primary }]}>Vídeo</Text>
-        </View>
+        </TouchableOpacity>
       )}
     </TouchableOpacity>
   );
@@ -197,6 +206,9 @@ const styles = StyleSheet.create({
   },
   completedContainer: {
     opacity: 0.7,
+  },
+  skippedContainer: {
+    opacity: 0.55,
   },
   content: {
     flexDirection: 'row',

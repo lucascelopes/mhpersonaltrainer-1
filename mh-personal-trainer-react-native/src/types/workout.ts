@@ -6,6 +6,7 @@ export interface Exercise {
   videoUrl1080?: string;
   videoUrl720?: string;
   fotoDoTreino?: string;
+  gifUrl?: string;
   seriesRep?: number;
   carga?: number;
   intervalo?: number;
@@ -26,6 +27,12 @@ export interface Workout {
 
 export type WorkoutMetricValue = number | string;
 
+export interface WorkoutSetDetail {
+  repeticoes: WorkoutMetricValue;
+  carga?: WorkoutMetricValue;
+  intervalo?: WorkoutMetricValue;
+}
+
 export interface UserWorkout {
   id: string;
   nomeDoTreino: string;
@@ -35,6 +42,13 @@ export interface UserWorkout {
   repeticoes?: WorkoutMetricValue[];
   carga?: WorkoutMetricValue[];
   intervalo?: WorkoutMetricValue[];
+  exerciseConfigs?: WorkoutExercise[];
+  personalId?: string;
+  lastSessionAt?: Date;
+  lastSessionStatus?: 'completed' | 'not_completed' | 'partial';
+  lastSessionRemainingExercises?: number;
+  lastSessionSkippedExercisesCount?: number;
+  lastSessionSkippedExerciseIds?: string[];
   videoUrls?: string[];
   arquivos?: boolean;
   diasDaSemana?: string[];
@@ -52,6 +66,7 @@ export interface AerobicWorkout {
   aquecimento?: string;
   voltaacalma?: string;
   observacoes?: string;
+  personalId?: string;
   data?: Date;
   createdAt?: Date;
   updatedAt?: Date;
@@ -73,6 +88,19 @@ export interface WorkoutExercise {
   intervalo?: WorkoutMetricValue;
   observacao?: string;
   videoUrl?: string;
+  gifUrl?: string;
+  mediaType?: 'video' | 'gif';
+  extraFields?: WorkoutExerciseExtraField[];
+  seriesDetalhes?: WorkoutSetDetail[];
+  personalId?: string;
+  skipped?: boolean;
+}
+
+export interface WorkoutExerciseExtraField {
+  key: string;
+  label: string;
+  value: WorkoutMetricValue;
+  unit: string;
 }
 
 export interface WorkoutRoutine {
@@ -120,6 +148,7 @@ export interface ExerciseProgress {
   exerciseId: string;
   sets: SetProgress[];
   completed: boolean;
+  skipped?: boolean;
 }
 
 export interface SetProgress {
