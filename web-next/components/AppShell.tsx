@@ -28,11 +28,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className={clsx('app-shell', { 'app-shell-personal': isPersonal, 'app-shell-academy': role === 'academy' })}>
+    <div className={clsx('app-shell', { 'app-shell-personal': isPersonal, 'app-shell-academy': role === 'academy', 'app-shell-admin': isAdmin })}>
       <AppSidebar />
       <main className={clsx('app-content', { 'app-content-personal': isPersonal })}>{children}</main>
       {isPersonal ? <PersonalBottomNav /> : null}
       {role === 'academy' ? <RoleBottomNav role="academy" /> : null}
+      {isAdmin ? <RoleBottomNav role="admin" /> : null}
       <ChatWidget />
       <ToastCenter />
       {isAdmin ? <AdminProfileCompletionSheet /> : null}

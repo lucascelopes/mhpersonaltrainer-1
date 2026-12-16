@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/auth';
 import ThemeToggle from '@/components/ThemeToggle';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
 import type { UserRole } from '@/lib/types/user';
-import { Star } from '@phosphor-icons/react';
+import { Barbell, Bell, Buildings, CalendarDots, ChartBar, ChatCircleDots, ClipboardText, CurrencyDollar, FileText, House, Lifebuoy, Sparkle, SquaresFour, Star, UserCircle, UsersThree } from '@phosphor-icons/react';
 
 type SidebarItem = {
   href: string;
@@ -137,6 +137,25 @@ function SidebarPremiumStar() {
   return <Star weight="fill" aria-hidden="true" />;
 }
 
+function SidebarIcon({ href }: { href: string }) {
+  const Icon = href.includes('workout') ? Barbell
+    : href.includes('student') ? UsersThree
+    : href.includes('academy') ? Buildings
+    : href.includes('schedule') || href.includes('agenda') ? CalendarDots
+    : href.includes('evaluation') ? ClipboardText
+    : href.includes('document') ? FileText
+    : href.includes('financeiro') || href.includes('billing') ? CurrencyDollar
+    : href.includes('notification') ? Bell
+    : href.includes('chat') ? ChatCircleDots
+    : href.includes('support') ? Lifebuoy
+    : href.includes('/ai') ? Sparkle
+    : href.includes('progress') || href.includes('dashboard') ? ChartBar
+    : href.includes('profile') ? UserCircle
+    : href === '/app' || href === '/admin' ? House
+    : SquaresFour;
+  return <Icon size={18} weight="duotone" aria-hidden="true" />;
+}
+
 export default function AppSidebar() {
   const pathname = usePathname();
   const { user, role: rawRole, logout } = useAuth();
@@ -261,6 +280,7 @@ export default function AppSidebar() {
                   : pathname === item.href;
                 return (
                   <Link key={item.href} href={item.href} className={clsx('sidebar-link', { active: isActive })}>
+                    <span className="sidebar-link-icon"><SidebarIcon href={item.href} /></span>
                     <span>{item.label}</span>
                     {item.premium && !hasPremium ? (
                       <span className="sidebar-link-premium" title="Recurso premium">
@@ -281,7 +301,7 @@ export default function AppSidebar() {
         <ThemeToggle compact iconOnly className="sidebar-theme-toggle" />
       </div>
       <div className="sidebar-footer">
-        <span>Versao 8.9.42+111</span>
+        <span>Versão web 8.9.74</span>
         <span>Desenvolvido por Nagazaki Software</span>
       </div>
     </aside>

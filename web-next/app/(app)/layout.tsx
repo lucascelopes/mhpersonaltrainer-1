@@ -4,6 +4,7 @@ import AppShell from '@/components/AppShell';
 import '@/components/RoleBottomNav.css';
 import './student-dark-surfaces.css';
 import './personal-portal-dark-theme.css';
+import './app-refresh.css';
 
 export const metadata: Metadata = {
   robots: {
