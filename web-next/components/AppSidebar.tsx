@@ -7,7 +7,7 @@ import BrandLockup from '@/components/BrandLockup';
 import { useAuth } from '@/lib/auth';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
 import type { UserRole } from '@/lib/types/user';
-import { Barbell, Bell, Buildings, CalendarDots, ChartBar, ChatCircleDots, ClipboardText, CurrencyDollar, FileText, House, Lifebuoy, Sparkle, SquaresFour, Star, UserCircle, UsersThree } from '@phosphor-icons/react';
+import { Barbell, Bell, BookOpen, Buildings, CalendarDots, ChartBar, ChatCircleDots, ClipboardText, CreditCard, CurrencyDollar, FileText, GearSix, Heart, House, Lifebuoy, Sparkle, SquaresFour, Star, UserCircle, UsersThree } from '@phosphor-icons/react';
 
 type SidebarItem = {
   href: string;
@@ -48,6 +48,14 @@ const personalSections: SidebarSection[] = [
       { href: '/profile/subscription', label: 'Assinatura' },
       { href: '/settings', label: 'Configurações' },
       { href: '/help', label: 'Ajuda e suporte' },
+    ],
+  },
+  {
+    title: 'Ferramentas',
+    items: [
+      { href: '/ai', label: 'MH Assistente', premium: true },
+      { href: '/ai/assistant', label: 'Assistente' },
+      { href: '/ai/image-analysis', label: 'Análise de imagem', premium: true },
     ],
   },
 ];
@@ -138,7 +146,9 @@ function SidebarPremiumStar() {
 }
 
 function SidebarIcon({ href }: { href: string }) {
-  const Icon = href.includes('workout') ? Barbell
+  const Icon = href.includes('workout/categories') ? BookOpen
+    : href.includes('aerobico') ? Heart
+    : href.includes('workout') ? Barbell
     : href.includes('student') ? UsersThree
     : href.includes('academy') ? Buildings
     : href.includes('schedule') || href.includes('agenda') ? CalendarDots
@@ -146,9 +156,12 @@ function SidebarIcon({ href }: { href: string }) {
     : href.includes('document') ? FileText
     : href.includes('financeiro') || href.includes('billing') ? CurrencyDollar
     : href.includes('notification') ? Bell
+    : href.includes('feedback') ? Star
     : href.includes('chat') ? ChatCircleDots
-    : href.includes('support') ? Lifebuoy
+    : href.includes('support') || href.includes('help') ? Lifebuoy
     : href.includes('/ai') ? Sparkle
+    : href.includes('settings') ? GearSix
+    : href.includes('subscription') ? CreditCard
     : href.includes('progress') || href.includes('dashboard') ? ChartBar
     : href.includes('profile') ? UserCircle
     : href === '/app' || href === '/admin' ? House
