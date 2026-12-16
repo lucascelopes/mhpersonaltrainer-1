@@ -128,25 +128,6 @@ service cloud.firestore {
         );
     }
 
-    function currentPersonalListHas(values) {
-      return signedIn() &&
-        userExists(request.auth.uid) &&
-        hasField(userData(request.auth.uid), 'alunos') &&
-        userData(request.auth.uid).alunos is list &&
-        userData(request.auth.uid).alunos.hasAny(values);
-    }
-
-    function currentPersonalListsUser(uid) {
-      return isExplicitPersonal(request.auth.uid) &&
-        currentPersonalListHas([uid, userPath(uid)]);
-    }
-
-    function currentPersonalListsData(data) {
-      return isExplicitPersonal(request.auth.uid) &&
-        hasString(data, 'uid') &&
-        currentPersonalListHas([data.uid, userPath(data.uid)]);
-    }
-
     function canAccessUser(uid) {
       return signedIn() &&
         (

@@ -6,6 +6,7 @@ const { getConfigValue } = require("./runtime_config");
 
 const stripeSecret =
   process.env.STRIPE_SECRET_KEY ||
+  process.env.STRIPE_LIVE_SECRET_KEY ||
   getConfigValue(["stripe", "secret"], "") ||
   "";
 

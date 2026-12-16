@@ -11,6 +11,7 @@ if (!admin.apps.length) {
 const firestore = admin.firestore();
 const stripeSecret =
   process.env.STRIPE_SECRET_KEY ||
+  process.env.STRIPE_LIVE_SECRET_KEY ||
   getConfigValue(["stripe", "secret"], "") ||
   "";
 
