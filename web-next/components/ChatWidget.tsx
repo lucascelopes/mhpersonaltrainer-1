@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChatCircleDots } from '@phosphor-icons/react';
 import { useAuth } from '@/lib/auth';
 import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
 import {
@@ -826,7 +827,8 @@ export default function ChatWidget() {
         onClick={() => setOpen((value) => !value)}
         aria-label="Abrir chat"
       >
-        Chat
+        <ChatCircleDots size={20} aria-hidden="true" />
+        <span>Chat</span>
       </button>
       {open && (
         <div className="chat-widget-panel">

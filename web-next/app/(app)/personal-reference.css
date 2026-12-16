@@ -243,6 +243,176 @@
   line-height: 1.15;
 }
 
+.app-shell-personal .personal-panel {
+  gap: 22px;
+}
+
+.app-shell-personal .personal-home-intro {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+  padding: 26px 28px;
+  border: 1px solid #dce7ee;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 10px 28px rgba(31, 57, 79, 0.055);
+}
+
+.app-shell-personal .personal-home-intro-copy {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.app-shell-personal .personal-home-intro h1 {
+  color: #14344e;
+  font-size: clamp(1.75rem, 1.35rem + 1.4vw, 2.4rem);
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+
+.app-shell-personal .personal-home-intro-copy > p:last-of-type {
+  color: #66778a;
+  font-size: 0.94rem;
+}
+
+.app-shell-personal .personal-home-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.app-shell-personal .personal-home-code-button,
+.app-shell-personal .personal-home-plan {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid #dce7ee;
+  background: #f3f8fb;
+  color: #164a68;
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.app-shell-personal .personal-home-code-button {
+  cursor: pointer;
+}
+
+.app-shell-personal .personal-home-code-button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.app-shell-personal .personal-home-code-button span {
+  color: #6a7c8d;
+  font-weight: 500;
+}
+
+.app-shell-personal .personal-home-copy-feedback {
+  color: #136b4b;
+  font-size: 0.75rem;
+}
+
+.app-shell-personal .personal-home-intro-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.app-shell-personal .personal-home-intro-actions .button {
+  white-space: nowrap;
+}
+
+.app-shell-personal .personal-home-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.app-shell-personal .personal-home-stat {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 18px 20px;
+  border: 1px solid #dce7ee;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(31, 57, 79, 0.045);
+  color: #18354c;
+}
+
+.app-shell-personal .personal-home-stat span {
+  color: #52687b;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.app-shell-personal .personal-home-stat strong {
+  font-size: clamp(1.5rem, 1.1rem + 1vw, 2rem);
+  line-height: 1.05;
+}
+
+.app-shell-personal .personal-home-stat small {
+  color: #8492a0;
+  font-size: 0.72rem;
+}
+
+.app-shell-personal .personal-home-quick-card {
+  gap: 14px;
+}
+
+.app-shell-personal .personal-home-quick-card .personal-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  overflow: visible;
+}
+
+.app-shell-personal .personal-home-quick-card .personal-quick-item {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  min-height: 112px;
+  padding: 16px;
+  border: 1px solid #dce7ee;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(31, 57, 79, 0.045);
+  color: #173952;
+}
+
+.app-shell-personal .personal-home-quick-card .personal-quick-item::after {
+  display: none;
+}
+
+.app-shell-personal .personal-home-quick-card .personal-quick-item svg {
+  color: #177ca3;
+  margin-bottom: 4px;
+}
+
+.app-shell-personal .personal-home-quick-card .personal-quick-item strong {
+  font-size: 0.91rem;
+}
+
+.app-shell-personal .personal-home-quick-card .personal-quick-item span {
+  font-size: 0.76rem;
+  line-height: 1.3;
+}
+
+.app-shell-personal .chat-fab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
 @media (max-width: 1250px) {
   .app-shell-personal .student-profile-hero-main {
     grid-template-columns: auto minmax(0, 1fr);
@@ -325,6 +495,19 @@
     padding: 22px 16px calc(112px + env(safe-area-inset-bottom));
   }
 
+  .app-shell-personal .personal-home-intro {
+    padding: 20px;
+    align-items: flex-start;
+  }
+
+  .app-shell-personal .personal-home-intro-actions {
+    flex-direction: column;
+  }
+
+  .app-shell-personal .personal-home-quick-card .personal-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .app-shell-personal .personal-bottom-nav {
     background: #fff;
     border: 1px solid #dce5ed;
@@ -350,9 +533,80 @@
     background: #d5eef6;
     color: #0e5d80;
   }
+
+  .app-shell-personal .chat-fab {
+    width: 48px;
+    height: 48px;
+    display: grid;
+    place-items: center;
+    right: 16px;
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    padding: 0;
+    border-radius: 50%;
+    box-shadow: 0 8px 20px rgba(10, 55, 80, 0.22);
+  }
+
+  .app-shell-personal .chat-fab span {
+    display: none;
+  }
 }
 
 @media (max-width: 640px) {
+  .app-shell-personal .personal-panel {
+    gap: 18px;
+  }
+
+  .app-shell-personal .personal-home-intro {
+    display: grid;
+    gap: 17px;
+    padding: 19px;
+    border-radius: 18px;
+  }
+
+  .app-shell-personal .personal-home-intro h1 {
+    font-size: 1.72rem;
+  }
+
+  .app-shell-personal .personal-home-intro-copy > p:last-of-type {
+    font-size: 0.87rem;
+  }
+
+  .app-shell-personal .personal-home-intro-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-shell-personal .personal-home-intro-actions .button {
+    min-width: 0;
+    padding: 9px 10px;
+  }
+
+  .app-shell-personal .personal-home-stats {
+    gap: 8px;
+  }
+
+  .app-shell-personal .personal-home-stat {
+    padding: 12px 10px;
+    border-radius: 14px;
+  }
+
+  .app-shell-personal .personal-home-stat strong {
+    font-size: 1.65rem;
+  }
+
+  .app-shell-personal .personal-home-stat small {
+    display: none;
+  }
+
+  .app-shell-personal .personal-home-quick-card .personal-quick-grid {
+    gap: 9px;
+  }
+
+  .app-shell-personal .personal-home-quick-card .personal-quick-item {
+    min-height: 105px;
+    padding: 12px;
+  }
+
   .app-shell-personal .student-profile-hero-main {
     grid-template-columns: 1fr;
   }
