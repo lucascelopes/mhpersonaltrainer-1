@@ -320,6 +320,11 @@ async function getCodigoPersonal(uid: string): Promise<string | null> {
   try {
     const db = getFirebaseDb();
 
+    const userSnap = await getDoc(doc(db, 'users', uid));
+    if (userSnap.exists() && isValidPersonalCode(userSnap.data().codigoPersonal)) {
+      return String(userSnap.data().codigoPersonal);
+    }
+
     const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
     const personalSnapshot = await getDocs(personalAccountRef);
     if (!personalSnapshot.empty) {
@@ -337,14 +342,6 @@ async function getCodigoPersonal(uid: string): Promise<string | null> {
       const code = professorSnapshot.docs[0].data().codigoPersonal;
       if (isValidPersonalCode(code)) {
         return String(code);
-      }
-    }
-
-    const userSnap = await getDoc(doc(db, 'users', uid));
-    if (userSnap.exists()) {
-      const data = userSnap.data();
-      if (isValidPersonalCode(data.codigoPersonal)) {
-        return String(data.codigoPersonal);
       }
     }
 

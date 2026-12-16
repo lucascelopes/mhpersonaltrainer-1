@@ -1,3 +1,4 @@
+const { randomInt } = require('node:crypto');
 const functions = require('firebase-functions/v1');
 const { getAuth } = require('firebase-admin/auth');
 const { FieldValue, getFirestore } = require('firebase-admin/firestore');
@@ -266,8 +267,55 @@ function hasOwnStudentLink(data) {
   return Boolean(data.personalAccountId || data.personalAccount?.id || data.nameDoSeuPersonal || data.accountType === 'aluno');
 }
 
+async function ensurePersonalCode(_data, context) {
+  const uid = context.auth?.uid;
+  if (!uid) throw new functions.https.HttpsError('unauthenticated', 'Entre na conta profissional.');
+  const db = getFirestore();
+  const ownerRef = db.collection('users').doc(uid);
+  const ownerSnap = await ownerRef.get();
+  const owner = ownerSnap.data() || {};
+  if (!ownerSnap.exists || !enabled(owner.professorAccount) || enabled(owner.admin) || hasOwnStudentLink(owner)) {
+    throw new functions.https.HttpsError('permission-denied', 'Esta conta não pode criar convites.');
+  }
+  if (owner.codigoPersonal) return { code: parseCode(owner.codigoPersonal).numeric };
+
+  const nested = await ownerRef.collection('personalAccount').limit(1).get();
+  const legacy = nested.docs[0]?.data()?.codigoPersonal
+    ? null
+    : await db.collection('professorAccount').where('uid', '==', uid).limit(1).get();
+  const previous = nested.docs[0]?.data()?.codigoPersonal ?? legacy?.docs[0]?.data()?.codigoPersonal;
+  if (previous) {
+    const code = parseCode(previous).numeric;
+    await ownerRef.update({ codigoPersonal: code });
+    return { code };
+  }
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const code = randomInt(100000, 1000000);
+    const codeRef = db.collection('personalCodes').doc(String(code));
+    const reserved = await db.runTransaction(async (transaction) => {
+      const current = await transaction.get(ownerRef);
+      if (current.data()?.codigoPersonal) return { code: parseCode(current.data().codigoPersonal).numeric };
+      const reservation = await transaction.get(codeRef);
+      const existing = await transaction.get(
+        db.collection('users').where('codigoPersonal', 'in', [code, String(code)]).limit(1)
+      );
+      const oldPersonal = await transaction.get(
+        db.collection('professorAccount').where('codigoPersonal', 'in', [code, String(code)]).limit(1)
+      );
+      if (reservation.exists || !existing.empty || !oldPersonal.empty) return null;
+      transaction.create(codeRef, { uid, code, createdAt: FieldValue.serverTimestamp() });
+      transaction.update(ownerRef, { codigoPersonal: code });
+      return { code };
+    });
+    if (reserved) return reserved;
+  }
+  throw new functions.https.HttpsError('resource-exhausted', 'Não foi possível criar um código. Tente novamente.');
+}
+
 exports.previewPersonalInvite = functions.region(REGION).https.onCall(previewPersonalInvite);
 exports.registerStudentWithInvite = functions.region(REGION).https.onCall(registerStudentWithInvite);
 exports.claimPersonalInvite = functions.region(REGION).https.onCall(claimPersonalInvite);
 exports.listPersonalStudents = functions.region(REGION).https.onCall(listPersonalStudents);
+exports.ensurePersonalCode = functions.region(REGION).https.onCall(ensurePersonalCode);
 exports._test = { parseCode, isPremium, findPersonal, linkedStudentCount, listPersonalStudents };

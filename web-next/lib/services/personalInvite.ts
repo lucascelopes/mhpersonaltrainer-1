@@ -67,3 +67,12 @@ export async function listPersonalStudents(): Promise<any[]> {
   const result = await call();
   return Array.isArray(result.data) ? result.data : [];
 }
+
+export async function ensurePersonalCode(): Promise<number> {
+  const call = httpsCallable<void, { code: number }>(inviteFunctions(), 'ensurePersonalCode');
+  const result = await call();
+  if (!Number.isSafeInteger(result.data?.code) || result.data.code <= 0) {
+    throw new Error('Código de convite indisponível.');
+  }
+  return result.data.code;
+}

@@ -30,7 +30,7 @@ import { auth, db } from './firebaseClient';
 import type { AuthState, User, UserRole } from './types/user';
 import { firestoreService } from './services/firestoreService';
 import { notifyUserLoginSecurityAlert } from './services/notificationCenter';
-import { inviteErrorMessage, registerStudentWithInvite } from './services/personalInvite';
+import { ensurePersonalCode, inviteErrorMessage, registerStudentWithInvite } from './services/personalInvite';
 import { academyRegistrationErrorMessage, registerAcademyWithCode } from './services/academyRegistration';
 
 interface AuthContextValue extends AuthState {
@@ -302,12 +302,16 @@ const fetchUserDoc = async (uid: string): Promise<User | null> => {
     }
   }
   if (user.professorAccount) {
-    const resolved = await resolvePersonalCode(uid, data.codigoPersonal);
-    if (resolved.code !== null) {
-      user = { ...user, codigoPersonal: resolved.code };
-      if (resolved.needsSync) {
-        await updateDoc(doc(db, 'users', uid), { codigoPersonal: resolved.code });
+    try {
+      const resolved = await resolvePersonalCode(uid, data.codigoPersonal);
+      if (resolved.code !== null) {
+        user = { ...user, codigoPersonal: resolved.code };
+        if (resolved.needsSync) {
+          await updateDoc(doc(db, 'users', uid), { codigoPersonal: resolved.code });
+        }
       }
+    } catch (error) {
+      console.warn('Could not resolve personal code:', error);
     }
   }
   return user;
@@ -381,9 +385,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
 
           if (userData.professorAccount && isMissingCode(userData.codigoPersonal)) {
-            const personalCode = await generateUniqueCode('codigoPersonal', 4);
-            updates.codigoPersonal = personalCode;
-            nextUser = { ...nextUser, codigoPersonal: personalCode };
+            try {
+              const personalCode = await ensurePersonalCode();
+              nextUser = { ...nextUser, codigoPersonal: personalCode };
+            } catch (error) {
+              console.warn('Could not create personal code:', error);
+            }
           }
 
           setUserState(nextUser);
