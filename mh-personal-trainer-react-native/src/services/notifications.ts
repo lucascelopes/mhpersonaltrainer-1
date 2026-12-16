@@ -55,14 +55,13 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
     try {
       const projectId =
         Constants.easConfig?.projectId ??
-        Constants.expoConfig?.extra?.eas?.projectId ??
-        process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+        Constants.expoConfig?.extra?.eas?.projectId;
 
       if (projectId) {
         token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
       } else {
         console.warn(
-          'Expo projectId not found. Set extra.eas.projectId in app config or EXPO_PUBLIC_EAS_PROJECT_ID in env.'
+          'Expo projectId not found. Set extra.eas.projectId in app config.'
         );
         token = (await Notifications.getExpoPushTokenAsync()).data;
       }
