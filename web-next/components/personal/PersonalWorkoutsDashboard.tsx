@@ -86,7 +86,6 @@ export default function PersonalWorkoutsDashboard({
     });
   }, [selectedStudent, workouts]);
 
-  const completedCount = workouts.filter(isCompleted).length;
   const completedByDay = week.map((day) => workouts.filter((workout) => workout.lastCompletedAt?.toDateString() === day.date.toDateString()).length);
   const maxCompletedByDay = Math.max(0, ...completedByDay);
   const feedback = selectedStudent ? feedbacks.find((item) => item.yourName === selectedStudent.nome) : undefined;
@@ -131,10 +130,14 @@ export default function PersonalWorkoutsDashboard({
                 <h2>Semana de treino</h2>
                 <p>{selectedStudent ? `Plano ativo de ${firstName}` : 'Organize os treinos programados ao longo da semana.'}</p>
               </div>
-              {selectedStudent && <span>{`${completedCount} concluído${completedCount === 1 ? '' : 's'}`}</span>}
             </div>
-            <div className={`personal-workouts-week-grid${selectedStudent ? '' : ' is-empty'}`}>
-              {selectedStudent ? week.map(({ label, date, workout }) => (
+            <div className={`personal-workouts-week-grid${selectedStudent && !loadingWorkouts ? '' : ' is-empty'}`}>
+              {selectedStudent && loadingWorkouts ? (
+                <div className="personal-workouts-week-empty" role="status">
+                  <strong>Carregando plano semanal</strong>
+                  <span>Buscando os treinos de {firstName}.</span>
+                </div>
+              ) : selectedStudent ? week.map(({ label, date, workout }) => (
                 <article key={label} className={`personal-workouts-day${workout ? '' : ' is-rest'}${date.toDateString() === new Date().toDateString() ? ' is-today' : ''}`}>
                   <small>{label}<em>{displayDate(date)}</em></small>
                   {workout ? (
@@ -143,8 +146,6 @@ export default function PersonalWorkoutsDashboard({
                       <span>{workoutExercises(workout)} exercícios</span>
                       <footer>{workoutDuration(workout)} {isCompleted(workout) && <b>Concluído</b>}</footer>
                     </Link>
-                  ) : loadingWorkouts ? (
-                    <div><strong>Carregando…</strong><span>Buscando o plano deste aluno.</span></div>
                   ) : (
                     <div><strong>Sem treino</strong><span>Nenhuma rotina programada para este dia.</span></div>
                   )}
@@ -159,19 +160,6 @@ export default function PersonalWorkoutsDashboard({
           </div>
         </div>
 
-        <aside className="personal-workouts-assistant">
-          <p className="personal-workouts-assistant-label">MH Assistente</p>
-          <h2>Um próximo treino mais preciso.</h2>
-          <p>Use os objetivos e o ritmo de {firstName} para começar uma rotina personalizada.</p>
-          <div className="personal-workouts-assistant-note">
-            <strong>Sugestão para a semana</strong>
-            <span>{selectedStudent ? 'Monte um treino equilibrado e ajuste o volume conforme a evolução.' : 'Escolha um aluno para receber uma sugestão personalizada.'}</span>
-          </div>
-          <button type="button" onClick={() => onAssistant(`Monte um treino semanal para ${selectedStudent?.nome || 'um aluno'}, com base nos objetivos e no histórico.`)}>
-            Criar com assistente
-          </button>
-          <Link href="/workout/create">Criar manualmente</Link>
-        </aside>
       </section>
 
       <section className="personal-workouts-recent">
@@ -198,6 +186,20 @@ export default function PersonalWorkoutsDashboard({
           <p className="personal-workouts-empty">{selectedStudent ? 'Nenhum treino disponível ainda. Crie a primeira rotina para este aluno.' : 'Selecione um aluno para consultar os treinos recentes.'}</p>
         )}
       </section>
+
+      <aside className="personal-workouts-assistant">
+        <div>
+          <p className="personal-workouts-assistant-label">MH Assistente</p>
+          <h2>Precisa de uma ideia para o próximo treino?</h2>
+          <p>Crie uma sugestão para {firstName} e ajuste antes de salvar.</p>
+        </div>
+        <div className="personal-workouts-assistant-actions">
+          <button type="button" onClick={() => onAssistant(`Monte um treino semanal para ${selectedStudent?.nome || 'um aluno'}, com base nos objetivos e no histórico.`)}>
+            Criar com assistente
+          </button>
+          <Link href="/workout/create">Criar manualmente</Link>
+        </div>
+      </aside>
 
       <section className="personal-workouts-footer-strip">
         <div>
