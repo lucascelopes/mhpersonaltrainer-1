@@ -135,6 +135,11 @@
   white-space: nowrap;
 }
 
+.personal-workspace-mobile-heading,
+.personal-workspace-avatar-initials {
+  display: none;
+}
+
 .personal-workspace-account {
   gap: 20px;
   flex: 0 0 auto;
@@ -256,17 +261,37 @@
   }
 
   .personal-workspace-header {
-    height: 64px;
+    height: 70px;
     padding: 0 16px;
+    gap: 12px;
   }
 
   .personal-workspace-breadcrumb {
-    gap: 8px;
-    font-size: 0.78rem;
+    display: none;
   }
 
-  .personal-workspace-breadcrumb a:nth-of-type(2),
-  .personal-workspace-breadcrumb svg:nth-of-type(2),
+  .personal-workspace-mobile-heading {
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+
+  .personal-workspace-mobile-heading span {
+    color: #28729a;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+  }
+
+  .personal-workspace-mobile-heading strong {
+    color: #14344e;
+    font-size: 1.14rem;
+    line-height: 1.15;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .personal-workspace-user > span:last-child {
     display: none;
   }
@@ -276,12 +301,54 @@
   }
 
   .personal-workspace-notifications {
+    width: 42px;
+    height: 42px;
+  }
+
+  .personal-workspace-avatar {
     width: 40px;
     height: 40px;
+    background: #e4f1f7;
+    color: #0e587e;
+    font-size: 0.8rem;
+  }
+
+  .personal-workspace-avatar img {
+    display: none;
+  }
+
+  .personal-workspace-avatar-initials {
+    display: block;
   }
 
   .app-shell-personal .app-content {
     padding: 22px 16px calc(112px + env(safe-area-inset-bottom));
+  }
+
+  .app-shell-personal .personal-bottom-nav {
+    background: #fff;
+    border: 1px solid #dce5ed;
+    border-radius: 20px;
+    box-shadow: 0 14px 34px rgba(24, 47, 68, 0.16);
+  }
+
+  .app-shell-personal .personal-nav-link {
+    color: #5a6e82;
+  }
+
+  .app-shell-personal .personal-nav-icon {
+    background: #edf3f7;
+    color: #577085;
+  }
+
+  .app-shell-personal .personal-nav-link.active {
+    color: #0f5778;
+    background: #eaf5fa;
+  }
+
+  .app-shell-personal .personal-nav-link.active .personal-nav-icon {
+    background: #d5eef6;
+    color: #0e5d80;
   }
 }
 

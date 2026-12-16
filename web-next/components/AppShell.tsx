@@ -19,6 +19,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const isStudent = role === 'aluno';
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
+  const personalName = user?.displayName?.trim() || 'MH Personal';
+  const personalInitials = personalName.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
   const personalPage = pathname.startsWith('/students/') ? 'Ficha do aluno'
     : pathname.startsWith('/students') ? 'Alunos'
     : pathname.startsWith('/schedule') ? 'Agenda'
@@ -57,15 +59,20 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <CaretRight size={14} aria-hidden="true" />
               <strong>{personalPage}</strong>
             </div>
+            <div className="personal-workspace-mobile-heading">
+              <span>MH PERSONAL</span>
+              <strong>{personalPage}</strong>
+            </div>
             <div className="personal-workspace-account">
               <Link className="personal-workspace-notifications" href="/notifications" aria-label="Notificações">
                 <Bell size={22} aria-hidden="true" />
               </Link>
               <Link className="personal-workspace-user" href="/profile">
                 <span className="personal-workspace-avatar">
-                  {user?.photoUrl ? <img src={user.photoUrl} alt="" /> : (user?.displayName || 'P').charAt(0).toUpperCase()}
+                  {user?.photoUrl ? <img src={user.photoUrl} alt="" /> : personalInitials}
+                  {user?.photoUrl ? <span className="personal-workspace-avatar-initials">{personalInitials}</span> : null}
                 </span>
-                <span><strong>{user?.displayName || 'MH Personal'}</strong><small>Personal trainer</small></span>
+                <span><strong>{personalName}</strong><small>Personal trainer</small></span>
               </Link>
             </div>
           </header>
