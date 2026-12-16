@@ -22,31 +22,32 @@ type SidebarSection = {
 
 const personalSections: SidebarSection[] = [
   {
-    title: 'Principal',
+    title: 'Dia a dia',
     items: [
-      { href: '/app', label: 'Dashboard' },
-      { href: '/workouts', label: 'Treinos' },
+      { href: '/app', label: 'Início' },
       { href: '/students', label: 'Alunos' },
-      { href: '/profile', label: 'Perfil' },
+      { href: '/schedule', label: 'Agenda' },
+      { href: '/workouts', label: 'Treinos' },
+      { href: '/evaluations', label: 'Avaliações' },
+      { href: '/workout/aerobico', label: 'Cardio' },
     ],
   },
   {
-    title: 'Gestão',
+    title: 'Seu trabalho',
     items: [
-      { href: '/schedule', label: 'Agenda' },
-      { href: '/evaluations', label: 'Avaliações' },
+      { href: '/workout/categories', label: 'Biblioteca de exercícios' },
+      { href: '/feedbacks', label: 'Feedbacks' },
       { href: '/documents', label: 'Documentos' },
       { href: '/financeiro', label: 'Financeiro' },
-      { href: '/notifications', label: 'Notificações' },
     ],
   },
   {
-    title: 'IA + Extra',
+    title: 'Sua conta',
     items: [
-      { href: '/ai', label: 'MH Assistente', premium: true },
-      { href: '/ai/assistant', label: 'Assistente' },
-      { href: '/ai/image-analysis', label: 'Analise de imagem', premium: true },
-      { href: '/support', label: 'Suporte' },
+      { href: '/profile', label: 'Meu perfil' },
+      { href: '/profile/subscription', label: 'Assinatura' },
+      { href: '/settings', label: 'Configurações' },
+      { href: '/help', label: 'Ajuda e suporte' },
     ],
   },
 ];
@@ -218,7 +219,7 @@ export default function AppSidebar() {
       <div className="sidebar-top">
         <div className="sidebar-brand-row">
           <Link href={isAcademy ? '/academy' : isAdmin ? '/admin' : '/app'} className="sidebar-brand" aria-label="MH Personal Trainer, início">
-            <BrandLockup width={184} height={52} surface="dark" priority />
+            <BrandLockup width={184} height={52} surface={showPersonalCode ? 'light' : 'dark'} priority />
           </Link>
           {showMiniAiStatus ? (
             <Link
@@ -276,7 +277,7 @@ export default function AppSidebar() {
                 const isSupportItem = item.href === '/support';
                 const isActive = isSupportItem
                   ? pathname === '/support' || pathname.startsWith('/support/')
-                  : pathname === item.href;
+                  : pathname === item.href || (item.href === '/students' && pathname.startsWith('/students/'));
                 return (
                   <Link key={item.href} href={item.href} className={clsx('sidebar-link', { active: isActive })}>
                     <span className="sidebar-link-icon"><SidebarIcon href={item.href} /></span>

@@ -1,0 +1,297 @@
+/* Personal portal layout based on the approved light web preview. */
+.app-shell-personal {
+  grid-template-columns: 272px minmax(0, 1fr);
+  background: #f5f7fb;
+}
+
+.app-shell-personal .sidebar {
+  background: #fff;
+  color: #172d43;
+  border-right: 1px solid #dce3eb;
+  box-shadow: none;
+  padding: 26px 16px 14px;
+  gap: 14px;
+}
+
+.app-shell-personal .sidebar-top {
+  padding: 0 8px 18px;
+}
+
+.app-shell-personal .sidebar-brand-row {
+  justify-content: flex-start;
+}
+
+.app-shell-personal .sidebar-brand {
+  color: #152d45;
+}
+
+.app-shell-personal .sidebar-brand-ai-mini,
+.app-shell-personal .sidebar-brand-subtitle,
+.app-shell-personal .sidebar-user {
+  display: none;
+}
+
+.app-shell-personal .sidebar-nav {
+  gap: 13px;
+  padding-right: 0;
+}
+
+.app-shell-personal .sidebar-section {
+  gap: 5px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e7ebf0;
+}
+
+.app-shell-personal .sidebar-section:first-child {
+  padding-top: 0;
+}
+
+.app-shell-personal .sidebar-title {
+  color: #65758a;
+  font-size: 0.67rem;
+  letter-spacing: 0.15em;
+  padding: 0 12px 6px;
+}
+
+.app-shell-personal .sidebar-link {
+  min-height: 42px;
+  color: #24384b;
+  font-weight: 550;
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.app-shell-personal .sidebar-link-icon {
+  color: #24384b;
+}
+
+.app-shell-personal .sidebar-link.active,
+.app-shell-personal .sidebar-link:hover {
+  background: #edf5fa;
+  color: #0c4e75;
+  border-color: transparent;
+  box-shadow: inset 3px 0 0 #1683ad;
+}
+
+.app-shell-personal .sidebar-link.active .sidebar-link-icon,
+.app-shell-personal .sidebar-link:hover .sidebar-link-icon {
+  color: #0c638e;
+}
+
+.app-shell-personal .sidebar-actions {
+  border-top: 0;
+  padding: 0 8px;
+}
+
+.app-shell-personal .sidebar-logout {
+  width: 100%;
+  border: 1px solid #e3e8ee;
+  color: #33485e;
+}
+
+.app-shell-personal .sidebar-footer {
+  color: #748398;
+  font-size: 0.68rem;
+}
+
+.personal-workspace {
+  min-width: 0;
+  background: #f5f7fb;
+}
+
+.personal-workspace-header {
+  height: 88px;
+  padding: 0 clamp(24px, 3vw, 48px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  background: #fff;
+  border-bottom: 1px solid #e1e7ee;
+}
+
+.personal-workspace-breadcrumb,
+.personal-workspace-account,
+.personal-workspace-user {
+  display: flex;
+  align-items: center;
+}
+
+.personal-workspace-breadcrumb {
+  min-width: 0;
+  gap: 15px;
+  color: #738092;
+  font-size: 0.91rem;
+}
+
+.personal-workspace-breadcrumb a {
+  color: inherit;
+}
+
+.personal-workspace-breadcrumb strong {
+  color: #35485b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.personal-workspace-account {
+  gap: 20px;
+  flex: 0 0 auto;
+}
+
+.personal-workspace-notifications {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid #e4e9ee;
+  border-radius: 14px;
+  color: #23384b;
+}
+
+.personal-workspace-user {
+  gap: 10px;
+  color: #1c3147;
+}
+
+.personal-workspace-user > span:last-child {
+  display: grid;
+  gap: 1px;
+  max-width: 190px;
+}
+
+.personal-workspace-user strong,
+.personal-workspace-user small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.personal-workspace-user small {
+  color: #78869a;
+}
+
+.personal-workspace-avatar {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #dfe9f1;
+  color: #153d5c;
+  font-weight: 700;
+}
+
+.personal-workspace-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.app-shell-personal .app-content {
+  min-width: 0;
+  padding: 34px clamp(24px, 3vw, 48px) 96px;
+  background: #f5f7fb;
+}
+
+.app-shell-personal .app-content::before {
+  display: none;
+}
+
+.app-shell-personal .app-content .page-header {
+  min-height: 0;
+  margin-bottom: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.app-shell-personal .app-content .page-header h1 {
+  color: #112f4a;
+  font-size: clamp(1.8rem, 1.45rem + 1vw, 2.45rem);
+}
+
+.app-shell-personal .student-profile-hero {
+  background: #fff;
+  overflow: hidden;
+}
+
+.app-shell-personal .student-profile-hero::before {
+  display: none;
+}
+
+.app-shell-personal .student-profile-hero-main {
+  grid-template-columns: auto minmax(220px, 1fr) auto;
+}
+
+.app-shell-personal .student-profile-identity,
+.app-shell-personal .student-profile-hero-actions {
+  min-width: 0;
+}
+
+.app-shell-personal .student-profile-identity h2 {
+  overflow-wrap: normal;
+  word-break: normal;
+  line-height: 1.15;
+}
+
+@media (max-width: 1250px) {
+  .app-shell-personal .student-profile-hero-main {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .app-shell-personal .student-profile-hero-actions {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    width: 100%;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-shell-personal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .personal-workspace-header {
+    height: 64px;
+    padding: 0 16px;
+  }
+
+  .personal-workspace-breadcrumb {
+    gap: 8px;
+    font-size: 0.78rem;
+  }
+
+  .personal-workspace-breadcrumb a:nth-of-type(2),
+  .personal-workspace-breadcrumb svg:nth-of-type(2),
+  .personal-workspace-user > span:last-child {
+    display: none;
+  }
+
+  .personal-workspace-account {
+    gap: 10px;
+  }
+
+  .personal-workspace-notifications {
+    width: 40px;
+    height: 40px;
+  }
+
+  .app-shell-personal .app-content {
+    padding: 22px 16px calc(112px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 640px) {
+  .app-shell-personal .student-profile-hero-main {
+    grid-template-columns: 1fr;
+  }
+
+  .app-shell-personal .student-profile-hero-actions {
+    grid-column: auto;
+    grid-template-columns: 1fr;
+  }
+}
