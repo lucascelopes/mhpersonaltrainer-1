@@ -5,7 +5,6 @@ import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
 import BrandLockup from '@/components/BrandLockup';
 import { useAuth } from '@/lib/auth';
-import ThemeToggle from '@/components/ThemeToggle';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
 import type { UserRole } from '@/lib/types/user';
 import { Barbell, Bell, Buildings, CalendarDots, ChartBar, ChatCircleDots, ClipboardText, CurrencyDollar, FileText, House, Lifebuoy, Sparkle, SquaresFour, Star, UserCircle, UsersThree } from '@phosphor-icons/react';
@@ -298,7 +297,6 @@ export default function AppSidebar() {
         <button className="button ghost sidebar-logout" type="button" onClick={() => logout()}>
           Sair
         </button>
-        <ThemeToggle compact iconOnly className="sidebar-theme-toggle" />
       </div>
       <div className="sidebar-footer">
         <span>Versão web 8.9.74</span>
