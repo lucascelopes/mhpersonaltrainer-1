@@ -81,10 +81,10 @@ service cloud.firestore {
     }
 
     function isExplicitPersonalData(data) {
-      return hasField(data, 'professorAccount') &&
-        isTruthy(data.professorAccount) &&
-        !hasStudentLink(data) &&
+      return !hasStudentLink(data) &&
         !(hasField(data, 'accountType') && data.accountType == 'aluno') &&
+        ((hasField(data, 'professorAccount') && isTruthy(data.professorAccount)) ||
+          (hasField(data, 'accountType') && data.accountType == 'personal')) &&
         (
           (hasField(data, 'accountType') && data.accountType == 'personal') ||
           !hasStudentProfileData(data) ||

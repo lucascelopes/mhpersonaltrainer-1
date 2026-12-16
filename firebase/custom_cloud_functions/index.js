@@ -72,6 +72,8 @@ exports.previewPersonalInvite = personalInvites.previewPersonalInvite;
 exports.registerStudentWithInvite = personalInvites.registerStudentWithInvite;
 exports.claimPersonalInvite = personalInvites.claimPersonalInvite;
 exports.listPersonalStudents = personalInvites.listPersonalStudents;
+exports.setPersonalStudentStatus = personalInvites.setPersonalStudentStatus;
+exports.ensurePersonalIdentity = personalInvites.ensurePersonalIdentity;
 
 const academyRegistration = require('./academy_registration.js');
 exports.registerAcademyWithCode = academyRegistration.registerAcademyWithCode;

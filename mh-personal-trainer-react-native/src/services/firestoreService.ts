@@ -19,8 +19,9 @@ import {
   DocumentReference
 } from 'firebase/firestore';
 import { getFirebaseDb } from './firebase';
-import { listPersonalStudents } from './personalInvite';
+import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
 import { User } from '../types/user';
+import { OnlineEvaluation, PhysicalTestEvaluation } from '../types/evaluation';
 import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './ai';
 
@@ -559,19 +560,20 @@ async function getAvaliacoesDoAluno(uid: string): Promise<Avaliacao[]> {
     if (result.error || !result.data) {
       return [];
     }
-    return result.data.slice(0, 5).map((evaluation) => ({
-      id: evaluation.id,
-      tipo: evaluation.type,
-      data: evaluation.date,
-      peso: 'peso' in evaluation ? evaluation.peso : undefined,
-      altura: 'altura' in evaluation ? evaluation.altura : undefined,
-      gorduraCorporal:
-        'composicaoCorporal' in evaluation
-          ? evaluation.composicaoCorporal?.percentualGordura
-          : undefined,
-      imc: 'imc' in evaluation ? evaluation.imc : undefined,
-      observacoes: 'observacoes' in evaluation ? evaluation.observacoes : undefined,
-    }));
+    return result.data.slice(0, 5).map((evaluation) => {
+      const physical = evaluation.type === 'fisica' ? evaluation as PhysicalTestEvaluation : undefined;
+      const online = evaluation.type === 'online' ? evaluation as OnlineEvaluation : undefined;
+      return {
+        id: evaluation.id,
+        tipo: evaluation.type,
+        data: evaluation.date,
+        peso: physical?.composicaoCorporal?.peso ?? online?.peso,
+        altura: physical?.composicaoCorporal?.altura ?? online?.altura,
+        gorduraCorporal: physical?.composicaoCorporal?.percentualGordura,
+        imc: physical?.composicaoCorporal?.imc ?? online?.imc,
+        observacoes: online?.observacoes,
+      };
+    });
   } catch (error) {
     console.error('Error fetching avaliacoes:', error);
     return [];
@@ -1018,6 +1020,10 @@ async function updateStudentStatus(
   options?: UpdateStudentStatusOptions
 ): Promise<void> {
   try {
+    if (options?.actorRole === 'personal') {
+      await setPersonalStudentStatus(uid, active);
+      return;
+    }
     const db = getFirebaseDb();
     await updateDoc(doc(db, 'users', uid), {
       acessoSuspenso: !active,

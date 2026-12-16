@@ -30,7 +30,7 @@ import { auth, db } from './firebaseClient';
 import type { AuthState, User, UserRole } from './types/user';
 import { firestoreService } from './services/firestoreService';
 import { notifyUserLoginSecurityAlert } from './services/notificationCenter';
-import { inviteErrorMessage, registerStudentWithInvite } from './services/personalInvite';
+import { ensurePersonalIdentity, inviteErrorMessage, registerStudentWithInvite } from './services/personalInvite';
 import { academyRegistrationErrorMessage, registerAcademyWithCode } from './services/academyRegistration';
 
 interface AuthContextValue extends AuthState {
@@ -186,7 +186,8 @@ const mapUserData = (uid: string, data: Record<string, any>): User => ({
   genero: data.genero,
   createdTime: data.created_time?.toDate?.() || new Date(),
   lastActiveTime: data.last_active_time?.toDate?.(),
-  professorAccount: !(data.accountType === 'aluno' || data.personalAccountId || data.personalAccount) && toBool(data.professorAccount),
+  professorAccount: !(String(data.accountType || '').toLowerCase() === 'aluno' || data.personalAccountId || data.personalAccount || data.nameDoSeuPersonal) &&
+    (String(data.accountType || '').toLowerCase() === 'personal' || toBool(data.professorAccount)),
   admin: toBool(data.admin),
   academyAccount: toBool(data.academyAccount),
   assinatura: toBool(data.assinatura),
@@ -289,13 +290,14 @@ const fetchUserDoc = async (uid: string): Promise<User | null> => {
         getDocs(query(collection(db, 'users', uid, 'personalAccount'), limit(1))),
         getDocs(query(collection(db, 'professorAccount'), where('uid', '==', uid), limit(1))),
       ]);
-      if (!nestedPersonal.empty || !legacyPersonal.empty) {
+      if (!legacyPersonal.empty) {
         user = { ...user, professorAccount: true };
         const legacyCode = nestedPersonal.docs[0]?.data()?.codigoPersonal ??
           legacyPersonal.docs[0]?.data()?.codigoPersonal;
         if (isMissingCode(user.codigoPersonal) && !isMissingCode(legacyCode)) {
           user = { ...user, codigoPersonal: legacyCode };
         }
+        await ensurePersonalIdentity();
       }
     } catch (error) {
       console.warn('Could not resolve legacy personal account:', error);

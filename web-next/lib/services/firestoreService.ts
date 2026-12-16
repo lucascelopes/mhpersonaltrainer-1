@@ -18,7 +18,7 @@ import {
   DocumentReference
 } from 'firebase/firestore';
 import { getFirebaseDb } from './firebase';
-import { listPersonalStudents } from './personalInvite';
+import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
 import { User } from '../types/user';
 import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './aiAccess';
@@ -395,17 +395,6 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
     } catch (error) {
       console.warn('Falha ao carregar vínculos antigos de alunos:', error);
     }
-    try {
-      const legacyStudents = await listPersonalStudents();
-      legacyStudents.forEach((student: any) => {
-        if (student?.id && student.id !== uid && !alunosMap.has(student.id)) {
-          alunosMap.set(student.id, { ...student, uid: student.id });
-        }
-      });
-    } catch (error) {
-      console.warn('Falha ao carregar vínculos antigos de alunos:', error);
-    }
-
     const userDoc = await getDoc(doc(db, 'users', uid));
     const refIds: string[] = [];
     const appendRefs = (refs: any[]) => {
@@ -974,6 +963,10 @@ async function updateStudentStatus(
   options?: UpdateStudentStatusOptions
 ): Promise<void> {
   try {
+    if (options?.actorRole === 'personal') {
+      await setPersonalStudentStatus(uid, active);
+      return;
+    }
     const db = getFirebaseDb();
     await updateDoc(doc(db, 'users', uid), {
       acessoSuspenso: !active,
