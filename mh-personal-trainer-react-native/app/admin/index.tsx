@@ -119,7 +119,7 @@ export default function AdminDashboardScreen() {
       title: 'Relatórios',
       subtitle: 'Estatísticas',
       route: '/admin/reports',
-      color: colors.accent,
+      color: colors.accent1,
     },
     {
       icon: 'chatbubbles',
@@ -177,8 +177,8 @@ export default function AdminDashboardScreen() {
             </Text>
           </Card>
 
-          <Card style={[styles.statCard, { borderLeftColor: colors.accent, borderLeftWidth: 4 }]}>
-            <Text style={[styles.statValue, { color: colors.accent }]}>
+          <Card style={[styles.statCard, { borderLeftColor: colors.accent1, borderLeftWidth: 4 }]}>
+            <Text style={[styles.statValue, { color: colors.accent1 }]}>
               {stats.agendamentosHoje}
             </Text>
             <Text style={[styles.statLabel, { color: colors.textSecondary }]}>

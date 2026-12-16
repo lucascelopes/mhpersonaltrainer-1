@@ -11,6 +11,9 @@ interface AvatarStackProps {
   secondaryName?: string;
   size?: AvatarSize;
   sizePx?: number;
+  accentColor?: string;
+  borderColor?: string;
+  overlayBorderColor?: string;
 }
 
 const getSize = (size?: AvatarSize) => {
@@ -44,6 +47,9 @@ export function AvatarStack({
   secondaryName,
   size = 'medium',
   sizePx,
+  accentColor,
+  borderColor,
+  overlayBorderColor,
 }: AvatarStackProps) {
   const { colors } = useTheme();
   const baseSize = sizePx ?? getSize(size);
@@ -79,7 +85,7 @@ export function AvatarStack({
           borderRadius: sizeValue / 2,
           borderColor,
           borderWidth,
-          backgroundColor: colors.primary,
+          backgroundColor: accentColor || colors.primary,
         },
         style,
       ]}
@@ -99,7 +105,7 @@ export function AvatarStack({
         name: primaryName,
         sizeValue: baseSize,
         fontSize: baseFontSize,
-        borderColor: colors.border,
+          borderColor: borderColor || colors.border,
         borderWidth: 1,
         style: styles.base,
       })}
@@ -109,7 +115,7 @@ export function AvatarStack({
             name: secondaryName,
             sizeValue: overlaySize,
             fontSize: overlayFontSize,
-            borderColor: colors.primaryBackground,
+            borderColor: overlayBorderColor || colors.primaryBackground,
             borderWidth: 2,
             style: [
               styles.overlay,

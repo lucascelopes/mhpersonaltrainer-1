@@ -1,4 +1,4 @@
-import * as FileSystem from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 
 const videoCache = new Map<string, string>();
 
@@ -20,27 +20,20 @@ function getFileExtension(url: string) {
 }
 
 async function ensureVideoCacheDir() {
-  const baseDir = FileSystem.cacheDirectory ? `${FileSystem.cacheDirectory}videos/` : null;
-  if (!baseDir) return null;
-  const info = await FileSystem.getInfoAsync(baseDir);
-  if (!info.exists) {
-    await FileSystem.makeDirectoryAsync(baseDir, { intermediates: true });
-  }
-  return baseDir;
+  const directory = new Directory(Paths.cache, 'videos');
+  if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
+  return directory;
 }
 
 export async function getCachedVideoUri(url: string): Promise<string | null> {
   if (!url) return null;
   if (videoCache.has(url)) return videoCache.get(url) || null;
   const baseDir = await ensureVideoCacheDir();
-  if (!baseDir) return null;
   const extension = getFileExtension(url);
   const fileName = `${hashString(url)}.${extension}`;
-  const fileUri = `${baseDir}${fileName}`;
-  const info = await FileSystem.getInfoAsync(fileUri);
-  if (!info.exists) {
-    await FileSystem.downloadAsync(url, fileUri);
-  }
+  const cachedFile = new File(baseDir, fileName);
+  if (!cachedFile.exists) await File.downloadFileAsync(url, cachedFile);
+  const fileUri = cachedFile.uri;
   videoCache.set(url, fileUri);
   return fileUri;
 }

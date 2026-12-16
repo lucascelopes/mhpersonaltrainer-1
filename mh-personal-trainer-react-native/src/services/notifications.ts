@@ -39,15 +39,15 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
   }
 
   if (Device.isDevice) {
-    const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
+    const existingStatus = await Notifications.getPermissionsAsync() as { granted?: boolean; status?: string };
+    let granted = existingStatus.granted ?? existingStatus.status === 'granted';
 
-    if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
-      finalStatus = status;
+    if (!granted) {
+      const requestedStatus = await Notifications.requestPermissionsAsync() as { granted?: boolean; status?: string };
+      granted = requestedStatus.granted ?? requestedStatus.status === 'granted';
     }
 
-    if (finalStatus !== 'granted') {
+    if (!granted) {
       console.log('Failed to get push token for push notification!');
       return null;
     }
