@@ -484,6 +484,31 @@ export default function DashboardPage() {
         </section>
       );
     }
+    if (role === 'personal' || role === 'professor') {
+      return (
+        <section className="personal-panel personal-home-skeleton" role="status" aria-label="Carregando painel do personal">
+          <div className="personal-home-intro">
+            <div className="personal-home-skeleton-copy">
+              <span className="personal-home-skeleton-line is-short" />
+              <span className="personal-home-skeleton-line is-title" />
+              <span className="personal-home-skeleton-line is-description" />
+            </div>
+          </div>
+          <div className="personal-home-stats">
+            <span className="personal-home-skeleton-card" />
+            <span className="personal-home-skeleton-card" />
+            <span className="personal-home-skeleton-card" />
+          </div>
+          <span className="personal-home-skeleton-line is-section" />
+          <div className="personal-home-skeleton-grid">
+            <span className="personal-home-skeleton-card" />
+            <span className="personal-home-skeleton-card" />
+            <span className="personal-home-skeleton-card" />
+            <span className="personal-home-skeleton-card" />
+          </div>
+        </section>
+      );
+    }
     return (
       <div className="portal-loading">
         <div>
