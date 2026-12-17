@@ -173,20 +173,38 @@ export default function WorkoutCreatePage() {
   return (
     <PageShell
       title="Criar treino"
-      description="Crie quantos treinos quiser, cada um com os exercícios que precisar."
+      description={isPersonal ? 'Monte uma rotina e salve no perfil do aluno.' : isAdmin ? 'Monte uma rotina para um usuário ou uma base geral.' : 'Monte uma rotina para acompanhar seus exercícios.'}
       breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
     >
       <div className="workout-create">
+        <div className="workout-create-flow" aria-label="Etapas para criar o treino">
+          <span><b>1</b> Defina o destino</span>
+          <span><b>2</b> Escolha os exercícios</span>
+          <span><b>3</b> Revise e salve</span>
+        </div>
         <div className="workout-create-grid">
           <div className="card workout-create-form-card">
             <div className="workout-create-header">
               <div>
-                <h3>Informações do treino</h3>
-                <p className="subtle">Preencha o básico e deixe a estrutura pronta para ajustes.</p>
+                <h3>1. Destino e informações</h3>
+                <p className="subtle">Escolha onde o treino será salvo e dê um nome fácil de reconhecer.</p>
               </div>
               <span className="pill">Novo treino</span>
             </div>
-            <form className="workout-create-form" onSubmit={handleSubmit}>
+            <form id="workout-create-form" className="workout-create-form" onSubmit={handleSubmit}>
+              {(isPersonal || isAdmin) && (
+                <fieldset className="workout-create-destination">
+                  <legend>Onde salvar o treino?</legend>
+                  <label className={scope === 'user' ? 'is-selected' : ''}>
+                    <input type="radio" name="workout-destination" value="user" checked={scope === 'user'} onChange={() => setScope('user')} />
+                    <span><strong>{isPersonal ? 'Para um aluno' : 'Para um usuário'}</strong><small>{isPersonal ? 'Aparece no perfil do aluno escolhido.' : 'Fica vinculado ao usuário informado.'}</small></span>
+                  </label>
+                  <label className={scope === 'public' ? 'is-selected' : ''}>
+                    <input type="radio" name="workout-destination" value="public" checked={scope === 'public'} onChange={() => setScope('public')} />
+                    <span><strong>Treino geral</strong><small>Salva uma rotina base sem aluno específico.</small></span>
+                  </label>
+                </fieldset>
+              )}
               {isPersonal && scope === 'user' && (
                 <label className="workout-create-label">
                   Aluno
@@ -276,44 +294,6 @@ export default function WorkoutCreatePage() {
                   ))}
                 </div>
               </label>
-              <label className="workout-create-label">
-                Tipo de treino
-                <select
-                  value={scope}
-                  onChange={(event) => setScope(event.target.value as 'user' | 'public')}
-                  className="workout-create-input"
-                >
-                  <option value="user">{isPersonal ? 'Treino do aluno' : isAdmin ? 'Treino do usuário' : 'Meu treino'}</option>
-                  <option value="public">Treino geral</option>
-                </select>
-                <span className="workout-create-helper">
-                  {scope === 'public'
-                    ? 'Treinos gerais ficam disponíveis como base.'
-                    : isPersonal
-                      ? 'Treino exclusivo para o aluno selecionado.'
-                      : isAdmin
-                        ? 'Treino vinculado ao usuário informado.'
-                        : 'Este treino ficará disponível só para você.'}
-                </span>
-              </label>
-              {error && <p className="workout-create-error">{error}</p>}
-              <div className="workout-create-actions">
-                <button className="button" type="submit" disabled={submitDisabled} aria-describedby={missingStudent ? 'workout-create-submit-hint' : undefined}>
-                  {loading ? 'Salvando...' : 'Salvar treino'}
-                </button>
-                <Link className="button secondary" href="/ai/assistant">
-                  Abrir assistente
-                </Link>
-              </div>
-              {missingStudent && (
-                <p id="workout-create-submit-hint" className="workout-create-helper" role="status">
-                  {dashboard.loading
-                    ? 'Aguarde o carregamento dos alunos ou escolha “Treino geral” para criar uma rotina base.'
-                    : dashboard.alunos.length === 0
-                    ? 'Conecte um aluno pelo convite ou escolha “Treino geral” para criar uma rotina base.'
-                    : 'Selecione um aluno para salvar um treino individual ou escolha “Treino geral” para criar uma rotina base.'}
-                </p>
-              )}
             </form>
           </div>
 
@@ -324,7 +304,7 @@ export default function WorkoutCreatePage() {
                   <h3>Resumo do treino</h3>
                   <p className="subtle">
                     {isPersonal
-                      ? 'Prévia do que o aluno vai receber.'
+                      ? 'Confira o que será salvo no perfil do aluno.'
                       : isAdmin
                         ? 'Prévia do treino vinculado ao usuário.'
                         : 'Prévia da rotina que ficará na sua lista.'}
@@ -375,55 +355,45 @@ export default function WorkoutCreatePage() {
               </div>
             </div>
 
-            <div className="card workout-create-next">
-              <h3>{isPersonal || isAdmin ? 'Próximos passos' : 'Depois de criar'}</h3>
-              <p className="subtle">
-                {isPersonal
-                  ? 'Depois de salvar, refine o treino com blocos e exercícios.'
-                  : isAdmin
-                    ? 'Revise os dados antes de organizar os exercícios do usuário.'
-                    : 'Depois de salvar, organize os exercícios e os dias da sua rotina.'}
-              </p>
-              <ul className="workout-create-list">
-                <li>
-                  {isPersonal
-                    ? 'Crie blocos por objetivo (força, cardio, core).'
-                    : isAdmin
-                      ? 'Organize os blocos por objetivo (força, cardio, core).'
-                      : 'Organize os exercícios por objetivo.'}
-                </li>
-                <li>
-                  {isPersonal || isAdmin
-                    ? 'Adicione cargas, séries e repetições.'
-                    : 'Use os dias sugeridos para distribuir sua rotina.'}
-                </li>
-                <li>
-                  {isPersonal
-                    ? 'Marque dias sugeridos para guiar o aluno.'
-                    : isAdmin
-                      ? 'Confira se o treino está associado ao usuário correto.'
-                      : 'Confirme exercícios novos com seu personal.'}
-                </li>
-              </ul>
-              <div className="workout-create-tips">
-                <strong>{isPersonal || isAdmin ? 'Dica rápida' : 'Lembrete'}</strong>
-                <p className="subtle">
-                  {isPersonal
-                    ? 'Se o aluno for iniciante, comece com 2 a 3 exercícios por bloco.'
-                    : isAdmin
-                      ? 'Revise o UID do usuário antes de salvar.'
-                      : 'Consulte seu personal antes de incluir exercícios que você não conhece.'}
-                </p>
-              </div>
-            </div>
           </div>
         </div>
 
-        <WorkoutComposer
-          selectedExercises={selectedExercises}
-          onExercisesChange={setSelectedExercises}
-          onApplyTemplate={applyTemplate}
-        />
+        <div className="workout-create-step-heading">
+          <div><h3>2. Escolha os exercícios</h3><p>Adicione exercícios da biblioteca ou comece por um modelo. Depois ajuste séries e repetições.</p></div>
+          <span>{selectedExercises.length} {selectedExercises.length === 1 ? 'exercício' : 'exercícios'}</span>
+        </div>
+        <div className="workout-create-composer">
+          <WorkoutComposer
+            selectedExercises={selectedExercises}
+            onExercisesChange={setSelectedExercises}
+            onApplyTemplate={applyTemplate}
+          />
+        </div>
+        <div className="card workout-create-finish">
+          <div>
+            <h3>3. Revise e salve</h3>
+            <p className="subtle">
+              {scope === 'public' ? 'Este treino será salvo como rotina geral.' : isPersonal ? `Este treino será salvo para ${selectedStudent?.nome || 'o aluno selecionado'}.` : isAdmin ? 'Este treino será salvo para o usuário informado.' : 'Este treino será salvo na sua lista.'}
+            </p>
+            <p className="workout-create-finish-summary">{nome.trim() || 'Dê um nome ao treino'} · {selectedExercises.length} {selectedExercises.length === 1 ? 'exercício' : 'exercícios'}</p>
+          </div>
+          {error && <p className="workout-create-error" role="alert">{error}</p>}
+          {missingStudent && (
+            <p id="workout-create-submit-hint" className="workout-create-helper" role="status">
+              {dashboard.loading
+                ? 'Aguarde os alunos carregarem ou escolha “Treino geral”.'
+                : dashboard.alunos.length === 0
+                ? 'Conecte um aluno pelo convite ou escolha “Treino geral”.'
+                : 'Selecione um aluno acima ou escolha “Treino geral”.'}
+            </p>
+          )}
+          <div className="workout-create-actions">
+            <button className="button" type="submit" form="workout-create-form" disabled={submitDisabled} aria-describedby={missingStudent ? 'workout-create-submit-hint' : undefined}>
+              {loading ? 'Salvando...' : scope === 'public' ? 'Salvar treino geral' : isPersonal ? 'Salvar para o aluno' : 'Salvar treino'}
+            </button>
+            <Link className="button secondary" href="/ai/assistant">Abrir assistente</Link>
+          </div>
+        </div>
       </div>
     </PageShell>
   );

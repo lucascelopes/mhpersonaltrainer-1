@@ -264,10 +264,40 @@ export default function WorkoutComposer({
         </span>
       </header>
 
+      <div className={styles.templateHeader}>
+        <h4>Comece com um modelo (opcional)</h4>
+        <p>Use uma base pronta e ajuste os exercícios, séries e dias da rotina.</p>
+      </div>
+      <div className={styles.templateGrid}>
+        {workoutTemplates.map((template) => (
+          <button
+            key={template.title}
+            type="button"
+            className={`${styles.template} ${activeTemplate === template.title ? styles.templateActive : ''}`}
+            onClick={() => applyTemplate(template)}
+            aria-pressed={activeTemplate === template.title}
+          >
+            <img
+              src={template.foto}
+              alt=""
+              loading="lazy"
+              onError={(event) => useFallbackPhoto(event, template.nome)}
+            />
+            <span className={styles.templateContent}>
+              <strong className={styles.templateTitle}>{template.title}</strong>
+              <span className={styles.templateDescription}>{template.description}</span>
+              <span className={styles.templateMeta}>
+                {template.dias.join(' · ')} · {template.exercises.length} exercícios
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+
       <div className={styles.libraryHeader}>
         <div>
-          <h4>Biblioteca de exercícios</h4>
-          <p>Busque e adicione quantos exercícios quiser. Os modelos rápidos abaixo são só exemplos.</p>
+          <h4>Ou escolha na biblioteca</h4>
+          <p>Busque e adicione exercícios um por um.</p>
         </div>
         <span>{availableExercises.length} no catálogo</span>
       </div>
@@ -364,36 +394,6 @@ export default function WorkoutComposer({
           </button>
         </div>
       )}
-
-      <div className={styles.templateHeader}>
-        <h4>Modelos rápidos opcionais</h4>
-        <p>Adicionam uma base ao treino; você pode continuar escolhendo exercícios no catálogo.</p>
-      </div>
-      <div className={styles.templateGrid}>
-        {workoutTemplates.map((template) => (
-          <button
-            key={template.title}
-            type="button"
-            className={`${styles.template} ${activeTemplate === template.title ? styles.templateActive : ''}`}
-            onClick={() => applyTemplate(template)}
-            aria-pressed={activeTemplate === template.title}
-          >
-            <img
-              src={template.foto}
-              alt=""
-              loading="lazy"
-              onError={(event) => useFallbackPhoto(event, template.nome)}
-            />
-            <span className={styles.templateContent}>
-              <strong className={styles.templateTitle}>{template.title}</strong>
-              <span className={styles.templateDescription}>{template.description}</span>
-              <span className={styles.templateMeta}>
-                {template.dias.join(' · ')} · {template.exercises.length} exercícios
-              </span>
-            </span>
-          </button>
-        ))}
-      </div>
 
       {selectedExercises.length > 0 && (
         <div className={styles.selectedSection}>
