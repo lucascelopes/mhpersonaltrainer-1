@@ -26,23 +26,32 @@ const serializeSeriesValues = (values: NonNullable<WorkoutExerciseDraft['seriesV
     : values.map((item) => item[key] || '-').join(' / ');
 
 function SeriesEditor({ exercise, onChange }: { exercise: WorkoutExerciseDraft; onChange: (next: WorkoutExerciseDraft) => void }) {
-  const [tab, setTab] = useState(0);
   const count = Math.min(30, Math.max(1, Number.parseInt(exercise.sets, 10) || 1));
   const fallback = exercise.seriesValues?.at(-1) || { reps: exercise.reps, load: exercise.load, interval: exercise.interval };
   const values = Array.from({ length: count }, (_, i) => exercise.seriesValues?.[i] || { ...fallback });
-  const current = Math.min(tab, count - 1);
-  const change = (field: 'reps' | 'load' | 'interval', value: string) => {
-    const next = values.map((item, i) => i === current ? { ...item, [field]: value } : item);
+  const change = (index: number, field: 'reps' | 'load' | 'interval', value: string) => {
+    const next = values.map((item, i) => i === index ? { ...item, [field]: value } : item);
     onChange({ ...exercise, seriesValues: next, reps: serializeSeriesValues(next, 'reps'), load: serializeSeriesValues(next, 'load'), interval: serializeSeriesValues(next, 'interval') });
   };
-  return <div className={styles.seriesEditor}>
-    <span className={styles.seriesCaption}>Ajuste cada série</span>
-    <div className={styles.seriesTabs} role="tablist" aria-label={`Séries de ${exercise.name}`}>
-      {values.map((_, i) => <button className={i === current ? styles.seriesTabActive : ''} type="button" role="tab" aria-selected={i === current} key={i} onClick={() => setTab(i)}>Série {i + 1}</button>)}
-    </div>
-    <div className={styles.metrics} role="tabpanel">
-      {(['reps', 'load', 'interval'] as const).map(field => <label key={field}>{field === 'reps' ? 'Repetições' : field === 'load' ? 'Carga' : 'Descanso (s)'}<input value={values[current][field]} onChange={e => change(field, e.target.value)} /></label>)}
-    </div>
+  return <div className={styles.seriesEditor} aria-label={`Séries de ${exercise.name}`}>
+    {values.map((series, index) => (
+      <div className={styles.seriesRow} key={index}>
+        <strong className={styles.seriesNumber}>Série {index + 1}</strong>
+        <div className={styles.metrics}>
+          {(['reps', 'load', 'interval'] as const).map((field) => (
+            <label key={field}>
+              {field === 'reps' ? 'Repetições' : field === 'load' ? 'Carga' : 'Descanso (s)'}
+              <input
+                value={series[field]}
+                aria-label={`Série ${index + 1}: ${field === 'reps' ? 'repetições' : field === 'load' ? 'carga' : 'descanso em segundos'}`}
+                inputMode={field === 'interval' ? 'numeric' : field === 'load' ? 'decimal' : 'text'}
+                onChange={(event) => change(index, field, event.target.value)}
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+    ))}
   </div>;
 }
 

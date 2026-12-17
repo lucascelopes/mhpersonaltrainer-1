@@ -316,8 +316,8 @@
 
 .selectedExercise {
   display: grid;
-  gap: 14px;
-  padding: 14px;
+  gap: 10px;
+  padding: 12px;
   border: 1px solid #d2dfeb;
   border-radius: 15px;
   background: #fff;
@@ -338,23 +338,23 @@
 
 .selectedExerciseFields {
   display: grid;
-  grid-template-columns: minmax(125px, 0.28fr) minmax(0, 1fr);
-  gap: 16px;
-  padding-top: 13px;
+  gap: 12px;
+  padding-top: 11px;
   border-top: 1px solid #e3ebf3;
 }
 
 .setCount {
-  display: grid;
-  align-content: start;
-  gap: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   color: #526a83;
   font-size: 0.79rem;
   font-weight: 700;
 }
 
 .setCount input {
-  width: 100%;
+  width: 72px;
   min-height: 42px;
   padding: 8px 10px;
   border: 1px solid #c9d7e6;
@@ -367,39 +367,26 @@
 
 .seriesEditor {
   display: grid;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
-.seriesCaption {
-  color: #526a83;
+.seriesRow {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #dbe6f1;
+  border-radius: 11px;
+  background: #f8fbfe;
+}
+
+.seriesNumber {
+  color: #16375f;
   font-size: 0.79rem;
-  font-weight: 700;
-}
-
-.seriesTabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.seriesTabs button {
-  min-height: 36px;
-  padding: 6px 11px;
-  border: 1px solid #c9d7e6;
-  border-radius: 9px;
-  background: #f7faff;
-  color: #294a70;
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.seriesTabs button.seriesTabActive {
-  border-color: #173b67;
-  background: #173b67;
-  color: #fff;
+  font-weight: 750;
 }
 
 .metrics {
@@ -412,18 +399,19 @@
   display: grid;
   gap: 3px;
   color: #526a83;
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   font-weight: 700;
+  min-width: 0;
 }
 
 .metrics input {
-  min-height: 40px;
-  padding: 7px 8px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px;
   border-radius: 9px;
-  font-size: 0.82rem;
+  font-size: 0.92rem;
 }
 
-.seriesTabs button:focus-visible,
 .setCount input:focus-visible {
   outline: 3px solid #3a8fd1;
   outline-offset: 2px;
@@ -536,7 +524,7 @@
   }
 
   .selectedExerciseHeader {
-    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-columns: 48px minmax(0, 1fr) auto;
     gap: 8px;
   }
 
@@ -546,26 +534,42 @@
   }
 
   .selectedExerciseFields {
-    grid-template-columns: 1fr;
-    gap: 13px;
+    gap: 11px;
   }
 
   .setCount input {
-    max-width: 120px;
     min-height: 48px;
   }
 
+  .seriesRow {
+    grid-template-columns: 1fr;
+    gap: 7px;
+    padding: 9px;
+  }
+
+  .seriesNumber {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    min-height: 24px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: #e5f0f9;
+  }
+
   .metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .metrics input {
     min-height: 48px;
+    font-size: 16px;
   }
 
   .remove {
-    grid-column: 2;
-    justify-self: end;
-    min-height: 48px;
+    grid-column: 3;
+    grid-row: 1;
+    min-height: 42px;
+    padding: 6px 8px;
   }
 }
