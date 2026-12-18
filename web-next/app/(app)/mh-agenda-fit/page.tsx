@@ -534,7 +534,7 @@ export default function MhAgendaFitPage() {
       const cached = getCachedMemoryList<PersonalProfile>('public', 'agenda-fit:personals');
       setLoadingPersonals(!cached);
       setListError('');
-      const data = await firestoreService.fetchPersonals(120);
+      const data = await firestoreService.fetchPersonals(120, { throwOnError: true });
       if (!active) return;
       const sorted = [...data].sort((a, b) => {
         const serviceDiff = (b.servicos?.length || 0) - (a.servicos?.length || 0);

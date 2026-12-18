@@ -5,6 +5,7 @@ import {
   doc, 
   getDoc, 
   getDocs, 
+  getDocsFromServer,
   getCountFromServer,
   onSnapshot,
   query, 
@@ -838,13 +839,16 @@ async function getPersonalStudentCapacityByCode(
   }
 }
 
-async function fetchPersonals(limitCount = 50): Promise<PersonalProfile[]> {
+async function fetchPersonals(
+  limitCount = 50,
+  options?: { throwOnError?: boolean }
+): Promise<PersonalProfile[]> {
   try {
     const db = getFirebaseDb();
     const usersRef = collection(db, 'users');
     const snapshots = await Promise.all([
-      getDocs(query(usersRef, where('professorAccount', '==', true), limit(limitCount))),
-      getDocs(query(usersRef, where('professorAccount', '==', 'true'), limit(limitCount))),
+      (options?.throwOnError ? getDocsFromServer : getDocs)(query(usersRef, where('professorAccount', '==', true), limit(limitCount))),
+      (options?.throwOnError ? getDocsFromServer : getDocs)(query(usersRef, where('professorAccount', '==', 'true'), limit(limitCount))),
     ]);
 
     const merged = new Map<string, PersonalProfile>();
@@ -876,6 +880,7 @@ async function fetchPersonals(limitCount = 50): Promise<PersonalProfile[]> {
     return Array.from(merged.values());
   } catch (error) {
     console.error('Error fetching personals:', error);
+    if (options?.throwOnError) throw error;
     return [];
   }
 }

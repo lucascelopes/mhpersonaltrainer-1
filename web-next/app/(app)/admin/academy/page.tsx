@@ -90,11 +90,14 @@ function AcademyPortalContent() {
     setPersonals(cached || []);
     setLoadingPersonals(cached === null);
     firestoreService
-      .fetchPersonals(8)
+      .fetchPersonals(8, { throwOnError: true })
       .then((data) => {
         if (!active) return;
         setPersonals(data);
         rememberMemoryList(ownerUid, 'admin-personals', data);
+      })
+      .catch(() => {
+        // Keep the previous list when the online request is unavailable.
       })
       .finally(() => {
         if (active) setLoadingPersonals(false);
