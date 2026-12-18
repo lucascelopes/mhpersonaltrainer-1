@@ -8,7 +8,8 @@ import { fetchUserWorkouts } from '@/lib/services/workouts';
 import { fetchEvaluations, fetchEvaluationsForStudents, getEvaluationTypeLabel } from '@/lib/services/evaluations';
 import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
 import { useAuth } from '@/lib/auth';
-import { getCachedAgenda, rememberAgenda } from '@/lib/agendaCache';
+import { clearAgendaCache, getCachedAgenda, rememberAgenda } from '@/lib/agendaCache';
+import { getCachedPersonalStudents } from '@/lib/personalStudentsCache';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { Appointment, AppointmentStatus, AppointmentType } from '@/lib/types/scheduling';
@@ -285,7 +286,22 @@ export default function SchedulePage() {
       let evaluationItems: AgendaItem[] = [];
 
       if (isPersonal) {
-        const students = await firestoreService.getAlunosDoPersonal(scopedUserId);
+        let students: Aluno[];
+        try {
+          students = await firestoreService.getAlunosDoPersonal(scopedUserId, { throwOnError: true });
+        } catch (error) {
+          if ((error as { code?: string })?.code === 'permission-denied') {
+            clearAgendaCache();
+            if (!active) return;
+            setAgendaItems([]);
+            setLoading(false);
+            setHydrating(false);
+            setError('Acesso à agenda negado.');
+            return;
+          }
+          errors.push(error instanceof Error ? error.message : 'Não foi possível atualizar os alunos.');
+          students = getCachedPersonalStudents(scopedUserId) || [];
+        }
         const studentMap = new Map<string, Aluno>();
         students.forEach((student) => studentMap.set(student.id, student));
         const studentIds = students.map((student) => student.id);
@@ -330,7 +346,7 @@ export default function SchedulePage() {
 
       if (!active) return;
       const merged = sortAgendaItems([...baseItems, ...workoutItems, ...evaluationItems]);
-      setAgendaItems(merged);
+      if (!cached || !errors.length) setAgendaItems(merged);
       if (user?.uid && role && !errors.length) rememberAgenda(user.uid, role, merged);
       setError(errors.join(' | '));
       setHydrating(false);
