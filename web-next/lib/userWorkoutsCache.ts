@@ -1,6 +1,7 @@
 import type { AerobicWorkout, UserWorkout } from '@/lib/types/workout';
 
 const STORAGE_KEY = 'mhpersonal:own-workouts:v1';
+const STUDENT_STORAGE_KEY = 'mhpersonal:student-workouts:v1';
 const AEROBIC_STORAGE_KEY = 'mhpersonal:own-aerobic-workouts:v1';
 const REFRESH_AFTER_MS = 15_000;
 const MAX_ENTRIES = 30;
@@ -31,8 +32,19 @@ export function getCachedUserWorkouts(ownerUid: string, targetUid: string, archi
   const key = keyFor(ownerUid, targetUid, archived);
   const memory = entries.get(key);
   if (memory) return memory;
-  if (ownerUid !== targetUid || typeof window === 'undefined') return null;
+  if (typeof window === 'undefined') return null;
   try {
+    if (ownerUid !== targetUid) {
+      const raw = window.sessionStorage.getItem(STUDENT_STORAGE_KEY);
+      if (!raw) return null;
+      const stored: unknown = JSON.parse(raw);
+      if (!stored || typeof stored !== 'object' || !('ownerUid' in stored) || stored.ownerUid !== ownerUid || !('lists' in stored) || !Array.isArray(stored.lists)) return null;
+      const saved = (stored.lists as Entry[]).find((item) => item.targetUid === targetUid && item.archived === archived);
+      if (!saved || typeof saved.savedAt !== 'number' || !Array.isArray(saved.items) || !saved.items.every((item) => item && typeof item.id === 'string' && Array.isArray(item.treino))) return null;
+      const entry: Entry = { ownerUid, targetUid, archived, savedAt: saved.savedAt, items: reviveItems(saved.items) };
+      entries.set(key, entry);
+      return entry;
+    }
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
@@ -59,8 +71,16 @@ export function rememberUserWorkouts(ownerUid: string, targetUid: string, archiv
   entries.set(key, entry);
   if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value as string);
   listeners.get(key)?.forEach((listener) => listener(items));
-  if (ownerUid !== targetUid || typeof window === 'undefined') return;
+  if (typeof window === 'undefined') return;
   try {
+    if (ownerUid !== targetUid) {
+      const raw = window.sessionStorage.getItem(STUDENT_STORAGE_KEY);
+      const stored = raw ? JSON.parse(raw) as { ownerUid?: string; lists?: Entry[] } : null;
+      const previous = stored?.ownerUid === ownerUid && Array.isArray(stored.lists) ? stored.lists : [];
+      const lists = [...previous.filter((item) => item.targetUid !== targetUid || item.archived !== archived), entry].slice(-MAX_ENTRIES);
+      window.sessionStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify({ ownerUid, lists }));
+      return;
+    }
     const raw = window.sessionStorage.getItem(STORAGE_KEY);
     const stored = raw ? JSON.parse(raw) as { ownerUid?: string; lists?: Record<string, unknown> } : null;
     const lists = stored?.ownerUid === ownerUid && stored.lists ? stored.lists : {};
@@ -85,8 +105,19 @@ export function subscribeUserWorkouts(ownerUid: string, targetUid: string, archi
 export function invalidateUserWorkouts(ownerUid: string, targetUid: string): void {
   entries.delete(keyFor(ownerUid, targetUid, false));
   entries.delete(keyFor(ownerUid, targetUid, true));
-  if (ownerUid !== targetUid || typeof window === 'undefined') return;
-  try { window.sessionStorage.removeItem(STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
+  if (typeof window === 'undefined') return;
+  try {
+    if (ownerUid !== targetUid) {
+      const raw = window.sessionStorage.getItem(STUDENT_STORAGE_KEY);
+      if (!raw) return;
+      const stored = JSON.parse(raw) as { ownerUid?: string; lists?: Entry[] };
+      if (stored.ownerUid !== ownerUid || !Array.isArray(stored.lists)) return;
+      const lists = stored.lists.filter((item) => item.targetUid !== targetUid);
+      window.sessionStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify({ ownerUid, lists }));
+      return;
+    }
+    window.sessionStorage.removeItem(STORAGE_KEY);
+  } catch { /* Storage may be unavailable. */ }
 }
 
 export function getCachedAerobicWorkouts(ownerUid: string, targetUid: string): AerobicEntry | null {
@@ -150,6 +181,7 @@ export function clearUserWorkoutsCache(): void {
   if (typeof window === 'undefined') return;
   try {
     window.sessionStorage.removeItem(STORAGE_KEY);
+    window.sessionStorage.removeItem(STUDENT_STORAGE_KEY);
     window.sessionStorage.removeItem(AEROBIC_STORAGE_KEY);
   } catch { /* Storage may be unavailable. */ }
 }
