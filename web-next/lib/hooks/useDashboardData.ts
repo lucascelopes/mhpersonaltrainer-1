@@ -46,10 +46,16 @@ export function useDashboardData(): DashboardData {
   const [hasLoadedOnce, setHasLoadedOnce] = useState(() => hasInitialData);
   const [error, setError] = useState<string | null>(null);
   const realtimeRef = useRef(false);
+  const requestIdRef = useRef(0);
 
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
   const isAcademy = role === 'academy';
+
+  useEffect(() => {
+    requestIdRef.current += 1;
+    return () => { requestIdRef.current += 1; };
+  }, [user?.uid, role]);
 
   useEffect(() => {
     if (!user?.uid || !role) return;
@@ -92,6 +98,8 @@ export function useDashboardData(): DashboardData {
   };
 
   const fetchData = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    const isCurrentRequest = () => requestId === requestIdRef.current;
     if (!user?.uid || isAdmin || isAcademy) {
       setLoading(false);
       return;
@@ -103,35 +111,43 @@ export function useDashboardData(): DashboardData {
 
       if (isPersonal) {
         const fetchedAlunos = await firestoreService.getAlunosDoPersonal(user.uid);
+        if (!isCurrentRequest()) return;
         if (!realtimeRef.current) {
           rememberPersonalStudents(user.uid, fetchedAlunos);
           setAlunos(fetchedAlunos);
           const personalStats = await firestoreService.getDashboardStatsForPersonal(user.uid, fetchedAlunos);
+          if (!isCurrentRequest()) return;
           setStats(personalStats);
           rememberDashboard(user.uid, role || '', { treinos: [], alunos: fetchedAlunos, avaliacoes: [], stats: personalStats });
         }
       } else {
+        const previous = getCachedDashboard(user.uid, role || '');
         const [workoutsResult, fetchedAvaliacoes] = await Promise.all([
           fetchUserWorkouts(user.uid, false),
-          firestoreService.getAvaliacoesDoAluno(user.uid),
+          firestoreService.getAvaliacoesDoAluno(user.uid, previous?.avaliacoes),
         ]);
+        if (!isCurrentRequest()) return;
 
         let fetchedTreinos = workoutsResult.data?.map(mapUserWorkoutToTreino) || [];
         if (!fetchedTreinos.length) {
-          fetchedTreinos = await firestoreService.getTreinosDoAluno(user.uid);
+          fetchedTreinos = await firestoreService.getTreinosDoAluno(user.uid, previous?.treinos);
         }
+        if (!isCurrentRequest()) return;
 
         setTreinos(fetchedTreinos);
         setAvaliacoes(fetchedAvaliacoes);
 
         const alunoStats = await firestoreService.getDashboardStatsForAluno(user.uid, fetchedTreinos);
+        if (!isCurrentRequest()) return;
         setStats(alunoStats);
         rememberDashboard(user.uid, role || '', { treinos: fetchedTreinos, alunos: [], avaliacoes: fetchedAvaliacoes, stats: alunoStats });
       }
     } catch (err) {
+      if (!isCurrentRequest()) return;
       console.error('Error fetching dashboard data:', err);
       setError('Erro ao carregar dados. Tente novamente.');
     } finally {
+      if (!isCurrentRequest()) return;
       setLoading(false);
       if (user?.uid) {
         setHasLoadedOnce(true);

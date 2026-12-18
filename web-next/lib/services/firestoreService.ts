@@ -269,7 +269,7 @@ async function getUserDocument(uid: string): Promise<User | null> {
   }
 }
 
-async function getTreinosDoAluno(uid: string): Promise<Treino[]> {
+async function getTreinosDoAluno(uid: string, fallback: Treino[] = []): Promise<Treino[]> {
   try {
     const db = getFirebaseDb();
     const treinosRef = collection(db, 'users', uid, 'createTreinos');
@@ -305,7 +305,7 @@ async function getTreinosDoAluno(uid: string): Promise<Treino[]> {
     return treinos;
   } catch (error) {
     console.error('Error fetching treinos:', error);
-    return [];
+    return fallback;
   }
 }
 
@@ -542,11 +542,11 @@ async function listenToAlunosDoPersonal(
   };
 }
 
-async function getAvaliacoesDoAluno(uid: string): Promise<Avaliacao[]> {
+async function getAvaliacoesDoAluno(uid: string, fallback: Avaliacao[] = []): Promise<Avaliacao[]> {
   try {
     const result = await fetchEvaluations(uid);
     if (result.error || !result.data) {
-      return [];
+      return fallback;
     }
     const getNumber = (value: unknown) => (typeof value === 'number' ? value : undefined);
     const getText = (value: unknown) => (typeof value === 'string' ? value : undefined);
@@ -571,7 +571,7 @@ async function getAvaliacoesDoAluno(uid: string): Promise<Avaliacao[]> {
     }));
   } catch (error) {
     console.error('Error fetching avaliacoes:', error);
-    return [];
+    return fallback;
   }
 }
 async function getPersonalAccount(uid: string): Promise<PersonalAccount | null> {
