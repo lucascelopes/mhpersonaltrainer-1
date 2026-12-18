@@ -21,6 +21,7 @@ import { formatCurrency } from '@/lib/services/payments';
 import { fetchAllSupportTickets } from '@/lib/services/support';
 import type { PaymentRecord } from '@/lib/types/finance';
 import type { SupportTicket } from '@/lib/types/support';
+import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import styles from './page.module.css';
 
 type EntryCounts = {
@@ -57,19 +58,25 @@ const getPaymentDate = (payment: PaymentRecord) => {
 };
 
 export default function AcademyPortalPage() {
-  const { role } = useAuth();
+  const { role, user } = useAuth();
+  return <AcademyPortalContent key={`${role || ''}:${user?.uid || ''}`} />;
+}
+
+function AcademyPortalContent() {
+  const { role, user } = useAuth();
+  const ownerUid = user?.uid || '';
   const { overview, loading, error } = useAdminDashboardData(true);
-  const [personals, setPersonals] = useState<PersonalProfile[]>([]);
-  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [personals, setPersonals] = useState<PersonalProfile[]>(() => ownerUid && role === 'admin' ? getCachedMemoryList<PersonalProfile>(ownerUid, 'admin-personals') || [] : []);
+  const [supportTickets, setSupportTickets] = useState<SupportTicket[]>(() => ownerUid && role === 'admin' ? getCachedMemoryList<SupportTicket>(ownerUid, 'admin-support') || [] : []);
+  const [payments, setPayments] = useState<PaymentRecord[]>(() => ownerUid && role === 'admin' ? getCachedMemoryList<PaymentRecord>(ownerUid, 'admin-payments') || [] : []);
   const [financeError, setFinanceError] = useState('');
-  const [entries, setEntries] = useState<EntryCounts>({
+  const [entries, setEntries] = useState<EntryCounts>(() => ownerUid && role === 'admin' ? getCachedMemoryList<EntryCounts>(ownerUid, 'admin-entries')?.[0] || {
     total: null,
     personals: null,
     alunos: null,
     academias: null,
     admins: null,
-  });
+  } : { total: null, personals: null, alunos: null, academias: null, admins: null });
   const [entriesError, setEntriesError] = useState('');
   const [loadingEntries, setLoadingEntries] = useState(false);
   const [loadingPayments, setLoadingPayments] = useState(false);
@@ -79,12 +86,15 @@ export default function AcademyPortalPage() {
   useEffect(() => {
     if (role !== 'admin') return;
     let active = true;
-    setLoadingPersonals(true);
+    const cached = getCachedMemoryList<PersonalProfile>(ownerUid, 'admin-personals');
+    setPersonals(cached || []);
+    setLoadingPersonals(cached === null);
     firestoreService
       .fetchPersonals(8)
       .then((data) => {
         if (!active) return;
         setPersonals(data);
+        rememberMemoryList(ownerUid, 'admin-personals', data);
       })
       .finally(() => {
         if (active) setLoadingPersonals(false);
@@ -92,17 +102,20 @@ export default function AcademyPortalPage() {
     return () => {
       active = false;
     };
-  }, [role]);
+  }, [role, ownerUid]);
 
   useEffect(() => {
     if (role !== 'admin') return;
     let active = true;
-    setLoadingSupport(true);
+    const cached = getCachedMemoryList<SupportTicket>(ownerUid, 'admin-support');
+    setSupportTickets(cached || []);
+    setLoadingSupport(cached === null);
     fetchAllSupportTickets()
       .then((result) => {
         if (!active) return;
         if (result.data) {
           setSupportTickets(result.data);
+          rememberMemoryList(ownerUid, 'admin-support', result.data);
         }
       })
       .finally(() => {
@@ -111,12 +124,14 @@ export default function AcademyPortalPage() {
     return () => {
       active = false;
     };
-  }, [role]);
+  }, [role, ownerUid]);
 
   useEffect(() => {
     if (role !== 'admin') return;
     let active = true;
-    setLoadingPayments(true);
+    const cached = getCachedMemoryList<PaymentRecord>(ownerUid, 'admin-payments');
+    setPayments(cached || []);
+    setLoadingPayments(cached === null);
     setFinanceError('');
     const loadPayments = async () => {
       try {
@@ -126,10 +141,10 @@ export default function AcademyPortalPage() {
         if (!active) return;
         const data = snapshot.docs.map((docItem) => mapPayment(docItem.id, docItem.data()));
         setPayments(data);
+        rememberMemoryList(ownerUid, 'admin-payments', data);
       } catch (err: any) {
         if (!active) return;
         setFinanceError(err.message || 'Erro ao carregar pagamentos.');
-        setPayments([]);
       } finally {
         if (active) setLoadingPayments(false);
       }
@@ -138,12 +153,14 @@ export default function AcademyPortalPage() {
     return () => {
       active = false;
     };
-  }, [role]);
+  }, [role, ownerUid]);
 
   useEffect(() => {
     if (role !== 'admin') return;
     let active = true;
-    setLoadingEntries(true);
+    const cached = getCachedMemoryList<EntryCounts>(ownerUid, 'admin-entries')?.[0];
+    if (cached) setEntries(cached);
+    setLoadingEntries(!cached);
     setEntriesError('');
     const loadEntries = async () => {
       try {
@@ -176,17 +193,18 @@ export default function AcademyPortalPage() {
             alunosCount += 1;
           }
         });
-        setEntries({
+        const nextEntries = {
           total,
           personals: personalsCount,
           alunos: alunosCount,
           academias: academiasCount,
           admins: adminsCount,
-        });
+        };
+        setEntries(nextEntries);
+        rememberMemoryList(ownerUid, 'admin-entries', [nextEntries]);
       } catch (err: any) {
         if (!active) return;
         setEntriesError(err.message || 'Erro ao carregar cadastros.');
-        setEntries({ total: null, personals: null, alunos: null, academias: null, admins: null });
       } finally {
         if (active) setLoadingEntries(false);
       }
@@ -195,7 +213,7 @@ export default function AcademyPortalPage() {
     return () => {
       active = false;
     };
-  }, [role]);
+  }, [role, ownerUid]);
 
   const totalUsers = overview?.totalUsers ?? 0;
   const totalPersonals = overview?.totalPersonals ?? 0;
