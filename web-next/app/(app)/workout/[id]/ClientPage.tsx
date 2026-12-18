@@ -43,6 +43,7 @@ import {
 } from '@/lib/services/insights';
 import { useAuth } from '@/lib/auth';
 import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 
 type WorkoutSource = 'public' | 'user';
 
@@ -214,10 +215,10 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const [exerciseVideos, setExerciseVideos] = useState<string[]>([]);
   const [videosLoading, setVideosLoading] = useState(false);
   const [showExerciseModal, setShowExerciseModal] = useState(false);
-  const [availableExercises, setAvailableExercises] = useState<Exercise[]>([]);
+  const [availableExercises, setAvailableExercises] = useState<Exercise[]>(() => getCachedExerciseCatalog()?.items || []);
   const [exerciseSearch, setExerciseSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [exerciseLoading, setExerciseLoading] = useState(false);
+  const [exerciseLoading, setExerciseLoading] = useState(() => !getCachedExerciseCatalog());
   const [exerciseLoadError, setExerciseLoadError] = useState('');
   const [replicating, setReplicating] = useState(false);
   const [overallStats, setOverallStats] = useState<WorkoutStats | null>(null);
@@ -438,12 +439,14 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   }, [isStudent, workout?.treino?.join('||'), editingIndex]);
 
   const loadExercises = async () => {
-    setExerciseLoading(true);
+    const cached = getCachedExerciseCatalog();
+    if (cached) setAvailableExercises(cached.items);
+    setExerciseLoading(!cached);
     setExerciseLoadError('');
     const result = await fetchAvailableExercises();
     if (result.error) {
       setExerciseLoadError(result.error);
-      setAvailableExercises([]);
+      if (!cached) setAvailableExercises([]);
       setExerciseLoading(false);
       return;
     }
@@ -453,7 +456,9 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
 
   useEffect(() => {
     if (!showExerciseModal) return;
+    const unsubscribe = subscribeExerciseCatalog(setAvailableExercises);
     loadExercises();
+    return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showExerciseModal]);
 
