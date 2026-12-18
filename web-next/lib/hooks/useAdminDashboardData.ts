@@ -21,7 +21,7 @@ export function useAdminDashboardData(enabled = true): AdminDashboardData {
     overview: user?.uid && role === 'admin' ? getCachedMemoryList<AdminOverview>(user.uid, CACHE_SCOPE)?.[0] || null : null,
   }));
   const cached = user?.uid && role === 'admin' ? getCachedMemoryList<AdminOverview>(user.uid, CACHE_SCOPE)?.[0] || null : null;
-  const overview = role === 'admin' ? snapshot.uid === user?.uid ? snapshot.overview : cached : null;
+  const overview = role === 'admin' ? (snapshot.uid === user?.uid ? snapshot.overview || cached : cached) : null;
   const [loading, setLoading] = useState(enabled && !cached);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,7 +52,7 @@ export function useAdminDashboardData(enabled = true): AdminDashboardData {
 
   return {
     overview,
-    loading,
+    loading: Boolean(enabled && !overview && loading),
     error,
     refresh: fetchOverview,
   };
