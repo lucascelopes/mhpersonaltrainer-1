@@ -110,7 +110,7 @@ export function useDashboardData(): DashboardData {
       setError(null);
 
       if (isPersonal) {
-        const fetchedAlunos = await firestoreService.getAlunosDoPersonal(user.uid);
+        const fetchedAlunos = await firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true });
         if (!isCurrentRequest()) return;
         if (!realtimeRef.current) {
           rememberPersonalStudents(user.uid, fetchedAlunos);
@@ -145,6 +145,12 @@ export function useDashboardData(): DashboardData {
     } catch (err) {
       if (!isCurrentRequest()) return;
       console.error('Error fetching dashboard data:', err);
+      if ((err as { code?: string })?.code === 'permission-denied') {
+        setAlunos([]);
+        setTreinos([]);
+        setAvaliacoes([]);
+        setStats(EMPTY_STATS);
+      }
       setError('Erro ao carregar dados. Tente novamente.');
     } finally {
       if (!isCurrentRequest()) return;
@@ -207,6 +213,11 @@ export function useDashboardData(): DashboardData {
           },
           (err) => {
             console.warn('Aviso na atualização em tempo real de alunos:', err);
+            if ((err as { code?: string })?.code === 'permission-denied') {
+              setAlunos([]);
+              setStats(EMPTY_STATS);
+              setError('Sem permissão para carregar alunos.');
+            }
             // Não poluir o painel com tarja vermelha se já temos dados na tela
           }
         );

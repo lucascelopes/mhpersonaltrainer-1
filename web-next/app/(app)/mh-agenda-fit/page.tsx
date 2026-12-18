@@ -631,7 +631,7 @@ export default function MhAgendaFitPage() {
       setLoadingBalance(true);
       try {
         const [students, appointmentsResult, balance] = await Promise.all([
-          firestoreService.getAlunosDoPersonal(user.uid),
+          firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true }),
           fetchAppointments(user.uid, true),
           loadBalance(user.codigoPersonal),
         ]);
@@ -642,9 +642,9 @@ export default function MhAgendaFitPage() {
         setMyAppointments(appointments);
         if (!appointmentsResult.error) rememberMemoryList(user.uid, 'agenda-fit:appointments', appointments);
         setBalanceSummary(balance);
-      } catch {
+      } catch (error) {
         if (!active) return;
-        if (!cachedStudents) setMyStudents([]);
+        if (!cachedStudents || (error as { code?: string })?.code === 'permission-denied') setMyStudents([]);
         if (!cachedAppointments) setMyAppointments([]);
       } finally {
         if (!active) return;

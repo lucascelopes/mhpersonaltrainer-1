@@ -20,12 +20,12 @@ export function usePersonalStudentOptions(uid: string, enabled: boolean): Person
 
     let active = true;
     setState({ uid, students: getCachedPersonalStudentOptions(uid) || [] });
-    void firestoreService.getAlunosDoPersonal(uid).then((rows) => {
+    void firestoreService.getAlunosDoPersonal(uid, { throwOnError: true }).then((rows) => {
       if (!active) return;
       rememberPersonalStudents(uid, rows);
       setState({ uid, students: rows });
-    }).catch(() => {
-      // Keep the last known options while the connection is unavailable.
+    }).catch((error) => {
+      if (active && error?.code === 'permission-denied') setState({ uid, students: [] });
     });
     return () => { active = false; };
   }, [uid, enabled]);

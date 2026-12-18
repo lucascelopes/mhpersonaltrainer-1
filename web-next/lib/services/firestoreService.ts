@@ -358,7 +358,7 @@ async function getCodigoPersonal(uid: string): Promise<string | null> {
   }
 }
 
-async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
+async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boolean }): Promise<Aluno[]> {
   try {
     const db = getFirebaseDb();
     const usersRef = collection(db, 'users');
@@ -449,14 +449,22 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
     const alunos = Array.from(alunosMap.values());
     const usingFirestoreCache = [linkedStudents, userDoc, personalSnapshot, professorSnapshot]
       .some((snapshot) => snapshot.metadata.fromCache);
-    return usingFirestoreCache ? getCachedPersonalStudents(uid) || alunos : alunos;
+    if (usingFirestoreCache) {
+      const cached = getCachedPersonalStudents(uid);
+      if (cached) return cached;
+      if (!alunos.length && options?.throwOnError) {
+        throw Object.assign(new Error('Lista de alunos ainda não sincronizada.'), { code: 'unavailable' });
+      }
+    }
+    return alunos;
   } catch (error: any) {
     console.error('Error fetching alunos:', error);
     if (error?.code === 'permission-denied') {
       clearPersonalStudentsCache();
       clearDashboardCache();
-      return [];
     }
+    if (options?.throwOnError) throw error;
+    if (error?.code === 'permission-denied') return [];
     return getCachedPersonalStudents(uid) || [];
   }
 }
@@ -473,6 +481,10 @@ async function listenToAlunosDoPersonal(
 
   const handleError = (error: unknown) => {
     console.warn('Aviso ao escutar alunos:', error);
+    if ((error as { code?: string })?.code === 'permission-denied') {
+      clearPersonalStudentsCache();
+      clearDashboardCache();
+    }
     onError?.(error);
   };
 
@@ -483,7 +495,7 @@ async function listenToAlunosDoPersonal(
     }
     isReloading = true;
     try {
-      const alunos = await getAlunosDoPersonal(uid);
+      const alunos = await getAlunosDoPersonal(uid, { throwOnError: true });
       callback(alunos);
     } catch (error) {
       handleError(error);

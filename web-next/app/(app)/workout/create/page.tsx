@@ -62,12 +62,19 @@ export default function WorkoutCreatePage() {
     setStudentsReady(Boolean(cached));
     setStudentsVerified(false);
     let active = true;
-    void firestoreService.getAlunosDoPersonal(uid).then((rows) => {
+    void firestoreService.getAlunosDoPersonal(uid, { throwOnError: true }).then((rows) => {
       if (!active) return;
       rememberPersonalStudents(uid, rows);
       setStudents(rows.map(({ id, nome }) => ({ id, nome })));
       setStudentsReady(true);
       setStudentsVerified(true);
+    }).catch((error) => {
+      if (!active) return;
+      if (error?.code === 'permission-denied') {
+        setStudents([]);
+        setSelectedStudentId('');
+        setError('Sem permissão para carregar alunos.');
+      }
     });
     return () => { active = false; };
   }, [isPersonal, user?.uid]);
