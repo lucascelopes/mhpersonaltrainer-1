@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
+import { usePersonalStudentOptions } from '@/lib/hooks/usePersonalStudentOptions';
 import { calculateBodyCompositionFromSkinfolds, createPhysicalTestEvaluation, getSkinfoldProtocolDobras, SKINFOLD_PROTOCOL_OPTIONS } from '@/lib/services/evaluations';
 import type { BodyComposition, SkinFolds, SkinfoldProtocolId } from '@/lib/types/evaluation';
 
 const folds: (keyof SkinFolds)[] = ['triceps','biceps','subescapular','suprailiacas','abdominal','peitoral','coxaMedial','axilarMedia','panturrilhaMedial'];
 export default function PhysicalEvaluationEditor({ onSaved, onTarget }: { onSaved: () => void; onTarget: (id: string) => void }) {
   const { user, role } = useAuth();
-  const [students, setStudents] = useState<Aluno[]>([]);
+  const students = usePersonalStudentOptions(user?.uid || '', role === 'professor');
   const [target, setTarget] = useState('');
   const [weight, setWeight] = useState('');
   const [height, setHeight] = useState('');
@@ -20,11 +20,6 @@ export default function PhysicalEvaluationEditor({ onSaved, onTarget }: { onSave
   const [result, setResult] = useState<BodyComposition | null>(null);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
-  useEffect(() => {
-    let active = true;
-    if (role === 'professor' && user?.uid) void firestoreService.getAlunosDoPersonal(user.uid).then(rows => { if (active) setStudents(rows); });
-    return () => { active = false; };
-  }, [role, user?.uid]);
   useEffect(() => { setResult(null); }, [weight, height, age, sex, protocol, values]);
   if (!user || role === 'aluno') return null;
   const number = (s: string) => Number(s.replace(',', '.'));

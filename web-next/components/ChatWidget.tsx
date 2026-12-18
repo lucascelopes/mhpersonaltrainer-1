@@ -277,7 +277,7 @@ function ChatWidgetContent() {
         personalAvatar: aluno.personalPhotoUrl,
       })), assistantContact, supportContact]);
       setContactsOwner(user.uid);
-      firestoreService.getAlunosDoPersonal(user.uid).then((data) => {
+      firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true }).then((data) => {
         if (!active) return;
         setStudents(data);
         const items = data.map((aluno) => ({
@@ -287,6 +287,11 @@ function ChatWidgetContent() {
           personalAvatar: aluno.personalPhotoUrl,
         }));
         setContacts([...items, assistantContact, supportContact]);
+      }).catch((error) => {
+        if (active && error?.code === 'permission-denied') {
+          setStudents([]);
+          setContacts([assistantContact, supportContact]);
+        }
       });
     } else {
       const scope = `chat:personal:${user.personalAccountId || user.codigoPersonal || ''}`;

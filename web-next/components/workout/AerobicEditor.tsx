@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/lib/auth';
-import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
+import { usePersonalStudentOptions } from '@/lib/hooks/usePersonalStudentOptions';
 import { createAerobicWorkout, fetchAerobicWorkouts, updateAerobicWorkout } from '@/lib/services/workouts';
+import { getCachedAerobicWorkouts, subscribeAerobicWorkouts } from '@/lib/userWorkoutsCache';
 import type { AerobicWorkout } from '@/lib/types/workout';
 
 export default function AerobicEditor({ onSaved }: { onSaved: (ownerId: string) => void }) {
   const { user, role } = useAuth();
-  const [students, setStudents] = useState<Aluno[]>([]);
+  const students = usePersonalStudentOptions(user?.uid || '', role === 'professor');
   const [target, setTarget] = useState('');
   const [names, setNames] = useState('');
   const [warmup, setWarmup] = useState('');
@@ -16,27 +17,29 @@ export default function AerobicEditor({ onSaved }: { onSaved: (ownerId: string) 
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [existing, setExisting] = useState<AerobicWorkout[]>([]);
+  const [existing, setExisting] = useState<AerobicWorkout[]>(() => user?.uid && (role === 'professor' ? target : user.uid)
+    ? getCachedAerobicWorkouts(user.uid, role === 'professor' ? target : user.uid)?.items || [] : []);
   const [editing, setEditing] = useState('');
   const owner = role === 'professor' ? target : user?.uid || '';
   useEffect(() => {
     let active = true;
-    setEditing(''); setExisting([]);
-    if (owner) void fetchAerobicWorkouts(owner).then(result => { if (active) setExisting(result.data || []); });
-    return () => { active = false; };
-  }, [owner]);
+    setEditing('');
+    const cached = user?.uid && owner ? getCachedAerobicWorkouts(user.uid, owner) : null;
+    setExisting(cached?.items || []);
+    if (owner) void fetchAerobicWorkouts(owner).then(result => {
+      if (active && result.data) setExisting(result.data);
+    });
+    const unsubscribe = user?.uid && owner ? subscribeAerobicWorkouts(user.uid, owner, (items) => {
+      if (active) setExisting(items);
+    }) : () => {};
+    return () => { active = false; unsubscribe(); };
+  }, [owner, user?.uid]);
   const selectRoutine = (id: string) => {
     setEditing(id);
     const row = existing.find(item => item.id === id);
     setNames(row?.items?.map(item => item.nome).join('\n') || row?.treinos?.join('\n') || '');
     setWarmup(row?.aquecimento || ''); setCooldown(row?.voltaacalma || ''); setNotes(row?.observacoes || '');
   };
-  useEffect(() => {
-    if (role !== 'professor' || !user?.uid) return;
-    let active = true;
-    void firestoreService.getAlunosDoPersonal(user.uid).then(rows => { if (active) setStudents(rows); });
-    return () => { active = false; };
-  }, [role, user?.uid]);
   if (!user || role === 'aluno') return null;
   const save = async () => {
     const items = names.split('\n').map(nome => nome.trim()).filter(Boolean).map(nome => ({ nome }));

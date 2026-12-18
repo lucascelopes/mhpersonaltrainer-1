@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
-import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
+import { usePersonalStudentOptions } from '@/lib/hooks/usePersonalStudentOptions';
 import { fetchUserWorkouts } from '@/lib/services/workouts';
 import { fetchEvaluations, calculateIMC } from '@/lib/services/evaluations';
 import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from '@/lib/services/ai';
@@ -62,7 +62,6 @@ export default function AiInsightsPanel({
   className,
 }: AiInsightsPanelProps) {
   const { user, role } = useAuth();
-  const [students, setStudents] = useState<Aluno[]>([]);
   const [selectedId, setSelectedId] = useState(initialStudentId || '');
   const [evaluations, setEvaluations] = useState<PhysicalEvaluation[]>([]);
   const [stats, setStats] = useState<WorkoutStats | null>(null);
@@ -76,6 +75,7 @@ export default function AiInsightsPanel({
     process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY;
   const hasOpenRouter = Boolean(openRouterKey);
   const hasPremiumInsights = aiAccess.premium;
+  const students = usePersonalStudentOptions(user?.uid || '', hasPremiumInsights && role !== 'aluno');
 
   const sortByDateDesc = (a: PhysicalEvaluation, b: PhysicalEvaluation) =>
     (b.date?.getTime?.() ?? 0) - (a.date?.getTime?.() ?? 0);
@@ -90,22 +90,8 @@ export default function AiInsightsPanel({
   ): evaluation is PersonalizedEvaluation => evaluation.type === 'personalizada';
 
   useEffect(() => {
-    let active = true;
-    const loadStudents = async () => {
-      if (!hasPremiumInsights) return;
-      if (!user?.uid || role === 'aluno') return;
-      const data = await firestoreService.getAlunosDoPersonal(user.uid);
-      if (!active) return;
-      setStudents(data);
-      if (data.length && !selectedId) {
-        setSelectedId(data[0].uid || data[0].id);
-      }
-    };
-    loadStudents();
-    return () => {
-      active = false;
-    };
-  }, [hasPremiumInsights, user?.uid, role, selectedId]);
+    if (students.length && !selectedId) setSelectedId(students[0].uid || students[0].id);
+  }, [students, selectedId]);
 
   useEffect(() => {
     if (!initialStudentId) return;
