@@ -15,7 +15,10 @@ type Props = {
   studentQuery: string;
   onStudentQueryChange: (query: string) => void;
   workouts: UserWorkout[];
+  loadingStudents: boolean;
+  studentsError: string | null;
   loadingWorkouts: boolean;
+  workoutsError: string;
   feedbacks: FeedbackItem[];
   onAssistant: (prompt: string) => void;
 };
@@ -53,7 +56,10 @@ export default function PersonalWorkoutsDashboard({
   studentQuery,
   onStudentQueryChange,
   workouts,
+  loadingStudents,
+  studentsError,
   loadingWorkouts,
+  workoutsError,
   feedbacks,
   onAssistant,
 }: Props) {
@@ -86,7 +92,6 @@ export default function PersonalWorkoutsDashboard({
     });
   }, [selectedStudent, workouts]);
 
-  const completedCount = workouts.filter(isCompleted).length;
   const completedByDay = week.map((day) => workouts.filter((workout) => workout.lastCompletedAt?.toDateString() === day.date.toDateString()).length);
   const maxCompletedByDay = Math.max(0, ...completedByDay);
   const feedback = selectedStudent ? feedbacks.find((item) => item.yourName === selectedStudent.nome) : undefined;
@@ -110,17 +115,17 @@ export default function PersonalWorkoutsDashboard({
               {selectedStudent?.photoUrl ? <img src={selectedStudent.photoUrl} alt="" /> : <span>{initials(selectedStudent?.nome)}</span>}
             </div>
             <div className="personal-workouts-student-copy">
-              <strong>{selectedStudent?.nome || 'Selecione um aluno'}</strong>
-              <span>{selectedStudent ? `${selectedStudent.treinosConcluidos} treinos concluídos` : 'Escolha uma pessoa para montar o plano.'}</span>
+              <strong>{selectedStudent?.nome || (loadingStudents ? 'Carregando alunos...' : 'Selecione um aluno')}</strong>
+              <span>{selectedStudent ? `${selectedStudent.treinosConcluidos ?? 0} treinos concluídos` : loadingStudents ? 'Buscando sua carteira no Firebase.' : 'Escolha uma pessoa para montar o plano.'}</span>
             </div>
             <label className="sr-only" htmlFor="workouts-student-select">Trocar aluno</label>
             <select
               id="workouts-student-select"
               value={selectedStudentId}
               onChange={(event) => onSelectStudent(event.target.value)}
-              disabled={!visibleStudents.length}
+              disabled={loadingStudents || !visibleStudents.length}
             >
-              {!visibleStudents.length && <option value="">Nenhum aluno ativo</option>}
+              {!visibleStudents.length && <option value="">{loadingStudents ? 'Carregando alunos...' : studentsError ? 'Alunos indisponíveis' : 'Nenhum aluno ativo'}</option>}
               {visibleStudents.map((student) => <option key={student.id} value={student.id}>{student.nome}</option>)}
             </select>
           </div>
@@ -131,10 +136,29 @@ export default function PersonalWorkoutsDashboard({
                 <h2>Semana de treino</h2>
                 <p>{selectedStudent ? `Plano ativo de ${firstName}` : 'Organize os treinos programados ao longo da semana.'}</p>
               </div>
-              {selectedStudent && <span>{`${completedCount} concluído${completedCount === 1 ? '' : 's'}`}</span>}
             </div>
-            <div className={`personal-workouts-week-grid${selectedStudent ? '' : ' is-empty'}`}>
-              {selectedStudent ? week.map(({ label, date, workout }) => (
+            <div className={`personal-workouts-week-grid${selectedStudent && !loadingWorkouts && !workoutsError ? '' : ' is-empty'}`}>
+              {loadingStudents ? (
+                <div className="personal-workouts-week-empty" role="status">
+                  <strong>Carregando alunos</strong>
+                  <span>O plano semanal aparecerá assim que a lista estiver pronta.</span>
+                </div>
+              ) : studentsError && !selectedStudent ? (
+                <div className="personal-workouts-week-empty" role="alert">
+                  <strong>Não foi possível carregar os alunos</strong>
+                  <span>Atualize a página para tentar novamente.</span>
+                </div>
+              ) : selectedStudent && loadingWorkouts ? (
+                <div className="personal-workouts-week-empty" role="status">
+                  <strong>Carregando plano semanal</strong>
+                  <span>Buscando os treinos de {firstName}.</span>
+                </div>
+              ) : selectedStudent && workoutsError ? (
+                <div className="personal-workouts-week-empty" role="alert">
+                  <strong>Não foi possível carregar os treinos</strong>
+                  <span>{workoutsError}</span>
+                </div>
+              ) : selectedStudent ? week.map(({ label, date, workout }) => (
                 <article key={label} className={`personal-workouts-day${workout ? '' : ' is-rest'}${date.toDateString() === new Date().toDateString() ? ' is-today' : ''}`}>
                   <small>{label}<em>{displayDate(date)}</em></small>
                   {workout ? (
@@ -143,8 +167,6 @@ export default function PersonalWorkoutsDashboard({
                       <span>{workoutExercises(workout)} exercícios</span>
                       <footer>{workoutDuration(workout)} {isCompleted(workout) && <b>Concluído</b>}</footer>
                     </Link>
-                  ) : loadingWorkouts ? (
-                    <div><strong>Carregando…</strong><span>Buscando o plano deste aluno.</span></div>
                   ) : (
                     <div><strong>Sem treino</strong><span>Nenhuma rotina programada para este dia.</span></div>
                   )}
@@ -159,31 +181,24 @@ export default function PersonalWorkoutsDashboard({
           </div>
         </div>
 
-        <aside className="personal-workouts-assistant">
-          <p className="personal-workouts-assistant-label">MH Assistente</p>
-          <h2>Um próximo treino mais preciso.</h2>
-          <p>Use os objetivos e o ritmo de {firstName} para começar uma rotina personalizada.</p>
-          <div className="personal-workouts-assistant-note">
-            <strong>Sugestão para a semana</strong>
-            <span>{selectedStudent ? 'Monte um treino equilibrado e ajuste o volume conforme a evolução.' : 'Escolha um aluno para receber uma sugestão personalizada.'}</span>
-          </div>
-          <button type="button" onClick={() => onAssistant(`Monte um treino semanal para ${selectedStudent?.nome || 'um aluno'}, com base nos objetivos e no histórico.`)}>
-            Criar com assistente
-          </button>
-          <Link href="/workout/create">Criar manualmente</Link>
-        </aside>
       </section>
 
       <section className="personal-workouts-recent">
         <div className="personal-workouts-section-heading">
           <div>
             <p className="personal-workouts-kicker">ACOMPANHAMENTO</p>
-            <h2>Últimos treinos de {firstName}</h2>
+            <h2>{selectedStudent ? `Últimos treinos de ${firstName}` : 'Últimos treinos'}</h2>
           </div>
           {selectedStudent && <Link href={`/students/${selectedStudent.id}`}>Ver perfil</Link>}
         </div>
-        {loadingWorkouts ? (
-          <p className="personal-workouts-empty">Carregando os treinos do aluno.</p>
+        {loadingStudents ? (
+          <p className="personal-workouts-empty" role="status">Carregando alunos...</p>
+        ) : studentsError && !selectedStudent ? (
+          <p className="personal-workouts-empty" role="alert">Não foi possível carregar os alunos. Atualize a página para tentar novamente.</p>
+        ) : loadingWorkouts ? (
+          <p className="personal-workouts-empty" role="status">Carregando os treinos do aluno...</p>
+        ) : selectedStudent && workoutsError ? (
+          <p className="personal-workouts-empty" role="alert">{workoutsError}</p>
         ) : workouts.length ? (
           <div className="personal-workouts-recent-list">
             {workouts.slice(0, 4).map((workout) => (
@@ -199,6 +214,20 @@ export default function PersonalWorkoutsDashboard({
         )}
       </section>
 
+      <aside className="personal-workouts-assistant">
+        <div>
+          <p className="personal-workouts-assistant-label">MH Assistente</p>
+          <h2>Precisa de uma ideia para o próximo treino?</h2>
+          <p>Crie uma sugestão para {firstName} e ajuste antes de salvar.</p>
+        </div>
+        <div className="personal-workouts-assistant-actions">
+          <button type="button" onClick={() => onAssistant(`Monte um treino semanal para ${selectedStudent?.nome || 'um aluno'}, com base nos objetivos e no histórico.`)}>
+            Criar com assistente
+          </button>
+          <Link href="/workout/create">Criar manualmente</Link>
+        </div>
+      </aside>
+
       <section className="personal-workouts-footer-strip">
         <div>
           <p className="personal-workouts-kicker">VISÃO DO PERSONAL</p>
@@ -206,11 +235,11 @@ export default function PersonalWorkoutsDashboard({
           <p>Os treinos concluídos e os retornos dos alunos aparecem aqui conforme a carteira evolui.</p>
         </div>
         <div className="personal-workouts-bars" aria-label="Atividade semanal">
-          {maxCompletedByDay ? completedByDay.map((count, index) => <i key={weekday[index]} style={{ height: `${count ? Math.max(14, (count / maxCompletedByDay) * 86) : 0}%` }}><span>{weekday[index]}{count ? ` · ${count}` : ''}</span></i>) : <p className="personal-workouts-bars-empty">Sem treinos concluídos nesta semana.</p>}
+          {loadingStudents || loadingWorkouts ? <p className="personal-workouts-bars-empty" role="status">Carregando atividade...</p> : maxCompletedByDay ? completedByDay.map((count, index) => <i key={weekday[index]} style={{ height: `${count ? Math.max(14, (count / maxCompletedByDay) * 86) : 0}%` }}><span>{weekday[index]}{count ? ` · ${count}` : ''}</span></i>) : <p className="personal-workouts-bars-empty">Sem treinos concluídos nesta semana.</p>}
         </div>
         <div className="personal-workouts-feedback">
-          <strong>{feedback?.yourName || (selectedStudent ? 'Sem feedback pendente' : 'Selecione um aluno')}</strong>
-          <span>{feedback?.comentarioDoAluno || (selectedStudent ? 'Quando o aluno concluir treinos, os retornos aparecerão neste espaço.' : 'O acompanhamento semanal aparecerá quando houver um aluno selecionado.')}</span>
+          <strong>{loadingStudents ? 'Carregando alunos...' : feedback?.yourName || (selectedStudent ? 'Sem feedback pendente' : 'Selecione um aluno')}</strong>
+          <span>{loadingStudents ? 'Buscando os dados de acompanhamento.' : feedback?.comentarioDoAluno || (selectedStudent ? 'Quando o aluno concluir treinos, os retornos aparecerão neste espaço.' : 'O acompanhamento semanal aparecerá quando houver um aluno selecionado.')}</span>
         </div>
       </section>
     </div>

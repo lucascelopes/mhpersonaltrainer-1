@@ -24,7 +24,7 @@ export function AppAlertHost() {
   }
 
   const cancelable = options?.cancelable !== false;
-  const actions = buttons?.length ? buttons : [{ text: 'OK', style: 'default' }];
+  const actions: AlertButton[] = buttons?.length ? buttons : [{ text: 'OK', style: 'default' }];
   const cancelActions = actions.filter((button) => button.style === 'cancel');
   const mainActions = actions.filter((button) => button.style !== 'cancel');
   const useStackedLayout = mainActions.length > 3 || actions.length > 4;

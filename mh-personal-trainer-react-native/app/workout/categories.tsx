@@ -5,6 +5,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   FlatList,
+  DimensionValue,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -73,7 +74,7 @@ function ExerciseCardItem({
   onPress,
 }: {
   item: Exercise;
-  cardWidth: string;
+  cardWidth: DimensionValue;
   onPress: () => void;
 }) {
   const { colors, spacing, borderRadius, typography } = useTheme();
@@ -204,7 +205,7 @@ export default function WorkoutCategoriesScreen() {
     return exercises.filter((exercise) => exercise.colecao === selectedCategory);
   }, [exercises, selectedCategory]);
 
-  const cardWidth = isDesktop ? `${100 / columns - 2}%` : '100%';
+  const cardWidth: DimensionValue = isDesktop ? `${100 / columns - 2}%` : '100%';
   const renderExerciseCard = ({ item }: { item: Exercise }) => (
     <ExerciseCardItem
       item={item}

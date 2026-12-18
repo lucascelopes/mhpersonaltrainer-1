@@ -94,6 +94,8 @@ export default function WorkoutsPage() {
   const [studentQuery, setStudentQuery] = useState('');
   const [studentWorkouts, setStudentWorkouts] = useState<UserWorkout[]>([]);
   const [loadingWorkouts, setLoadingWorkouts] = useState(false);
+  const [loadedWorkoutsStudentId, setLoadedWorkoutsStudentId] = useState('');
+  const [workoutsError, setWorkoutsError] = useState('');
   const [studentAerobicWorkouts, setStudentAerobicWorkouts] = useState<AerobicWorkout[]>([]);
   const [studentLoading, setStudentLoading] = useState(true);
   const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
@@ -108,18 +110,11 @@ export default function WorkoutsPage() {
     () => dashboard.alunos.filter((aluno) => aluno.status === 'ativo'),
     [dashboard.alunos]
   );
-
-  useEffect(() => {
-    if (!isPersonal) return;
-    if (!activeStudents.length) {
-      setSelectedStudentId('');
-      return;
-    }
-    const isSelectedActive = activeStudents.some((aluno) => aluno.id === selectedStudentId);
-    if (!selectedStudentId || !isSelectedActive) {
-      setSelectedStudentId(activeStudents[0].id);
-    }
-  }, [isPersonal, activeStudents, selectedStudentId]);
+  const effectiveStudentId = useMemo(() => {
+    if (activeStudents.some((aluno) => aluno.id === selectedStudentId)) return selectedStudentId;
+    if (activeStudents.some((aluno) => aluno.id === paramStudentId)) return paramStudentId;
+    return activeStudents[0]?.id || '';
+  }, [activeStudents, selectedStudentId, paramStudentId]);
 
   useEffect(() => {
     if (!isPersonal) return;
@@ -132,23 +127,38 @@ export default function WorkoutsPage() {
 
   useEffect(() => {
     if (!isPersonal) return;
-    if (!selectedStudentId) {
+    if (!effectiveStudentId) {
       setStudentWorkouts([]);
+      setLoadedWorkoutsStudentId('');
+      setWorkoutsError('');
+      setLoadingWorkouts(false);
       return;
     }
     let active = true;
     const load = async () => {
       setLoadingWorkouts(true);
-      const result = await fetchUserWorkouts(selectedStudentId, false);
-      if (!active) return;
-      setStudentWorkouts(result.data || []);
-      setLoadingWorkouts(false);
+      setWorkoutsError('');
+      try {
+        const result = await fetchUserWorkouts(effectiveStudentId, false);
+        if (!active) return;
+        setStudentWorkouts(result.data || []);
+        setWorkoutsError(result.error || '');
+      } catch {
+        if (!active) return;
+        setStudentWorkouts([]);
+        setWorkoutsError('Não foi possível carregar os treinos. Tente novamente.');
+      } finally {
+        if (active) {
+          setLoadedWorkoutsStudentId(effectiveStudentId);
+          setLoadingWorkouts(false);
+        }
+      }
     };
     load();
     return () => {
       active = false;
     };
-  }, [isPersonal, selectedStudentId]);
+  }, [isPersonal, effectiveStudentId]);
 
   useEffect(() => {
     if (!isStudent) return;
@@ -209,17 +219,19 @@ export default function WorkoutsPage() {
 
   const visibleStudents = useMemo(() => {
     if (!normalizedStudentQuery) return activeStudents;
-    const hasSelected = filteredStudents.some((aluno) => aluno.id === selectedStudentId);
+    const hasSelected = filteredStudents.some((aluno) => aluno.id === effectiveStudentId);
     if (hasSelected) return filteredStudents;
-    const selected = activeStudents.find((aluno) => aluno.id === selectedStudentId);
+    const selected = activeStudents.find((aluno) => aluno.id === effectiveStudentId);
     if (!selected) return filteredStudents;
     return [selected, ...filteredStudents];
-  }, [activeStudents, filteredStudents, normalizedStudentQuery, selectedStudentId]);
+  }, [activeStudents, filteredStudents, normalizedStudentQuery, effectiveStudentId]);
 
   const selectedStudent = useMemo(
-    () => activeStudents.find((aluno) => aluno.id === selectedStudentId) || null,
-    [activeStudents, selectedStudentId]
+    () => activeStudents.find((aluno) => aluno.id === effectiveStudentId) || null,
+    [activeStudents, effectiveStudentId]
   );
+  const loadingStudents = !dashboard.hasLoadedOnce;
+  const workoutsPending = Boolean(effectiveStudentId) && (loadingWorkouts || loadedWorkoutsStudentId !== effectiveStudentId);
 
   const recentCompletions = useMemo(() => {
     return [...activeStudents]
@@ -391,12 +403,15 @@ export default function WorkoutsPage() {
       <PersonalWorkoutsDashboard
         students={visibleStudents}
         selectedStudent={selectedStudent}
-        selectedStudentId={selectedStudentId}
+        selectedStudentId={effectiveStudentId}
         onSelectStudent={setSelectedStudentId}
         studentQuery={studentQuery}
         onStudentQueryChange={setStudentQuery}
-        workouts={studentWorkouts}
-        loadingWorkouts={loadingWorkouts}
+        workouts={workoutsPending ? [] : studentWorkouts}
+        loadingStudents={loadingStudents}
+        studentsError={dashboard.error}
+        loadingWorkouts={workoutsPending}
+        workoutsError={workoutsError}
         feedbacks={recentFeedbacks}
         onAssistant={handleAssistantPrompt}
       />

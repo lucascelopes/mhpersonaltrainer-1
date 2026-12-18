@@ -9,7 +9,7 @@ export interface Conversation {
   participantInfo?: Record<string, ParticipantInfo>;
 }
 
-export type ConversationType = 'direct' | 'group' | 'ai';
+export type ConversationType = 'direct' | 'group' | 'ai' | 'support';
 
 export interface ParticipantInfo {
   name?: string;

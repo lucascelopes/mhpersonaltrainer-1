@@ -41,6 +41,7 @@ import {
   Exercise,
   ExerciseCategory,
   WorkoutExercise,
+  WorkoutSetDetail,
   WorkoutExerciseExtraField,
   UserWorkout,
 } from '../../src/types/workout';
@@ -150,6 +151,8 @@ export default function CreateWorkoutScreen() {
   );
   const [editingExercise, setEditingExercise] = useState<WorkoutExercise | null>(null);
   const [editingSeries, setEditingSeries] = useState('');
+  const [editingSetIndex, setEditingSetIndex] = useState(0);
+  const [editingSetDetails, setEditingSetDetails] = useState<WorkoutSetDetail[]>([]);
   const [editingReps, setEditingReps] = useState('');
   const [editingWeight, setEditingWeight] = useState('');
   const [editingRest, setEditingRest] = useState('');
@@ -206,7 +209,25 @@ export default function CreateWorkoutScreen() {
   };
 
   const changeEditingSeriesStep = (delta: number) => {
-    setEditingSeries((prev) => buildSteppedSeries(prev, delta));
+    const next = buildSteppedSeries(editingSeries, delta);
+    setEditingSeries(next);
+    resizeEditingSetDetails(Number(next));
+  };
+
+  const resizeEditingSetDetails = (count: number) => {
+    const safeCount = Math.max(1, Math.min(30, Math.floor(count || 1)));
+    setEditingSetDetails((prev) => Array.from({ length: safeCount }, (_, index) => prev[index] || {
+      repeticoes: editingExercise?.repeticoes ?? 12,
+      carga: editingExercise?.carga ?? 0,
+      intervalo: editingExercise?.intervalo ?? 60,
+    }));
+    setEditingSetIndex((prev) => Math.min(prev, safeCount - 1));
+  };
+
+  const handleEditingSeriesChange = (value: string) => {
+    setEditingSeries(value);
+    const count = Number(value);
+    if (Number.isFinite(count) && count > 0) resizeEditingSetDetails(count);
   };
 
   const buildExtraFieldsFromValues = (values: Record<string, string>): WorkoutExerciseExtraField[] =>
@@ -623,6 +644,9 @@ export default function CreateWorkoutScreen() {
               storedConfig?.intervalo ?? loadedWorkout.intervalo?.[index],
               60
             ),
+            seriesDetalhes: Array.isArray(storedConfig?.seriesDetalhes)
+              ? storedConfig.seriesDetalhes
+              : undefined,
             observacao: storedConfig?.observacao,
             extraFields: storedConfig?.extraFields || [],
           };
@@ -816,6 +840,16 @@ export default function CreateWorkoutScreen() {
   const handleEditExercise = (exercise: WorkoutExercise) => {
     setEditingExercise(exercise);
     setEditingSeries(formatMetricText(exercise.series));
+    const setCount = Math.max(1, Math.min(30, Math.floor(toNumericMetric(exercise.series, 3))));
+    const existingDetails = Array.isArray(exercise.seriesDetalhes) ? exercise.seriesDetalhes : [];
+    setEditingSetIndex(0);
+    setEditingSetDetails(
+      Array.from({ length: setCount }, (_, index) => existingDetails[index] || ({
+        repeticoes: exercise.repeticoes ?? 12,
+        carga: exercise.carga ?? 0,
+        intervalo: exercise.intervalo ?? 60,
+      }))
+    );
     setEditingReps(formatMetricText(exercise.repeticoes));
     setEditingWeight(formatMetricText(exercise.carga));
     setEditingRest(formatMetricText(exercise.intervalo));
@@ -833,6 +867,14 @@ export default function CreateWorkoutScreen() {
     const nextReps = parseMetricInput(editingReps, editingExercise.repeticoes ?? 12);
     const nextWeight = parseMetricInput(editingWeight, editingExercise.carga ?? 0);
     const nextRest = parseMetricInput(editingRest, editingExercise.intervalo ?? 60);
+    const normalizedSetDetails = Array.from(
+      { length: Math.max(1, Math.min(30, Math.floor(toNumericMetric(nextSeries, 3)))) },
+      (_, index) => editingSetDetails[index] || {
+        repeticoes: nextReps,
+        carga: nextWeight,
+        intervalo: nextRest,
+      }
+    );
 
     setExercises((prev) =>
       prev.map((e) =>
@@ -843,6 +885,7 @@ export default function CreateWorkoutScreen() {
               repeticoes: nextReps,
               carga: nextWeight,
               intervalo: nextRest,
+              seriesDetalhes: normalizedSetDetails,
               observacao: editingNote || undefined,
               ...(isCustomExercise
                 ? {
@@ -870,6 +913,14 @@ export default function CreateWorkoutScreen() {
     const nextWeight = parseMetricInput(editingWeight, editingExercise.carga ?? 0);
     const nextRest = parseMetricInput(editingRest, editingExercise.intervalo ?? 60);
     const currentExtraFields = buildExtraFieldsFromValues(editingExtraFieldValues);
+    const normalizedSetDetails = Array.from(
+      { length: Math.max(1, Math.min(30, Math.floor(toNumericMetric(nextSeries, 3)))) },
+      (_, index) => editingSetDetails[index] || {
+        repeticoes: nextReps,
+        carga: nextWeight,
+        intervalo: nextRest,
+      }
+    );
 
     setExercises((prev) =>
       prev.map((e) => {
@@ -878,6 +929,7 @@ export default function CreateWorkoutScreen() {
           repeticoes: nextReps,
           carga: nextWeight,
           intervalo: nextRest,
+          seriesDetalhes: normalizedSetDetails,
         };
 
         if (e.exerciseId !== editingExercise.exerciseId) {
@@ -898,6 +950,7 @@ export default function CreateWorkoutScreen() {
               }
             : {}),
           extraFields: currentExtraFields,
+          seriesDetalhes: normalizedSetDetails,
         };
       })
     );
@@ -933,6 +986,7 @@ export default function CreateWorkoutScreen() {
     videoUrls: exercises.map((exercise) => exercise.videoUrl || ''),
     exerciseConfigs: exercises.map((exercise) => ({
       ...exercise,
+      seriesDetalhes: exercise.seriesDetalhes || [],
       extraFields: (exercise.extraFields || []).filter(
         (field) => formatMetricText(field.value).trim().length > 0
       ),
@@ -1769,7 +1823,7 @@ export default function CreateWorkoutScreen() {
                             label="Series"
                             placeholder="3"
                             value={editingSeries}
-                            onChangeText={setEditingSeries}
+                            onChangeText={handleEditingSeriesChange}
                             keyboardType="numbers-and-punctuation"
                             inputStyle={{ paddingVertical: spacing.sm, fontSize: 14 }}
                           />
@@ -1788,10 +1842,54 @@ export default function CreateWorkoutScreen() {
 
                       {renderSeriesQuickOptions(
                         editingSeries,
-                        setEditingSeries,
+                        handleEditingSeriesChange,
                         () => changeEditingSeriesStep(-1),
                         () => changeEditingSeriesStep(1)
                       )}
+
+                      <Text style={[styles.editExerciseName, { color: colors.text, marginTop: spacing.md }]}>Configuração por série</Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, paddingVertical: spacing.sm }}>
+                        {editingSetDetails.map((_, index) => (
+                          <TouchableOpacity
+                            key={`set-tab-${index}`}
+                            onPress={() => setEditingSetIndex(index)}
+                            style={{ paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: borderRadius.md, backgroundColor: editingSetIndex === index ? colors.primary : colors.card, borderWidth: 1, borderColor: colors.border }}
+                          >
+                            <Text style={{ color: editingSetIndex === index ? '#fff' : colors.text, fontWeight: '600' }}>Série {index + 1}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </ScrollView>
+                      {editingSetDetails[editingSetIndex] ? (
+                        <View style={styles.editRow}>
+                          <View style={styles.editField}>
+                            <Input
+                              label={`Repetições da série ${editingSetIndex + 1}`}
+                              value={formatMetricText(editingSetDetails[editingSetIndex].repeticoes)}
+                              onChangeText={(value) => setEditingSetDetails((prev) => prev.map((item, index) => index === editingSetIndex ? { ...item, repeticoes: value } : item))}
+                              keyboardType="numbers-and-punctuation"
+                              inputStyle={{ paddingVertical: spacing.sm, fontSize: 14 }}
+                            />
+                          </View>
+                          <View style={styles.editField}>
+                            <Input
+                              label="Carga (kg)"
+                              value={formatMetricText(editingSetDetails[editingSetIndex].carga)}
+                              onChangeText={(value) => setEditingSetDetails((prev) => prev.map((item, index) => index === editingSetIndex ? { ...item, carga: value } : item))}
+                              keyboardType="numbers-and-punctuation"
+                              inputStyle={{ paddingVertical: spacing.sm, fontSize: 14 }}
+                            />
+                          </View>
+                          <View style={styles.editField}>
+                            <Input
+                              label="Descanso (seg)"
+                              value={formatMetricText(editingSetDetails[editingSetIndex].intervalo)}
+                              onChangeText={(value) => setEditingSetDetails((prev) => prev.map((item, index) => index === editingSetIndex ? { ...item, intervalo: value } : item))}
+                              keyboardType="numbers-and-punctuation"
+                              inputStyle={{ paddingVertical: spacing.sm, fontSize: 14 }}
+                            />
+                          </View>
+                        </View>
+                      ) : null}
 
                       <View style={styles.editRow}>
                         <View style={styles.editField}>

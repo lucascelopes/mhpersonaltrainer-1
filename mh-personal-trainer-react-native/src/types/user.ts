@@ -71,7 +71,7 @@ export interface Schedule {
   terminioDom?: Date | string;
 }
 
-export interface TimeSlot {
+export interface UserAvailabilitySlot {
   inicio: string;
   fim: string;
   disponivel: boolean;

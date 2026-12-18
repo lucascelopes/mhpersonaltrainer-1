@@ -116,7 +116,7 @@ export default function RootLayout({
     >
       <body>
         <Script id="theme-init" strategy="beforeInteractive">
-          {`(function(){try{var t=localStorage.getItem('mh-theme');var theme=(t==='dark'||t==='light')?t:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=theme;document.documentElement.style.colorScheme=theme;}catch(e){}})();`}
+          {`(function(){document.documentElement.dataset.theme='light';document.documentElement.style.colorScheme='light';try{localStorage.setItem('mh-theme','light');}catch(e){}})();`}
         </Script>
         <PwaRegistrar />
         <Providers>{children}</Providers>

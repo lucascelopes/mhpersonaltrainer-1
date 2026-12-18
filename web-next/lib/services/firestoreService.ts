@@ -18,6 +18,7 @@ import {
   DocumentReference
 } from 'firebase/firestore';
 import { getFirebaseDb } from './firebase';
+import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
 import { User } from '../types/user';
 import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './aiAccess';
@@ -380,12 +381,24 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
     });
   };
 
-    const linkedStudents = await getDocs(
-      query(usersRef, where('personalAccountId', '==', uid), limit(200))
-    );
+    const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
+    const professorAccountRef = collection(db, 'professorAccount');
+    const [linkedStudents, legacyStudents, userDoc, personalSnapshot, professorSnapshot] = await Promise.all([
+      getDocs(query(usersRef, where('personalAccountId', '==', uid), limit(200))),
+      listPersonalStudents().catch((error) => {
+        console.warn('Falha ao carregar vínculos antigos de alunos:', error);
+        return [];
+      }),
+      getDoc(doc(db, 'users', uid)),
+      getDocs(personalAccountRef),
+      getDocs(query(professorAccountRef, where('uid', '==', uid), limit(1))),
+    ]);
     linkedStudents.forEach(addAluno);
-
-    const userDoc = await getDoc(doc(db, 'users', uid));
+    legacyStudents.forEach((student: any) => {
+      if (student?.id && student.id !== uid && !alunosMap.has(student.id)) {
+        alunosMap.set(student.id, { ...student, uid: student.id });
+      }
+    });
     const refIds: string[] = [];
     const appendRefs = (refs: any[]) => {
       refs.forEach((ref) => {
@@ -404,8 +417,6 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
       }
     }
 
-    const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
-    const personalSnapshot = await getDocs(personalAccountRef);
     personalSnapshot.forEach((docItem) => {
       const data = docItem.data();
       if (Array.isArray(data.userList)) {
@@ -413,10 +424,6 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
       }
     });
 
-    const professorAccountRef = collection(db, 'professorAccount');
-    const professorSnapshot = await getDocs(
-      query(professorAccountRef, where('uid', '==', uid), limit(1))
-    );
     professorSnapshot.forEach((docItem) => {
       const data = docItem.data();
       if (Array.isArray(data.userList)) {
@@ -426,12 +433,12 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
 
     if (refIds.length > 0) {
       const uniqueRefs = Array.from(new Set(refIds));
-      const refDocs = await Promise.all(
+      const refDocs = await Promise.allSettled(
         uniqueRefs.map((refId) => getDoc(doc(db, 'users', refId)))
       );
-      refDocs.forEach((docSnap) => {
-        if (docSnap.exists()) {
-          addAluno(docSnap);
+      refDocs.forEach((result) => {
+        if (result.status === 'fulfilled' && result.value.exists()) {
+          addAluno(result.value);
         }
       });
     }
@@ -953,15 +960,11 @@ async function updateStudentStatus(
   options?: UpdateStudentStatusOptions
 ): Promise<void> {
   try {
-    const db = getFirebaseDb();
-    const isPersonalDeactivation =
-      !active && options?.actorRole === 'personal' && !!options.personalId;
-
-    if (isPersonalDeactivation) {
-      await removeStudentFromPersonal(options.personalId as string, uid);
-      await notifyStudentUnlinkedFromPersonal(uid, options?.personalName);
+    if (options?.actorRole === 'personal') {
+      await setPersonalStudentStatus(uid, active);
+      return;
     }
-
+    const db = getFirebaseDb();
     await updateDoc(doc(db, 'users', uid), {
       acessoSuspenso: !active,
     });

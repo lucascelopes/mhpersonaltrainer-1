@@ -87,13 +87,11 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
       await firestoreService.updateStudentStatus(
         studentId,
         isInactive,
-        !isInactive
-          ? {
-              actorRole: 'personal',
-              personalId: user.uid,
-              personalName: user.displayName,
-            }
-          : undefined
+        {
+          actorRole: 'personal',
+          personalId: user.uid,
+          personalName: user.displayName,
+        }
       );
       setActionMessage(isInactive ? 'Aluno ativado.' : 'Aluno desativado.');
     } catch (err: any) {

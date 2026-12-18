@@ -1139,10 +1139,10 @@ const clampPercent = (value: number) => Math.max(0, Math.min(value, 60));
 const roundValue = (value: number, digits: number) =>
   Number(value.toFixed(digits));
 
-const sumDobras = (dobras: SkinFolds, keys: SkinfoldKey[]) => {
+const sumDobras = (dobras: SkinFolds, keys: SkinfoldKey[]): number | null => {
   const values = keys.map((key) => dobras[key]);
   if (values.some((value) => typeof value !== 'number' || value <= 0)) return null;
-  return values.reduce((acc, value) => acc + (value || 0), 0);
+  return values.reduce<number>((acc, value) => acc + (value || 0), 0);
 };
 
 const calculateSiriPercent = (densidade: number, sexo: 'masculino' | 'feminino') => {

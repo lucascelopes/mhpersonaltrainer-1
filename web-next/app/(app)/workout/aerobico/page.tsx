@@ -6,9 +6,14 @@ import UserScopePicker from '@/components/data/UserScopePicker';
 import DataTable from '@/components/data/DataTable';
 import { useUserScope, formatDate } from '@/lib/firestoreHooks';
 import { fetchAerobicWorkouts } from '@/lib/services/workouts';
+import { useAuth } from '@/lib/auth';
+import AerobicEditor from '@/components/workout/AerobicEditor';
 
 export default function AerobicoPage() {
   const { userId } = useUserScope();
+  const { role } = useAuth();
+  const [revision, setRevision] = useState(0);
+  const [selectedOwner, setSelectedOwner] = useState('');
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -16,13 +21,14 @@ export default function AerobicoPage() {
     let active = true;
 
     const load = async () => {
-      if (!userId) {
+      const ownerId = role === 'professor' ? selectedOwner : userId;
+      if (!ownerId) {
         setRows([]);
         setLoading(false);
         return;
       }
       setLoading(true);
-      const result = await fetchAerobicWorkouts(userId);
+      const result = await fetchAerobicWorkouts(ownerId);
       if (!active) return;
       setRows(result.data || []);
       setLoading(false);
@@ -32,7 +38,7 @@ export default function AerobicoPage() {
     return () => {
       active = false;
     };
-  }, [userId]);
+  }, [userId, role, selectedOwner, revision]);
 
   return (
     <PageShell
@@ -41,6 +47,7 @@ export default function AerobicoPage() {
       breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
     >
       <UserScopePicker />
+      {role !== 'aluno' && <AerobicEditor onSaved={owner => { setSelectedOwner(owner); setRevision(value => value + 1); }} />}
       <div className="card">
         <h3>Rotinas aerobicas</h3>
         {loading ? (

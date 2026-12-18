@@ -10,6 +10,7 @@ interface DashboardData {
   avaliacoes: Avaliacao[];
   stats: DashboardStats;
   loading: boolean;
+  hasLoadedOnce: boolean;
   error: string | null;
   refresh: () => Promise<void>;
 }

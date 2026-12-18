@@ -15,6 +15,7 @@ import {
   formatCurrency,
   createSubscription,
   cancelSubscription,
+  openBillingPortal,
   getSubscriptionStatus,
 } from '../../src/services/payments';
 import {
@@ -518,6 +519,13 @@ export default function SubscriptionScreen() {
               variant="outline"
               disabled={!resolvedSubscriptionId}
               style={{ marginTop: spacing.md }}
+            />
+            <Button
+              title="Gerenciar cartão e cobrança"
+              variant="outline"
+              disabled={!resolvedSubscriptionId}
+              style={{ marginTop: spacing.md }}
+              onPress={() => { if (resolvedSubscriptionId) void openBillingPortal(resolvedSubscriptionId).then(url => Linking.openURL(url)).catch(error => showAlert('Erro', error.message)); }}
             />
           </Card>
         )}

@@ -167,7 +167,7 @@ export default function CreateEvaluationScreen() {
   const buildEvaluationRoute = (evaluationId: string, type: EvaluationType, targetUserId: string) =>
     `/evaluations/${evaluationId}?type=${type}&userId=${targetUserId}`;
 
-  const countPhotos = (photos: Record<string, string | undefined>) =>
+  const countPhotos = (photos: object) =>
     Object.values(photos || {}).filter(Boolean).length;
 
   const parseBirthday = (value?: string): Date | null => {

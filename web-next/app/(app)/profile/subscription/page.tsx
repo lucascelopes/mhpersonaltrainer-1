@@ -7,6 +7,7 @@ import AiAccessStatus from '@/components/AiAccessStatus';
 import { useAuth } from '@/lib/auth';
 import {
   cancelSubscription,
+  openBillingPortal,
   formatCurrency,
   getSubscriptionStatus,
   subscriptionPlans,
@@ -217,7 +218,7 @@ export default function ProfileSubscriptionPage() {
       await loadSubscriptionStatus(false);
       setFeedback({
         type: 'success',
-        text: 'Assinatura cancelada com sucesso.',
+        text: 'Cancelamento agendado para o fim do período pago.',
       });
     } catch (error: any) {
       setFeedback({
@@ -333,6 +334,15 @@ export default function ProfileSubscriptionPage() {
               disabled={syncingSubscription || subscriptionLoading}
             >
               {syncingSubscription ? 'Atualizando...' : 'Atualizar assinatura'}
+            </button>
+            <button
+              type="button"
+              className="button secondary"
+              style={{ marginTop: 12 }}
+              disabled={!resolvedSubscriptionId}
+              onClick={() => { if (resolvedSubscriptionId) void openBillingPortal(resolvedSubscriptionId).then(url => window.location.assign(url)).catch(error => setFeedback({ type: 'error', text: error.message })); }}
+            >
+              Gerenciar cartão e cobrança
             </button>
             <button
               type="button"

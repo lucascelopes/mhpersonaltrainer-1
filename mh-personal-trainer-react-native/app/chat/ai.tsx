@@ -181,40 +181,6 @@ export default function AIChatScreen() {
   }, [isPersonal, user?.uid]);
 
   useEffect(() => {
-    if (!pendingAnalysis?.studentId) {
-      setAnalysisEvaluations([]);
-      setSelectedAnalysisEvaluationId(null);
-      return;
-    }
-    let isActive = true;
-    setAnalysisLoading(true);
-    fetchEvaluations(pendingAnalysis.studentId)
-      .then((result) => {
-        if (!isActive) return;
-        if (result.error) {
-          sendAssistantMessage('Não consegui carregar as avaliações para análise.');
-          setPendingAnalysis(null);
-          return;
-        }
-        const items = result.data || [];
-        items.sort((a, b) => (b.date?.getTime?.() || 0) - (a.date?.getTime?.() || 0));
-        setAnalysisEvaluations(items);
-        if (items.length === 0) {
-          sendAssistantMessage('Não encontrei avaliações para analisar desse aluno.');
-          setPendingAnalysis(null);
-        }
-      })
-      .finally(() => {
-        if (isActive) {
-          setAnalysisLoading(false);
-        }
-      });
-    return () => {
-      isActive = false;
-    };
-  }, [pendingAnalysis?.studentId, sendAssistantMessage]);
-
-  useEffect(() => {
     if (!pendingEvaluationForm) {
       setSelectedMeasurementField(null);
       setSelectedMeasurementValue(null);
@@ -246,6 +212,38 @@ export default function AIChatScreen() {
     },
     [conversationId]
   );
+
+  useEffect(() => {
+    if (!pendingAnalysis?.studentId) {
+      setAnalysisEvaluations([]);
+      setSelectedAnalysisEvaluationId(null);
+      return;
+    }
+    let isActive = true;
+    setAnalysisLoading(true);
+    fetchEvaluations(pendingAnalysis.studentId)
+      .then((result) => {
+        if (!isActive) return;
+        if (result.error) {
+          void sendAssistantMessage('Não consegui carregar as avaliações para análise.');
+          setPendingAnalysis(null);
+          return;
+        }
+        const items = result.data || [];
+        items.sort((a, b) => (b.date?.getTime?.() || 0) - (a.date?.getTime?.() || 0));
+        setAnalysisEvaluations(items);
+        if (items.length === 0) {
+          void sendAssistantMessage('Não encontrei avaliações para analisar desse aluno.');
+          setPendingAnalysis(null);
+        }
+      })
+      .finally(() => {
+        if (isActive) setAnalysisLoading(false);
+      });
+    return () => {
+      isActive = false;
+    };
+  }, [pendingAnalysis?.studentId, sendAssistantMessage]);
 
   const normalizeText = (value: string) =>
     value
@@ -599,23 +597,6 @@ const WEEKDAY_OPTIONS = [
       return { id: result.data.id, type };
     }
 
-    if (type === 'online') {
-      const result = await createOnlineEvaluation({
-        ...base,
-        type: 'online',
-        peso: undefined,
-        altura: undefined,
-        circunferencias: {},
-        fotos: {},
-        observacoes: '',
-        resultado: '',
-      });
-      if (result.error) throw new Error(result.error);
-      if (!result.data?.id) throw new Error('Falha ao obter o ID da avaliacao.');
-      await notifyEvaluationEvent(targetId, type, result.data.id);
-      return { id: result.data.id, type };
-    }
-
     if (type === 'fisica') {
       const result = await createPhysicalTestEvaluation({
         ...base,
@@ -919,6 +900,7 @@ const WEEKDAY_OPTIONS = [
       try {
         if (form.type === 'online') {
           const result = await createOnlineEvaluation({
+            type: 'online',
             userId: form.studentId,
             personalId: isPersonal ? user?.uid : undefined,
             date: new Date(),
@@ -945,6 +927,7 @@ const WEEKDAY_OPTIONS = [
             ? calculateBodyComposition(form.values.peso!, form.values.altura!, 30, 'masculino')
             : undefined;
           const result = await createPhysicalTestEvaluation({
+            type: 'fisica',
             userId: form.studentId,
             personalId: isPersonal ? user?.uid : undefined,
             date: new Date(),

@@ -42,10 +42,11 @@ export default function WorkoutDetailScreen() {
         return;
       }
       const result = await fetchUserWorkoutById(targetUserId, id);
-      if (result.data) {
-        const storedVideoUrls = result.data.videoUrls || [];
+      const loadedWorkout = result.data;
+      if (loadedWorkout) {
+        const storedVideoUrls = loadedWorkout.videoUrls || [];
         let videoUrlByName = new Map<string, string>();
-        const needsVideoFallback = (result.data.treino || []).some(
+        const needsVideoFallback = (loadedWorkout.treino || []).some(
           (treino, index) => !storedVideoUrls[index] && treino
         );
         if (needsVideoFallback) {
@@ -60,30 +61,30 @@ export default function WorkoutDetailScreen() {
             });
           }
         }
-        const exercises: WorkoutExercise[] = (result.data.treino || []).map((name, index) => ({
+        const exercises: WorkoutExercise[] = (loadedWorkout.treino || []).map((name, index) => ({
           videoUrl:
             storedVideoUrls[index] ||
             videoUrlByName.get(normalizeName(name)) ||
             undefined,
-          exerciseId: `${result.data.id}-${index}`,
+          exerciseId: `${loadedWorkout.id}-${index}`,
           nome: name,
-          series: coerceMetricValue(result.data.seriesRep?.[index], 3),
-          repeticoes: coerceMetricValue(result.data.repeticoes?.[index], 12),
-          carga: coerceMetricValue(result.data.carga?.[index], 0),
-          intervalo: coerceMetricValue(result.data.intervalo?.[index], 60),
+          series: coerceMetricValue(loadedWorkout.seriesRep?.[index], 3),
+          repeticoes: coerceMetricValue(loadedWorkout.repeticoes?.[index], 12),
+          carga: coerceMetricValue(loadedWorkout.carga?.[index], 0),
+          intervalo: coerceMetricValue(loadedWorkout.intervalo?.[index], 60),
         }));
-        const lastCompletedAt = result.data.lastCompletedAt ? new Date(result.data.lastCompletedAt) : null;
+        const lastCompletedAt = loadedWorkout.lastCompletedAt ? new Date(loadedWorkout.lastCompletedAt) : null;
         const today = new Date();
         const completedToday = !!lastCompletedAt
           && lastCompletedAt.getFullYear() === today.getFullYear()
           && lastCompletedAt.getMonth() === today.getMonth()
           && lastCompletedAt.getDate() === today.getDate();
         setWorkout({
-          id: result.data.id,
-          name: result.data.nomeDoTreino,
-          description: result.data.obsInstrucao || 'Treino personalizado',
+          id: loadedWorkout.id,
+          name: loadedWorkout.nomeDoTreino,
+          description: loadedWorkout.obsInstrucao || 'Treino personalizado',
           exercises,
-          isArchived: !!result.data.arquivos,
+          isArchived: !!loadedWorkout.arquivos,
           completedToday,
         });
       }

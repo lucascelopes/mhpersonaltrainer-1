@@ -2286,13 +2286,11 @@ export default function StudentsPage() {
       await firestoreService.updateStudentStatus(
         student.id,
         isInactive,
-        !isInactive
-          ? {
-              actorRole: 'personal',
-              personalId: user.uid,
-              personalName: user.displayName,
-            }
-          : undefined
+        {
+          actorRole: 'personal',
+          personalId: user.uid,
+          personalName: user.displayName,
+        }
       );
       setActionMessage(isInactive ? 'Aluno ativado.' : 'Aluno desativado.');
     } catch (error: any) {

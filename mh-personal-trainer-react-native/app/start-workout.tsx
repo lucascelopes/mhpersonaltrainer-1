@@ -280,6 +280,9 @@ export default function StartWorkoutScreen() {
               storedConfig?.intervalo ?? loadedWorkout.intervalo?.[index],
               60
             ),
+            seriesDetalhes: Array.isArray(storedConfig?.seriesDetalhes)
+              ? storedConfig.seriesDetalhes
+              : undefined,
             observacao: storedConfig?.observacao,
             extraFields: storedConfig?.extraFields || [],
           };
@@ -434,11 +437,15 @@ export default function StartWorkoutScreen() {
     Math.floor(toNumericMetric(currentExercise?.series, 1))
   );
   const currentSeriesCount = prescribedSeriesCount + currentExtraSeriesCount;
-  const currentRepsLabel = formatMetricText(currentExercise?.repeticoes);
+  const currentSetDetail = currentExercise?.seriesDetalhes?.[currentSetIndex];
+  const currentRepsLabel = formatMetricText(currentSetDetail?.repeticoes ?? currentExercise?.repeticoes);
   const currentSeriesLabel = formatMetricText(currentExercise?.series);
   const currentDisplayedSeriesLabel =
     currentExtraSeriesCount > 0 ? String(currentSeriesCount) : currentSeriesLabel;
-  const currentWeightKg = resolveExerciseWeight(currentExercise);
+  const currentWeightKg = currentSetDetail?.carga !== undefined &&
+    exerciseWeightOverrides[currentExercise?.exerciseId || ''] === undefined
+    ? normalizeWeight(toNumericMetric(currentSetDetail.carga, 0))
+    : resolveExerciseWeight(currentExercise);
   const currentCargaLabel = currentExercise ? formatWeightKg(currentWeightKg) : '';
   const currentExerciseMediaUri = getExerciseMediaUri(currentExercise);
   const currentExerciseMediaIsGifOnly = isGifOnlyExerciseMedia(currentExercise);
@@ -457,7 +464,7 @@ export default function StartWorkoutScreen() {
   );
   const currentIntervalLabel = formatMetricText(currentExercise?.intervalo);
   const currentIntervalSeconds = toNumericMetric(
-    currentExercise?.intervalo,
+    currentSetDetail?.intervalo ?? currentExercise?.intervalo,
     currentIntervalLabel ? 0 : 60
   );
   const completedSetCount = Array.from(exerciseProgress.values()).reduce(
@@ -710,12 +717,19 @@ export default function StartWorkoutScreen() {
     if (!currentExercise) return;
 
     const exerciseId = currentExercise.exerciseId;
-    const repsValue = toNumericMetric(currentExercise.repeticoes, 0);
-    const weightValue = resolveExerciseWeight(currentExercise);
+    const setDetail = currentExercise.seriesDetalhes?.[currentSetIndex];
+    const repsValue = toNumericMetric(setDetail?.repeticoes ?? currentExercise.repeticoes, 0);
+    const savedWeightOverride = exerciseWeightOverrides[exerciseId];
+    const weightValue = savedWeightOverride !== undefined
+      ? normalizeWeight(savedWeightOverride)
+      : setDetail?.carga !== undefined
+      ? normalizeWeight(toNumericMetric(setDetail.carga, 0))
+      : resolveExerciseWeight(currentExercise);
     const totalSets = currentSeriesCount;
-    const intervalLabel = formatMetricText(currentExercise.intervalo);
+    const intervalValue = setDetail?.intervalo ?? currentExercise.intervalo;
+    const intervalLabel = formatMetricText(intervalValue);
     const restSeconds = toNumericMetric(
-      currentExercise.intervalo,
+      intervalValue,
       intervalLabel ? 0 : 60
     );
     const currentProgress = exerciseProgress.get(exerciseId) || {
@@ -761,6 +775,7 @@ export default function StartWorkoutScreen() {
     currentSetIndex,
     currentSeriesCount,
     exerciseProgress,
+    exerciseWeightOverrides,
     resolveExerciseWeight,
     syncPartyPresenceNow,
     totalExercises,
