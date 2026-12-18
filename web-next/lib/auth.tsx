@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GoogleAuthProvider,
   OAuthProvider,
@@ -39,6 +39,16 @@ import { clearAgendaCache } from './agendaCache';
 import { clearExerciseCatalog } from './exerciseCatalogCache';
 import { clearScopedMemoryListCache } from './scopedMemoryListCache';
 import { clearUserWorkoutsCache } from './userWorkoutsCache';
+
+function clearSessionData(): void {
+  clearPersonalStudentsCache();
+  clearFirestoreSnapshotCache();
+  clearDashboardCache();
+  clearAgendaCache();
+  clearExerciseCatalog();
+  clearScopedMemoryListCache();
+  clearUserWorkoutsCache();
+}
 
 interface AuthContextValue extends AuthState {
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
@@ -340,6 +350,7 @@ const getAuthErrorMessage = (code: string): string => {
 };
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const observedUid = useRef<string | null>(null);
   const [state, setState] = useState<AuthState>({
     user: null,
     isAuthenticated: false,
@@ -369,21 +380,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let mounted = true;
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!mounted) return;
+      const nextUid = firebaseUser?.uid ?? null;
+      if (nextUid && observedUid.current && observedUid.current !== nextUid) {
+        clearSessionData();
+      }
+      observedUid.current = nextUid;
       if (!firebaseUser) {
-        clearPersonalStudentsCache();
-        clearFirestoreSnapshotCache();
-        clearDashboardCache();
-        clearAgendaCache();
-        clearExerciseCatalog();
-        clearScopedMemoryListCache();
-        clearUserWorkoutsCache();
+        clearSessionData();
         setUserState(null);
         return;
       }
 
       try {
         const userData = await fetchUserDoc(firebaseUser.uid);
-        if (!mounted) return;
+        if (!mounted || observedUid.current !== firebaseUser.uid) return;
         if (userData) {
           const updates: Record<string, any> = {
             last_active_time: serverTimestamp(),
@@ -402,15 +412,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             nextUser = { ...nextUser, codigoPersonal: personalCode };
           }
 
+          if (observedUid.current !== firebaseUser.uid) return;
           setUserState(nextUser);
           await updateDoc(doc(db, 'users', firebaseUser.uid), updates);
         } else {
           await ensureUserDocument(firebaseUser);
           const refreshed = await fetchUserDoc(firebaseUser.uid);
-          if (!mounted) return;
+          if (!mounted || observedUid.current !== firebaseUser.uid) return;
           setUserState(refreshed);
         }
       } catch (error) {
+        if (!mounted || observedUid.current !== firebaseUser.uid) return;
         console.error('Error fetching user data:', error);
         setUserState(null);
       }
@@ -613,13 +625,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await signOut(auth);
-      clearPersonalStudentsCache();
-      clearFirestoreSnapshotCache();
-      clearDashboardCache();
-      clearAgendaCache();
-      clearExerciseCatalog();
-      clearScopedMemoryListCache();
-      clearUserWorkoutsCache();
+      observedUid.current = null;
+      clearSessionData();
       setUserState(null);
       return { success: true };
     } catch (error: any) {
