@@ -36,7 +36,6 @@ import { clearPersonalStudentsCache } from './personalStudentsCache';
 import { clearFirestoreSnapshotCache } from './firestoreSnapshotCache';
 import { clearDashboardCache } from './dashboardCache';
 import { clearAgendaCache } from './agendaCache';
-import { clearExerciseCatalog } from './exerciseCatalogCache';
 import { clearScopedMemoryListCache } from './scopedMemoryListCache';
 import { clearUserWorkoutsCache } from './userWorkoutsCache';
 
@@ -45,7 +44,6 @@ function clearSessionData(): void {
   clearFirestoreSnapshotCache();
   clearDashboardCache();
   clearAgendaCache();
-  clearExerciseCatalog();
   clearScopedMemoryListCache();
   clearUserWorkoutsCache();
 }
