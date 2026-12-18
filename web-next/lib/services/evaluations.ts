@@ -691,7 +691,7 @@ export async function fetchEvaluationsForStudents(
     const results = await Promise.all(studentIds.map((id) => fetchEvaluations(id, type)));
     const evaluations = results.flatMap((result) => result.data || []);
     evaluations.sort((a, b) => b.date.getTime() - a.date.getTime());
-    return { data: evaluations, error: null };
+    return { data: evaluations, error: results.find((result) => result.error)?.error || null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }

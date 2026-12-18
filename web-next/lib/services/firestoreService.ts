@@ -22,6 +22,7 @@ import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite
 import { User } from '../types/user';
 import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './aiAccess';
+import { getCachedPersonalStudents } from '../personalStudentsCache';
 
 export interface Treino {
   id: string;
@@ -446,7 +447,7 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
     return Array.from(alunosMap.values());
   } catch (error) {
     console.error('Error fetching alunos:', error);
-    return [];
+    return getCachedPersonalStudents(uid) || [];
   }
 }
 

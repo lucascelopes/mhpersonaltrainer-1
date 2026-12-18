@@ -5,8 +5,32 @@ export type PersonalStudentOption = Pick<Aluno, 'id' | 'nome'> & Partial<Pick<Al
 const STORAGE_KEY = 'mhpersonal:student-options';
 let cachedRoster: { uid: string; students: Aluno[] } | null = null;
 
+const reviveDate = (value: unknown): Date | undefined => {
+  if (!value) return undefined;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? undefined : date;
+};
+
 export function getCachedPersonalStudents(uid: string): Aluno[] | null {
-  return cachedRoster?.uid === uid ? cachedRoster.students : null;
+  if (cachedRoster?.uid === uid) return cachedRoster.students;
+  if (!uid || typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const saved: unknown = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object' || !('uid' in saved) || saved.uid !== uid || !('roster' in saved) || !Array.isArray(saved.roster)) return null;
+    if (!saved.roster.every((item: unknown) => item && typeof item === 'object' && 'id' in item && typeof item.id === 'string' && 'nome' in item && typeof item.nome === 'string')) return null;
+    const students = (saved.roster as Aluno[]).map((student) => ({
+      ...student,
+      ultimoTreino: reviveDate(student.ultimoTreino),
+      alunoDesde: reviveDate(student.alunoDesde),
+      personalVinculadoEm: reviveDate(student.personalVinculadoEm),
+    }));
+    cachedRoster = { uid, students };
+    return students;
+  } catch {
+    return null;
+  }
 }
 
 export function getCachedPersonalStudentOptions(uid: string): PersonalStudentOption[] | null {
@@ -32,6 +56,7 @@ export function rememberPersonalStudents(uid: string, students: Aluno[]): void {
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
       uid,
+      roster: students,
       students: students.map(({ id, uid, nome, email }) => ({ id, uid, nome, email })),
     }));
   } catch {
