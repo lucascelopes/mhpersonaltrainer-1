@@ -13,6 +13,7 @@ import { getCachedAerobicWorkouts, getCachedUserWorkouts, subscribeAerobicWorkou
 import type { AerobicWorkout, UserWorkout } from '@/lib/types/workout';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { fetchFeedbacksByPersonalCode } from '@/lib/services/feedback';
+import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import type { FeedbackItem } from '@/lib/types/feedback';
 import PersonalWorkoutsDashboard from '@/components/personal/PersonalWorkoutsDashboard';
 
@@ -99,7 +100,9 @@ export default function WorkoutsPage() {
   const [workoutsError, setWorkoutsError] = useState('');
   const [studentAerobicWorkouts, setStudentAerobicWorkouts] = useState<AerobicWorkout[]>(() => user?.uid && role === 'aluno' ? getCachedAerobicWorkouts(user.uid, user.uid)?.items || [] : []);
   const [studentLoading, setStudentLoading] = useState(() => !(user?.uid && role === 'aluno' && (getCachedUserWorkouts(user.uid, user.uid, false) || getCachedAerobicWorkouts(user.uid, user.uid))));
-  const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
+  const feedbackCacheScope = user?.codigoPersonal ? `feedback:personal:${user.codigoPersonal}` : '';
+  const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>(() => user?.uid && feedbackCacheScope ? getCachedMemoryList<FeedbackItem>(user.uid, feedbackCacheScope) || [] : []);
+  const [feedbacksOwner, setFeedbacksOwner] = useState(user?.uid || '');
   const [loadingFeedbacks, setLoadingFeedbacks] = useState(false);
   const paramStudentId = searchParams.get('studentId') || '';
   const assistantPrompts = [
@@ -216,19 +219,30 @@ export default function WorkoutsPage() {
     const personalCode = typeof rawCode === 'number' ? rawCode : Number(rawCode);
     if (!isPersonal || !personalCode) {
       setFeedbacks([]);
+      setFeedbacksOwner(user?.uid || '');
+      setLoadingFeedbacks(false);
       return;
     }
     let active = true;
-    setLoadingFeedbacks(true);
+    const scope = feedbackCacheScope;
+    const cached = user?.uid ? getCachedMemoryList<FeedbackItem>(user.uid, scope) : null;
+    setFeedbacks(cached || []);
+    setFeedbacksOwner(user?.uid || '');
+    setLoadingFeedbacks(!cached);
     fetchFeedbacksByPersonalCode(personalCode).then((result) => {
       if (!active) return;
-      setFeedbacks(result.data || []);
+      if (result.data) {
+        setFeedbacks(result.data);
+        if (user?.uid) rememberMemoryList(user.uid, scope, result.data);
+      }
       setLoadingFeedbacks(false);
+    }).catch(() => {
+      if (active) setLoadingFeedbacks(false);
     });
     return () => {
       active = false;
     };
-  }, [isPersonal, user?.codigoPersonal]);
+  }, [isPersonal, user?.uid, user?.codigoPersonal]);
 
   const filteredStudents = useMemo(() => {
     if (!normalizedStudentQuery) return activeStudents;
@@ -271,7 +285,8 @@ export default function WorkoutsPage() {
       .slice(0, 3);
   }, [activeStudents]);
 
-  const recentFeedbacks = useMemo(() => feedbacks.slice(0, 3), [feedbacks]);
+  const recentFeedbacks = useMemo(() => feedbacksOwner === user?.uid ? feedbacks.slice(0, 3) : [], [feedbacks, feedbacksOwner, user?.uid]);
+  const feedbacksPending = loadingFeedbacks || feedbacksOwner !== (user?.uid || '');
 
   const handleAssistantPrompt = (prompt: string) => {
     if (typeof window !== 'undefined') {
@@ -606,7 +621,7 @@ export default function WorkoutsPage() {
                   Ver todos
                 </Link>
               </div>
-              {loadingFeedbacks ? (
+              {feedbacksPending ? (
                 <p className="subtle">Carregando...</p>
               ) : recentFeedbacks.length ? (
                 <ul className="workouts-activity-list">
