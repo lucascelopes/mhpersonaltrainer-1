@@ -8,6 +8,7 @@ import { fetchUserWorkouts } from '@/lib/services/workouts';
 import { fetchEvaluations, fetchEvaluationsForStudents, getEvaluationTypeLabel } from '@/lib/services/evaluations';
 import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
 import { useAuth } from '@/lib/auth';
+import { getCachedAgenda, rememberAgenda } from '@/lib/agendaCache';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { Appointment, AppointmentStatus, AppointmentType } from '@/lib/types/scheduling';
@@ -238,14 +239,14 @@ export default function SchedulePage() {
   const isStudent = role === 'aluno';
   const searchParams = useSearchParams();
   const dateParam = searchParams.get('date');
-  const [agendaItems, setAgendaItems] = useState<AgendaItem[]>([]);
+  const [agendaItems, setAgendaItems] = useState<AgendaItem[]>(() => user?.uid && role ? getCachedAgenda<AgendaItem>(user.uid, role) || [] : []);
   const [selectedFilter, setSelectedFilter] = useState<AppointmentType | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const weekHeaderScrollRef = useRef<HTMLDivElement>(null);
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('week');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !(user?.uid && role && getCachedAgenda<AgendaItem>(user.uid, role)));
   const [hydrating, setHydrating] = useState(false);
   const [error, setError] = useState('');
 
@@ -261,7 +262,9 @@ export default function SchedulePage() {
         setHydrating(false);
         return;
       }
-      setLoading(true);
+      const cached = user?.uid && role ? getCachedAgenda<AgendaItem>(user.uid, role) : null;
+      setAgendaItems(cached || []);
+      setLoading(!cached);
       setHydrating(true);
       setError('');
       const baseResult = await fetchAppointments(scopedUserId, isPersonal);
@@ -273,8 +276,10 @@ export default function SchedulePage() {
       }));
 
       if (!active) return;
-      setAgendaItems(baseItems);
-      setLoading(false);
+      if (!cached) {
+        setAgendaItems(baseItems);
+        setLoading(false);
+      }
 
       let workoutItems: AgendaItem[] = [];
       let evaluationItems: AgendaItem[] = [];
@@ -326,6 +331,7 @@ export default function SchedulePage() {
       if (!active) return;
       const merged = sortAgendaItems([...baseItems, ...workoutItems, ...evaluationItems]);
       setAgendaItems(merged);
+      if (user?.uid && role && !errors.length) rememberAgenda(user.uid, role, merged);
       setError(errors.join(' | '));
       setHydrating(false);
     };

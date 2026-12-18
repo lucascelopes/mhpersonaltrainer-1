@@ -1,0 +1,155 @@
+import type { AerobicWorkout, UserWorkout } from '@/lib/types/workout';
+
+const STORAGE_KEY = 'mhpersonal:own-workouts:v1';
+const AEROBIC_STORAGE_KEY = 'mhpersonal:own-aerobic-workouts:v1';
+const REFRESH_AFTER_MS = 15_000;
+const MAX_ENTRIES = 30;
+
+type Entry = { ownerUid: string; targetUid: string; archived: boolean; savedAt: number; items: UserWorkout[] };
+const entries = new Map<string, Entry>();
+const listeners = new Map<string, Set<(items: UserWorkout[]) => void>>();
+type AerobicEntry = { ownerUid: string; targetUid: string; savedAt: number; items: AerobicWorkout[] };
+const aerobicEntries = new Map<string, AerobicEntry>();
+const aerobicListeners = new Map<string, Set<(items: AerobicWorkout[]) => void>>();
+
+const keyFor = (ownerUid: string, targetUid: string, archived: boolean) => JSON.stringify([ownerUid, targetUid, archived]);
+const dateOrUndefined = (value: unknown): Date | undefined => {
+  if (!value) return undefined;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? undefined : date;
+};
+const reviveItems = (items: UserWorkout[]) => items.map((item) => ({
+  ...item,
+  data: dateOrUndefined(item.data),
+  lastCompletedAt: dateOrUndefined(item.lastCompletedAt),
+  createdAt: dateOrUndefined(item.createdAt),
+  updatedAt: dateOrUndefined(item.updatedAt),
+}));
+
+export function getCachedUserWorkouts(ownerUid: string, targetUid: string, archived: boolean): Entry | null {
+  if (!ownerUid || !targetUid) return null;
+  const key = keyFor(ownerUid, targetUid, archived);
+  const memory = entries.get(key);
+  if (memory) return memory;
+  if (ownerUid !== targetUid || typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !('ownerUid' in parsed) || parsed.ownerUid !== ownerUid || !('lists' in parsed) || !parsed.lists || typeof parsed.lists !== 'object') return null;
+    const list = (parsed.lists as Record<string, unknown>)[archived ? 'archived' : 'active'];
+    if (!list || typeof list !== 'object' || !('savedAt' in list) || typeof list.savedAt !== 'number' || !('items' in list) || !Array.isArray(list.items) || !list.items.every((item) => item && typeof item === 'object' && typeof item.id === 'string' && Array.isArray(item.treino))) return null;
+    const entry: Entry = { ownerUid, targetUid, archived, savedAt: list.savedAt, items: reviveItems(list.items as UserWorkout[]) };
+    entries.set(key, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+export function shouldRefreshUserWorkouts(entry: { savedAt: number }): boolean {
+  return Date.now() - entry.savedAt > REFRESH_AFTER_MS;
+}
+
+export function rememberUserWorkouts(ownerUid: string, targetUid: string, archived: boolean, items: UserWorkout[]): void {
+  if (!ownerUid || !targetUid) return;
+  const key = keyFor(ownerUid, targetUid, archived);
+  const entry: Entry = { ownerUid, targetUid, archived, savedAt: Date.now(), items };
+  entries.delete(key);
+  entries.set(key, entry);
+  if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value as string);
+  listeners.get(key)?.forEach((listener) => listener(items));
+  if (ownerUid !== targetUid || typeof window === 'undefined') return;
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    const stored = raw ? JSON.parse(raw) as { ownerUid?: string; lists?: Record<string, unknown> } : null;
+    const lists = stored?.ownerUid === ownerUid && stored.lists ? stored.lists : {};
+    lists[archived ? 'archived' : 'active'] = { savedAt: entry.savedAt, items };
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ ownerUid, lists }));
+  } catch {
+    // Memory cache remains available when session storage is full.
+  }
+}
+
+export function subscribeUserWorkouts(ownerUid: string, targetUid: string, archived: boolean, listener: (items: UserWorkout[]) => void): () => void {
+  const key = keyFor(ownerUid, targetUid, archived);
+  const group = listeners.get(key) || new Set<(items: UserWorkout[]) => void>();
+  group.add(listener);
+  listeners.set(key, group);
+  return () => {
+    group.delete(listener);
+    if (!group.size) listeners.delete(key);
+  };
+}
+
+export function invalidateUserWorkouts(ownerUid: string, targetUid: string): void {
+  entries.delete(keyFor(ownerUid, targetUid, false));
+  entries.delete(keyFor(ownerUid, targetUid, true));
+  if (ownerUid !== targetUid || typeof window === 'undefined') return;
+  try { window.sessionStorage.removeItem(STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
+}
+
+export function getCachedAerobicWorkouts(ownerUid: string, targetUid: string): AerobicEntry | null {
+  if (!ownerUid || !targetUid) return null;
+  const key = keyFor(ownerUid, targetUid, false);
+  const memory = aerobicEntries.get(key);
+  if (memory) return memory;
+  if (ownerUid !== targetUid || typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(AEROBIC_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !('ownerUid' in parsed) || parsed.ownerUid !== ownerUid || !('savedAt' in parsed) || typeof parsed.savedAt !== 'number' || !('items' in parsed) || !Array.isArray(parsed.items) || !parsed.items.every((item) => item && typeof item === 'object' && typeof item.id === 'string' && Array.isArray(item.items))) return null;
+    const entry: AerobicEntry = {
+      ownerUid,
+      targetUid,
+      savedAt: parsed.savedAt,
+      items: (parsed.items as AerobicWorkout[]).map((item) => ({ ...item, createdAt: dateOrUndefined(item.createdAt), updatedAt: dateOrUndefined(item.updatedAt) })),
+    };
+    aerobicEntries.set(key, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberAerobicWorkouts(ownerUid: string, targetUid: string, items: AerobicWorkout[]): void {
+  if (!ownerUid || !targetUid) return;
+  const key = keyFor(ownerUid, targetUid, false);
+  const entry: AerobicEntry = { ownerUid, targetUid, savedAt: Date.now(), items };
+  aerobicEntries.delete(key);
+  aerobicEntries.set(key, entry);
+  if (aerobicEntries.size > MAX_ENTRIES) aerobicEntries.delete(aerobicEntries.keys().next().value as string);
+  aerobicListeners.get(key)?.forEach((listener) => listener(items));
+  if (ownerUid !== targetUid || typeof window === 'undefined') return;
+  try { window.sessionStorage.setItem(AEROBIC_STORAGE_KEY, JSON.stringify(entry)); } catch { /* Memory cache remains available. */ }
+}
+
+export function subscribeAerobicWorkouts(ownerUid: string, targetUid: string, listener: (items: AerobicWorkout[]) => void): () => void {
+  const key = keyFor(ownerUid, targetUid, false);
+  const group = aerobicListeners.get(key) || new Set<(items: AerobicWorkout[]) => void>();
+  group.add(listener);
+  aerobicListeners.set(key, group);
+  return () => {
+    group.delete(listener);
+    if (!group.size) aerobicListeners.delete(key);
+  };
+}
+
+export function invalidateAerobicWorkouts(ownerUid: string, targetUid: string): void {
+  aerobicEntries.delete(keyFor(ownerUid, targetUid, false));
+  if (ownerUid !== targetUid || typeof window === 'undefined') return;
+  try { window.sessionStorage.removeItem(AEROBIC_STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
+}
+
+export function clearUserWorkoutsCache(): void {
+  entries.clear();
+  listeners.clear();
+  aerobicEntries.clear();
+  aerobicListeners.clear();
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(STORAGE_KEY);
+    window.sessionStorage.removeItem(AEROBIC_STORAGE_KEY);
+  } catch { /* Storage may be unavailable. */ }
+}

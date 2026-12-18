@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { fetchAerobicWorkouts, fetchUserWorkouts } from '@/lib/services/workouts';
+import { getCachedAerobicWorkouts, getCachedUserWorkouts, subscribeAerobicWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { AerobicWorkout, UserWorkout } from '@/lib/types/workout';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { fetchFeedbacksByPersonalCode } from '@/lib/services/feedback';
@@ -92,12 +93,12 @@ export default function WorkoutsPage() {
   const dashboard = useDashboardData();
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [studentQuery, setStudentQuery] = useState('');
-  const [studentWorkouts, setStudentWorkouts] = useState<UserWorkout[]>([]);
+  const [studentWorkouts, setStudentWorkouts] = useState<UserWorkout[]>(() => user?.uid && role === 'aluno' ? getCachedUserWorkouts(user.uid, user.uid, false)?.items || [] : []);
   const [loadingWorkouts, setLoadingWorkouts] = useState(false);
   const [loadedWorkoutsStudentId, setLoadedWorkoutsStudentId] = useState('');
   const [workoutsError, setWorkoutsError] = useState('');
-  const [studentAerobicWorkouts, setStudentAerobicWorkouts] = useState<AerobicWorkout[]>([]);
-  const [studentLoading, setStudentLoading] = useState(true);
+  const [studentAerobicWorkouts, setStudentAerobicWorkouts] = useState<AerobicWorkout[]>(() => user?.uid && role === 'aluno' ? getCachedAerobicWorkouts(user.uid, user.uid)?.items || [] : []);
+  const [studentLoading, setStudentLoading] = useState(() => !(user?.uid && role === 'aluno' && (getCachedUserWorkouts(user.uid, user.uid, false) || getCachedAerobicWorkouts(user.uid, user.uid))));
   const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
   const [loadingFeedbacks, setLoadingFeedbacks] = useState(false);
   const paramStudentId = searchParams.get('studentId') || '';
@@ -135,17 +136,28 @@ export default function WorkoutsPage() {
       return;
     }
     let active = true;
+    const cached = user?.uid ? getCachedUserWorkouts(user.uid, effectiveStudentId, false) : null;
+    if (cached) {
+      setStudentWorkouts(cached.items);
+      setLoadedWorkoutsStudentId(effectiveStudentId);
+      setLoadingWorkouts(false);
+    }
+    const unsubscribe = user?.uid
+      ? subscribeUserWorkouts(user.uid, effectiveStudentId, false, (items) => {
+          if (active) setStudentWorkouts(items);
+        })
+      : () => {};
     const load = async () => {
-      setLoadingWorkouts(true);
+      setLoadingWorkouts(!cached);
       setWorkoutsError('');
       try {
         const result = await fetchUserWorkouts(effectiveStudentId, false);
         if (!active) return;
-        setStudentWorkouts(result.data || []);
+        setStudentWorkouts(result.data || cached?.items || []);
         setWorkoutsError(result.error || '');
       } catch {
         if (!active) return;
-        setStudentWorkouts([]);
+        setStudentWorkouts(cached?.items || []);
         setWorkoutsError('Não foi possível carregar os treinos. Tente novamente.');
       } finally {
         if (active) {
@@ -157,8 +169,9 @@ export default function WorkoutsPage() {
     load();
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, [isPersonal, effectiveStudentId]);
+  }, [isPersonal, effectiveStudentId, user?.uid]);
 
   useEffect(() => {
     if (!isStudent) return;
@@ -169,20 +182,32 @@ export default function WorkoutsPage() {
       return;
     }
     let active = true;
+    const cached = getCachedUserWorkouts(user.uid, user.uid, false);
+    const cachedAerobic = getCachedAerobicWorkouts(user.uid, user.uid);
+    if (cached) setStudentWorkouts(cached.items);
+    if (cachedAerobic) setStudentAerobicWorkouts(cachedAerobic.items);
+    const unsubscribe = subscribeUserWorkouts(user.uid, user.uid, false, (items) => {
+      if (active) setStudentWorkouts(items);
+    });
+    const unsubscribeAerobic = subscribeAerobicWorkouts(user.uid, user.uid, (items) => {
+      if (active) setStudentAerobicWorkouts(items);
+    });
     const load = async () => {
-      setStudentLoading(true);
+      setStudentLoading(!cached && !cachedAerobic);
       const [strengthResult, aerobicResult] = await Promise.all([
         fetchUserWorkouts(user.uid, false),
         fetchAerobicWorkouts(user.uid),
       ]);
       if (!active) return;
-      setStudentWorkouts(strengthResult.data || []);
-      setStudentAerobicWorkouts(aerobicResult.data || []);
+      setStudentWorkouts(strengthResult.data || cached?.items || []);
+      setStudentAerobicWorkouts(aerobicResult.data || cachedAerobic?.items || []);
       setStudentLoading(false);
     };
     load();
     return () => {
       active = false;
+      unsubscribe();
+      unsubscribeAerobic();
     };
   }, [isStudent, user?.uid]);
 
@@ -231,7 +256,9 @@ export default function WorkoutsPage() {
     [activeStudents, effectiveStudentId]
   );
   const loadingStudents = !dashboard.hasLoadedOnce;
-  const workoutsPending = Boolean(effectiveStudentId) && (loadingWorkouts || loadedWorkoutsStudentId !== effectiveStudentId);
+  const cachedSelectedWorkouts = user?.uid && effectiveStudentId ? getCachedUserWorkouts(user.uid, effectiveStudentId, false) : null;
+  const visiblePersonalWorkouts = loadedWorkoutsStudentId === effectiveStudentId ? studentWorkouts : cachedSelectedWorkouts?.items || [];
+  const workoutsPending = Boolean(effectiveStudentId) && !cachedSelectedWorkouts && (loadingWorkouts || loadedWorkoutsStudentId !== effectiveStudentId);
 
   const recentCompletions = useMemo(() => {
     return [...activeStudents]
@@ -407,7 +434,7 @@ export default function WorkoutsPage() {
         onSelectStudent={setSelectedStudentId}
         studentQuery={studentQuery}
         onStudentQueryChange={setStudentQuery}
-        workouts={workoutsPending ? [] : studentWorkouts}
+        workouts={workoutsPending ? [] : visiblePersonalWorkouts}
         loadingStudents={loadingStudents}
         studentsError={dashboard.error}
         loadingWorkouts={workoutsPending}
@@ -535,7 +562,7 @@ export default function WorkoutsPage() {
             {loadingWorkouts && <p className="subtle">Carregando treinos...</p>}
             {!loadingWorkouts && (
               <DataTable
-                rows={studentWorkouts}
+                rows={visiblePersonalWorkouts}
                 columns={[
                   {
                     key: 'nomeDoTreino',

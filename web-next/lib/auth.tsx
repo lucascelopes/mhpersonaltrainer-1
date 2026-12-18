@@ -33,6 +33,11 @@ import { notifyUserLoginSecurityAlert } from './services/notificationCenter';
 import { ensurePersonalIdentity, inviteErrorMessage, registerStudentWithInvite } from './services/personalInvite';
 import { academyRegistrationErrorMessage, registerAcademyWithCode } from './services/academyRegistration';
 import { clearPersonalStudentsCache } from './personalStudentsCache';
+import { clearFirestoreSnapshotCache } from './firestoreSnapshotCache';
+import { clearDashboardCache } from './dashboardCache';
+import { clearAgendaCache } from './agendaCache';
+import { clearExerciseCatalog } from './exerciseCatalogCache';
+import { clearUserWorkoutsCache } from './userWorkoutsCache';
 
 interface AuthContextValue extends AuthState {
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
@@ -365,6 +370,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!mounted) return;
       if (!firebaseUser) {
         clearPersonalStudentsCache();
+        clearFirestoreSnapshotCache();
+        clearDashboardCache();
+        clearAgendaCache();
+        clearExerciseCatalog();
+        clearUserWorkoutsCache();
         setUserState(null);
         return;
       }
@@ -602,6 +612,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await signOut(auth);
       clearPersonalStudentsCache();
+      clearFirestoreSnapshotCache();
+      clearDashboardCache();
+      clearAgendaCache();
+      clearExerciseCatalog();
+      clearUserWorkoutsCache();
       setUserState(null);
       return { success: true };
     } catch (error: any) {

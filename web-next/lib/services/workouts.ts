@@ -14,6 +14,9 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { auth } from '@/lib/firebaseClient';
+import { clearExerciseCatalog, getCachedExerciseCatalog, rememberExerciseCatalog, shouldRefreshExerciseCatalog } from '@/lib/exerciseCatalogCache';
+import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, rememberAerobicWorkouts, rememberUserWorkouts, shouldRefreshUserWorkouts } from '@/lib/userWorkoutsCache';
 import {
   AerobicWorkout,
   AerobicWorkoutItem,
@@ -29,6 +32,39 @@ interface QueryResult<T> {
   data: T | null;
   error: string | null;
 }
+
+let catalogRefresh: Promise<QueryResult<Exercise[]>> | null = null;
+let catalogGeneration = 0;
+const workoutRefreshes = new Map<string, Promise<QueryResult<UserWorkout[]>>>();
+const workoutVersions = new Map<string, number>();
+const aerobicRefreshes = new Map<string, Promise<QueryResult<AerobicWorkout[]>>>();
+const aerobicVersions = new Map<string, number>();
+
+const workoutCacheKey = (ownerUid: string, targetUid: string, archived: boolean) => JSON.stringify([ownerUid, targetUid, archived]);
+const invalidateWorkoutLists = (targetUid: string) => {
+  const ownerUid = auth.currentUser?.uid;
+  if (!ownerUid) return;
+  invalidateUserWorkouts(ownerUid, targetUid);
+  for (const archived of [false, true]) {
+    const key = workoutCacheKey(ownerUid, targetUid, archived);
+    workoutVersions.set(key, (workoutVersions.get(key) || 0) + 1);
+    workoutRefreshes.delete(key);
+  }
+};
+const invalidateAerobicLists = (targetUid: string) => {
+  const ownerUid = auth.currentUser?.uid;
+  if (!ownerUid) return;
+  invalidateAerobicWorkouts(ownerUid, targetUid);
+  const key = workoutCacheKey(ownerUid, targetUid, false);
+  aerobicVersions.set(key, (aerobicVersions.get(key) || 0) + 1);
+  aerobicRefreshes.delete(key);
+};
+
+const invalidateExerciseCatalog = () => {
+  catalogGeneration += 1;
+  catalogRefresh = null;
+  clearExerciseCatalog();
+};
 
 const coerceDate = (value: any): Date | undefined => {
   if (!value) return undefined;
@@ -222,6 +258,7 @@ export async function createExercise(
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
+    invalidateExerciseCatalog();
     return { data: { id: docRef.id }, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
@@ -232,6 +269,7 @@ export async function deleteExercise(exerciseId: string): Promise<QueryResult<vo
   try {
     const docRef = doc(db, 'treinors', exerciseId);
     await deleteDoc(docRef);
+    invalidateExerciseCatalog();
     return { data: undefined, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
@@ -284,6 +322,8 @@ export async function moveExercisesToCollection(
       await batch.commit();
     }
 
+    invalidateExerciseCatalog();
+
     return { data: { moved: docsToMove.length }, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
@@ -319,6 +359,8 @@ export async function deleteCollectionExercises(
       });
       await batch.commit();
     }
+
+    invalidateExerciseCatalog();
 
     return { data: { deleted: docsToDelete.length }, error: null };
   } catch (error: any) {
@@ -412,38 +454,54 @@ export async function fetchWorkoutProgress(
   }
 }
 
-export async function fetchAvailableExercises(category?: string): Promise<QueryResult<any[]>> {
-  try {
-    const exercisesRef = collection(db, 'treinors');
-    let q = query(exercisesRef);
-    
-    if (category) {
-      q = query(exercisesRef, where('colecao', '==', category));
+const refreshAvailableExercises = (): Promise<QueryResult<Exercise[]>> => {
+  if (catalogRefresh) return catalogRefresh;
+  const generation = catalogGeneration;
+  const ownerUid = auth.currentUser?.uid;
+  const request = (async (): Promise<QueryResult<Exercise[]>> => {
+    try {
+      const snapshot = await getDocs(collection(db, 'treinors'));
+      const exercises = snapshot.docs.map((docSnap): Exercise => {
+        const data = docSnap.data();
+        return {
+          id: docSnap.id,
+          nomeDoTreino: data.treinosNoLIst || data.nomeDoTreino || 'Exercicio',
+          colecao: data.colecao || 'geral',
+          videoUrl: data.videoUrl,
+          videoUrl1080: data.videoUrl1080,
+          videoUrl720: data.videoUrl720,
+          fotoDoTreino: data.fotoDoTreino,
+          seriesRep: data.seriesRep,
+          carga: data.carga,
+          intervalo: data.intervalo,
+          adicionados: data.Adicionados,
+        };
+      });
+      if (generation === catalogGeneration && auth.currentUser?.uid === ownerUid) rememberExerciseCatalog(exercises);
+      return { data: exercises, error: null };
+    } catch (error: any) {
+      return { data: null, error: error.message };
     }
-    
-    const snapshot = await getDocs(q);
-    
-    const exercises = snapshot.docs.map(doc => {
-      const data = doc.data();
-      return {
-        id: doc.id,
-        nomeDoTreino: data.treinosNoLIst || data.nomeDoTreino || 'Exercicio',
-        colecao: data.colecao || 'geral',
-        videoUrl: data.videoUrl,
-        videoUrl1080: data.videoUrl1080,
-        videoUrl720: data.videoUrl720,
-        fotoDoTreino: data.fotoDoTreino,
-        seriesRep: data.seriesRep,
-        carga: data.carga,
-        intervalo: data.intervalo,
-        adicionados: data.Adicionados,
-      } as Exercise;
-    });
+  })();
+  catalogRefresh = request;
+  void request.finally(() => {
+    if (catalogRefresh === request) catalogRefresh = null;
+  });
+  return request;
+};
 
-    return { data: exercises, error: null };
-  } catch (error: any) {
-    return { data: null, error: error.message };
+export async function fetchAvailableExercises(category?: string): Promise<QueryResult<Exercise[]>> {
+  const cached = getCachedExerciseCatalog();
+  if (cached) {
+    if (shouldRefreshExerciseCatalog(cached)) void refreshAvailableExercises();
+    return {
+      data: category ? cached.items.filter((exercise) => exercise.colecao === category) : cached.items,
+      error: null,
+    };
   }
+  const result = await refreshAvailableExercises();
+  if (!result.data || !category) return result;
+  return { data: result.data.filter((exercise) => exercise.colecao === category), error: result.error };
 }
 
 export async function fetchExerciseById(exerciseId: string): Promise<QueryResult<Exercise>> {
@@ -473,7 +531,7 @@ export async function fetchExerciseById(exerciseId: string): Promise<QueryResult
   }
 }
 
-export async function fetchUserWorkouts(
+async function fetchUserWorkoutsFromServer(
   userId: string,
   archived = false
 ): Promise<QueryResult<UserWorkout[]>> {
@@ -543,6 +601,35 @@ export async function fetchUserWorkouts(
   }
 }
 
+const refreshUserWorkouts = (ownerUid: string, targetUid: string, archived: boolean): Promise<QueryResult<UserWorkout[]>> => {
+  const key = workoutCacheKey(ownerUid, targetUid, archived);
+  const pending = workoutRefreshes.get(key);
+  if (pending) return pending;
+  const version = workoutVersions.get(key) || 0;
+  const request = fetchUserWorkoutsFromServer(targetUid, archived).then((result) => {
+    if (result.data && auth.currentUser?.uid === ownerUid && version === (workoutVersions.get(key) || 0)) {
+      rememberUserWorkouts(ownerUid, targetUid, archived, result.data);
+    }
+    return result;
+  });
+  workoutRefreshes.set(key, request);
+  void request.finally(() => {
+    if (workoutRefreshes.get(key) === request) workoutRefreshes.delete(key);
+  });
+  return request;
+};
+
+export async function fetchUserWorkouts(userId: string, archived = false): Promise<QueryResult<UserWorkout[]>> {
+  const ownerUid = auth.currentUser?.uid;
+  if (!ownerUid) return fetchUserWorkoutsFromServer(userId, archived);
+  const cached = getCachedUserWorkouts(ownerUid, userId, archived);
+  if (cached) {
+    if (shouldRefreshUserWorkouts(cached)) void refreshUserWorkouts(ownerUid, userId, archived);
+    return { data: cached.items, error: null };
+  }
+  return refreshUserWorkouts(ownerUid, userId, archived);
+}
+
 export async function fetchUserWorkoutById(
   userId: string,
   workoutId: string
@@ -590,6 +677,7 @@ export async function createUserWorkout(
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
+    invalidateWorkoutLists(userId);
 
     return {
       data: { id: docRef.id, ...workout, createdAt: new Date(), updatedAt: new Date() },
@@ -611,6 +699,7 @@ export async function updateUserWorkout(
       ...updates,
       updatedAt: Timestamp.now(),
     });
+    invalidateWorkoutLists(userId);
     return { data: undefined, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
@@ -624,6 +713,7 @@ export async function deleteUserWorkout(
   try {
     const ref = doc(db, 'users', userId, 'createTreinos', workoutId);
     await deleteDoc(ref);
+    invalidateWorkoutLists(userId);
     return { data: undefined, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
@@ -648,6 +738,7 @@ export async function updateExercise(
       ...updates,
       updatedAt: Timestamp.now(),
     });
+    invalidateExerciseCatalog();
     return { data: undefined, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
@@ -728,7 +819,7 @@ const normalizeAerobicItems = (data: any): AerobicWorkoutItem[] => {
 };
 
 
-export async function fetchAerobicWorkouts(
+async function fetchAerobicWorkoutsFromServer(
   userId: string
 ): Promise<QueryResult<AerobicWorkout[]>> {
   try {
@@ -755,6 +846,34 @@ export async function fetchAerobicWorkouts(
   }
 }
 
+const refreshAerobicWorkouts = (ownerUid: string, targetUid: string): Promise<QueryResult<AerobicWorkout[]>> => {
+  const key = workoutCacheKey(ownerUid, targetUid, false);
+  const pending = aerobicRefreshes.get(key);
+  if (pending) return pending;
+  const version = aerobicVersions.get(key) || 0;
+  const request = fetchAerobicWorkoutsFromServer(targetUid).then((result) => {
+    if (result.data && auth.currentUser?.uid === ownerUid && (aerobicVersions.get(key) || 0) === version) {
+      rememberAerobicWorkouts(ownerUid, targetUid, result.data);
+    }
+    return result;
+  }).finally(() => {
+    if (aerobicRefreshes.get(key) === request) aerobicRefreshes.delete(key);
+  });
+  aerobicRefreshes.set(key, request);
+  return request;
+};
+
+export async function fetchAerobicWorkouts(userId: string): Promise<QueryResult<AerobicWorkout[]>> {
+  const ownerUid = auth.currentUser?.uid;
+  if (!ownerUid) return fetchAerobicWorkoutsFromServer(userId);
+  const cached = getCachedAerobicWorkouts(ownerUid, userId);
+  if (cached) {
+    if (shouldRefreshUserWorkouts(cached)) void refreshAerobicWorkouts(ownerUid, userId);
+    return { data: cached.items, error: null };
+  }
+  return refreshAerobicWorkouts(ownerUid, userId);
+}
+
 
 export async function createAerobicWorkout(
   userId: string,
@@ -773,6 +892,7 @@ export async function createAerobicWorkout(
       updatedAt: Timestamp.now(),
     };
     const docRef = await addDoc(ref, payload);
+    invalidateAerobicLists(userId);
     return {
       data: {
         id: docRef.id,
@@ -838,6 +958,7 @@ export async function updateAerobicWorkout(
       ...(items.length ? { items, treinos, treino: updates.treino || treinos?.[0] || '' } : {}),
       updatedAt: Timestamp.now(),
     });
+    invalidateAerobicLists(userId);
     return { data: undefined, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };

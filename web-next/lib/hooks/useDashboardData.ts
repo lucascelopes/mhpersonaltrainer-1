@@ -6,6 +6,14 @@ import { firestoreService, type Treino, type Aluno, type Avaliacao, type Dashboa
 import { fetchUserWorkouts } from '@/lib/services/workouts';
 import type { UserWorkout } from '@/lib/types/workout';
 import { getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
+import { getCachedDashboard, rememberDashboard } from '@/lib/dashboardCache';
+
+const EMPTY_STATS: DashboardStats = {
+  totalTreinos: 0,
+  treinosConcluidos: 0,
+  sequenciaAtual: 0,
+  taxaConclusao: 0,
+};
 
 interface DashboardData {
   treinos: Treino[];
@@ -20,27 +28,48 @@ interface DashboardData {
 
 export function useDashboardData(): DashboardData {
   const { user, role } = useAuth();
-  const [treinos, setTreinos] = useState<Treino[]>([]);
+  const initialSnapshot = user?.uid && role ? getCachedDashboard(user.uid, role) : null;
+  const [snapshotUid, setSnapshotUid] = useState(user?.uid || '');
+  const [snapshotRole, setSnapshotRole] = useState(role || '');
+  const [treinos, setTreinos] = useState<Treino[]>(() => initialSnapshot?.treinos || []);
   const [alunos, setAlunos] = useState<Aluno[]>(() =>
-    user?.uid && (role === 'personal' || role === 'professor')
+    initialSnapshot?.alunos || (user?.uid && (role === 'personal' || role === 'professor')
       ? getCachedPersonalStudents(user.uid) || []
-      : []
+      : [])
   );
-  const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
-  const [stats, setStats] = useState<DashboardStats>({
-    totalTreinos: 0,
-    treinosConcluidos: 0,
-    sequenciaAtual: 0,
-    taxaConclusao: 0,
-  });
-  const [loading, setLoading] = useState(true);
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>(() => initialSnapshot?.avaliacoes || []);
+  const [stats, setStats] = useState<DashboardStats>(() => initialSnapshot?.stats || EMPTY_STATS);
+  const [loading, setLoading] = useState(() => !initialSnapshot);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(() => Boolean(initialSnapshot));
   const [error, setError] = useState<string | null>(null);
   const realtimeRef = useRef(false);
 
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
   const isAcademy = role === 'academy';
+
+  useEffect(() => {
+    if (!user?.uid || !role) return;
+    const cached = getCachedDashboard(user.uid, role);
+    realtimeRef.current = false;
+    setSnapshotUid(user.uid);
+    setSnapshotRole(role);
+    if (!cached) {
+      setTreinos([]);
+      setAlunos([]);
+      setAvaliacoes([]);
+      setStats(EMPTY_STATS);
+      setHasLoadedOnce(false);
+      setLoading(true);
+      return;
+    }
+    setTreinos(cached.treinos);
+    setAlunos(cached.alunos);
+    setAvaliacoes(cached.avaliacoes);
+    setStats(cached.stats);
+    setHasLoadedOnce(true);
+    setLoading(false);
+  }, [user?.uid, role]);
 
   const mapUserWorkoutToTreino = (workout: UserWorkout): Treino => {
     return {
@@ -63,7 +92,7 @@ export function useDashboardData(): DashboardData {
     }
 
     try {
-      setLoading(true);
+      setLoading(!getCachedDashboard(user.uid, role || ''));
       setError(null);
 
       if (isPersonal) {
@@ -73,6 +102,7 @@ export function useDashboardData(): DashboardData {
           setAlunos(fetchedAlunos);
           const personalStats = await firestoreService.getDashboardStatsForPersonal(user.uid, fetchedAlunos);
           setStats(personalStats);
+          rememberDashboard(user.uid, role || '', { treinos: [], alunos: fetchedAlunos, avaliacoes: [], stats: personalStats });
         }
       } else {
         const [workoutsResult, fetchedAvaliacoes] = await Promise.all([
@@ -90,6 +120,7 @@ export function useDashboardData(): DashboardData {
 
         const alunoStats = await firestoreService.getDashboardStatsForAluno(user.uid, fetchedTreinos);
         setStats(alunoStats);
+        rememberDashboard(user.uid, role || '', { treinos: fetchedTreinos, alunos: [], avaliacoes: fetchedAvaliacoes, stats: alunoStats });
       }
     } catch (err) {
       console.error('Error fetching dashboard data:', err);
@@ -100,7 +131,7 @@ export function useDashboardData(): DashboardData {
         setHasLoadedOnce(true);
       }
     }
-  }, [user?.uid, isPersonal, isAdmin]);
+  }, [user?.uid, role, isPersonal, isAdmin]);
 
   useEffect(() => {
     fetchData();
@@ -128,6 +159,8 @@ export function useDashboardData(): DashboardData {
             const personalStats = await firestoreService.getDashboardStatsForPersonal(user.uid, items);
             if (!active) return;
             setStats(personalStats);
+            rememberDashboard(user.uid, role || '', { treinos: [], alunos: items, avaliacoes: [], stats: personalStats });
+            setHasLoadedOnce(true);
           },
           (err) => {
             console.warn('Aviso na atualização em tempo real de alunos:', err);
@@ -152,15 +185,16 @@ export function useDashboardData(): DashboardData {
         unsubscribe();
       }
     };
-  }, [user?.uid, isAdmin, isAcademy, isPersonal]);
+  }, [user?.uid, role, isAdmin, isAcademy, isPersonal]);
 
+  const isCurrentUser = snapshotUid === user?.uid && snapshotRole === role;
   return {
-    treinos,
-    alunos,
-    avaliacoes,
-    stats,
-    loading,
-    hasLoadedOnce,
+    treinos: isCurrentUser ? treinos : [],
+    alunos: isCurrentUser ? alunos : [],
+    avaliacoes: isCurrentUser ? avaliacoes : [],
+    stats: isCurrentUser ? stats : EMPTY_STATS,
+    loading: isCurrentUser ? loading : true,
+    hasLoadedOnce: isCurrentUser && hasLoadedOnce,
     error,
     refresh: fetchData,
   };

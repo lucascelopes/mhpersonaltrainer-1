@@ -6,6 +6,7 @@ import {
   doc,
   onSnapshot,
   query,
+  queryEqual,
   orderBy,
   limit,
   where,
@@ -14,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebaseClient';
 import { useAuth } from './auth';
+import { getCachedCollection, getCachedDocument, rememberCollection, rememberDocument } from './firestoreSnapshotCache';
 
 export type FirestorePath = (string | undefined | null)[];
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
@@ -40,47 +42,61 @@ export const useCollectionData = <T extends DocumentData>(
   path: FirestorePath,
   constraints: QueryConstraint[] = EMPTY_QUERY_CONSTRAINTS
 ) => {
+  const { user } = useAuth();
+  const ownerUid = user?.uid || '';
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
+  const currentQuery = useMemo(() => {
+    if (!pathKey) return null;
+    const ref = collection(db, ...(pathKey.split('/') as [string, ...string[]]));
+    return constraints.length ? query(ref, ...constraints) : ref;
+  }, [pathKey, constraints]);
   type CollectionResult = {
-    pathKey: string;
+    ownerUid: string;
+    query: typeof currentQuery;
     data: T[];
     loading: boolean;
     error: Error | null;
   };
-  const [result, setResult] = useState<CollectionResult>({
-    pathKey,
-    data: [],
-    loading: true,
-    error: null,
+  const [result, setResult] = useState<CollectionResult>(() => {
+    const cached = currentQuery ? getCachedCollection(ownerUid, currentQuery) as T[] | null : null;
+    return { ownerUid, query: currentQuery, data: cached || [], loading: currentQuery !== null && cached === null, error: null };
   });
 
   useEffect(() => {
     let active = true;
-    const segments = buildPath(path);
-    if (!segments.length) {
-      setResult({ pathKey, data: [], loading: false, error: null });
+    if (!currentQuery) {
+      setResult({ ownerUid, query: null, data: [], loading: false, error: null });
       return () => { active = false; };
     }
 
-    setResult((current) => current.pathKey === pathKey
+    const cached = getCachedCollection(ownerUid, currentQuery) as T[] | null;
+    setResult((current) => current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery)
       ? current
-      : { pathKey, data: [], loading: true, error: null });
-    const ref = collection(db, ...(segments as [string, ...string[]]));
-    const q = constraints.length ? query(ref, ...constraints) : ref;
+      : { ownerUid, query: currentQuery, data: cached || [], loading: cached === null, error: null });
 
     const unsubscribe = onSnapshot(
-      q,
+      currentQuery,
+      { includeMetadataChanges: true },
       (snapshot) => {
         if (!active) return;
+        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && snapshot.empty && cached === null) return;
+        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && snapshot.empty && cached?.length) return;
         const items = snapshot.docs.map((docSnap) => ({
           id: docSnap.id,
           ...docSnap.data(),
         })) as unknown as T[];
-        setResult({ pathKey, data: items, loading: false, error: null });
+        rememberCollection(ownerUid, currentQuery, items);
+        setResult({ ownerUid, query: currentQuery, data: items, loading: false, error: null });
       },
       (err) => {
         if (!active) return;
-        setResult({ pathKey, data: [], loading: false, error: err });
+        setResult((current) => ({
+          ownerUid,
+          query: currentQuery,
+          data: current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery) ? current.data : cached || [],
+          loading: false,
+          error: err,
+        }));
       }
     );
 
@@ -88,12 +104,15 @@ export const useCollectionData = <T extends DocumentData>(
       active = false;
       unsubscribe();
     };
-  }, [pathKey, constraints]);
+  }, [ownerUid, currentQuery]);
 
-  const isCurrentPath = result.pathKey === pathKey;
+  const isCurrentPath = result.ownerUid === ownerUid && (
+    currentQuery === null ? result.query === null : result.query !== null && queryEqual(result.query, currentQuery)
+  );
+  const currentCache = !isCurrentPath && currentQuery ? getCachedCollection(ownerUid, currentQuery) as T[] | null : null;
   return {
-    data: isCurrentPath ? result.data : [],
-    loading: !isCurrentPath || result.loading,
+    data: isCurrentPath ? result.data : currentCache || [],
+    loading: isCurrentPath ? result.loading : currentQuery !== null && currentCache === null,
     error: isCurrentPath ? result.error : null,
   };
 };
@@ -107,46 +126,62 @@ export const useCollectionCount = (
 };
 
 export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => {
+  const { user } = useAuth();
+  const ownerUid = user?.uid || '';
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
   type DocumentResult = {
     pathKey: string;
+    ownerUid: string;
     data: T | null;
     loading: boolean;
     error: Error | null;
   };
-  const [result, setResult] = useState<DocumentResult>({
-    pathKey,
-    data: null,
-    loading: true,
-    error: null,
+  const [result, setResult] = useState<DocumentResult>(() => {
+    const cached = getCachedDocument(ownerUid, pathKey);
+    return { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: pathKey.length > 0 && cached === null, error: null };
   });
 
   useEffect(() => {
     let active = true;
     const segments = buildPath(path);
     if (segments.length < 2) {
-      setResult({ pathKey, data: null, loading: false, error: null });
+      setResult({ pathKey, ownerUid, data: null, loading: false, error: null });
       return () => {
         active = false;
       };
     }
 
-    setResult({ pathKey, data: null, loading: true, error: null });
+    const cached = getCachedDocument(ownerUid, pathKey);
+    setResult((current) => current.pathKey === pathKey && current.ownerUid === ownerUid
+      ? current
+      : { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: cached === null, error: null });
     const ref = doc(db, ...(segments as [string, ...string[]]));
     const unsubscribe = onSnapshot(
       ref,
+      { includeMetadataChanges: true },
       (snapshot) => {
         if (!active) return;
+        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && !snapshot.exists() && cached === null) return;
+        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && !snapshot.exists() && cached?.data) return;
+        const data = snapshot.exists() ? ({ id: snapshot.id, ...snapshot.data() } as unknown as T) : null;
+        rememberDocument(ownerUid, pathKey, data);
         setResult({
           pathKey,
-          data: snapshot.exists() ? ({ id: snapshot.id, ...snapshot.data() } as unknown as T) : null,
+          ownerUid,
+          data,
           loading: false,
           error: null,
         });
       },
       (err) => {
         if (!active) return;
-        setResult({ pathKey, data: null, loading: false, error: err });
+        setResult((current) => ({
+          pathKey,
+          ownerUid,
+          data: current.pathKey === pathKey && current.ownerUid === ownerUid ? current.data : cached?.data as T | null ?? null,
+          loading: false,
+          error: err,
+        }));
       }
     );
 
@@ -154,12 +189,13 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
       active = false;
       unsubscribe();
     };
-  }, [pathKey]);
+  }, [pathKey, ownerUid]);
 
-  const isCurrentPath = result.pathKey === pathKey;
+  const isCurrentPath = result.pathKey === pathKey && result.ownerUid === ownerUid;
+  const currentCache = !isCurrentPath ? getCachedDocument(ownerUid, pathKey) : null;
   return {
-    data: isCurrentPath ? result.data : null,
-    loading: !isCurrentPath || result.loading,
+    data: isCurrentPath ? result.data : currentCache?.data as T | null ?? null,
+    loading: isCurrentPath ? result.loading : currentCache === null,
     error: isCurrentPath ? result.error : null,
   };
 };

@@ -5,6 +5,7 @@ import type { SyntheticEvent } from 'react';
 import { fetchAvailableExercises } from '@/lib/services/workouts';
 import type { Exercise } from '@/lib/types/workout';
 import { getMHWorkoutPhoto } from '@/lib/workoutPhotos';
+import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import styles from './WorkoutComposer.module.css';
 
 export type WorkoutExerciseDraft = {
@@ -161,8 +162,8 @@ export default function WorkoutComposer({
   onExercisesChange,
   onApplyTemplate,
 }: WorkoutComposerProps) {
-  const [availableExercises, setAvailableExercises] = useState<Exercise[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [availableExercises, setAvailableExercises] = useState<Exercise[]>(() => getCachedExerciseCatalog()?.items || []);
+  const [loading, setLoading] = useState(() => !getCachedExerciseCatalog());
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
@@ -183,12 +184,15 @@ export default function WorkoutComposer({
 
   useEffect(() => {
     let active = true;
+    const unsubscribe = subscribeExerciseCatalog((items) => {
+      if (active) setAvailableExercises(items);
+    });
 
     fetchAvailableExercises().then((result) => {
       if (!active) return;
       if (result.error) {
         setLoadError('Não foi possível carregar o catálogo agora. Você ainda pode adicionar exercícios manualmente.');
-        setAvailableExercises([]);
+        if (!getCachedExerciseCatalog()) setAvailableExercises([]);
       } else {
         setAvailableExercises(result.data || []);
       }
@@ -197,6 +201,7 @@ export default function WorkoutComposer({
 
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 
