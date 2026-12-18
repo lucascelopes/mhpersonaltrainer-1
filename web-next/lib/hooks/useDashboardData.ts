@@ -7,6 +7,7 @@ import { fetchUserWorkouts } from '@/lib/services/workouts';
 import type { UserWorkout } from '@/lib/types/workout';
 import { getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
 import { getCachedDashboard, rememberDashboard } from '@/lib/dashboardCache';
+import { subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 
 const EMPTY_STATS: DashboardStats = {
   totalTreinos: 0,
@@ -136,6 +137,27 @@ export function useDashboardData(): DashboardData {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    if (!user?.uid || role !== 'aluno') return;
+    let active = true;
+    const uid = user.uid;
+    const unsubscribe = subscribeUserWorkouts(uid, uid, false, async (items) => {
+      const updatedTreinos = items.map(mapUserWorkoutToTreino);
+      const updatedStats = await firestoreService.getDashboardStatsForAluno(uid, updatedTreinos);
+      if (!active) return;
+      setTreinos(updatedTreinos);
+      setStats(updatedStats);
+      const previous = getCachedDashboard(uid, role);
+      rememberDashboard(uid, role, {
+        treinos: updatedTreinos,
+        alunos: [],
+        avaliacoes: previous?.avaliacoes || [],
+        stats: updatedStats,
+      });
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [user?.uid, role]);
 
   useEffect(() => {
     if (!user?.uid || isAdmin || isAcademy || !isPersonal) {
