@@ -4,6 +4,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { ChatCircleDots } from '@phosphor-icons/react';
 import { useAuth } from '@/lib/auth';
 import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
+import { getCachedPersonalStudents } from '@/lib/personalStudentsCache';
+import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import {
   ensureConversation,
   findPersonalByCode,
@@ -163,9 +165,16 @@ const buildWorkoutRoute = (workoutId: string, studentId?: string) =>
 
 export default function ChatWidget() {
   const { user, role } = useAuth();
+  return <ChatWidgetContent key={`${user?.uid || 'anonymous'}:${role || ''}`} />;
+}
+
+function ChatWidgetContent() {
+  const { user, role } = useAuth();
   const [open, setOpen] = useState(false);
   const [contacts, setContacts] = useState<ContactItem[]>([]);
+  const [contactsOwner, setContactsOwner] = useState(user?.uid || '');
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversationsOwner, setConversationsOwner] = useState(user?.uid || '');
   const [activeContact, setActiveContact] = useState<ContactItem | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [message, setMessage] = useState('');
@@ -191,6 +200,8 @@ export default function ChatWidget() {
   const isPersonal = role === 'personal' || role === 'professor' || role === 'admin';
   const isAdmin = role === 'admin';
   const supportId = supportContact.id;
+  const visibleContacts = contactsOwner === (user?.uid || '') ? contacts : [];
+  const visibleConversations = conversationsOwner === (user?.uid || '') ? conversations : [];
   const assistantReady = Boolean(
     process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
   );
@@ -210,15 +221,40 @@ export default function ChatWidget() {
 
   useEffect(() => {
     if (!user?.uid) return;
+    let active = true;
+    const ownerUid = user.uid;
+    const scope = isAdmin ? 'chat:admin-support' : isPersonal ? 'chat:personal-conversations' : 'chat:student-conversations';
+    setConversations(getCachedMemoryList<Conversation>(ownerUid, scope) || []);
+    setConversationsOwner(ownerUid);
     const unsubscribe = isAdmin
-      ? listenToSupportConversations((items) => {
+      ? listenToSupportConversations((items, fromCache, error) => {
+          if (!active) return;
+          if (error) {
+            if ((error as { code?: string }).code === 'permission-denied') {
+              forgetMemoryList(ownerUid, scope);
+              setConversations([]);
+            }
+            return;
+          }
+          if (fromCache && !items.length && getCachedMemoryList<Conversation>(ownerUid, scope)?.length) return;
           setConversations(items);
+          rememberMemoryList(ownerUid, scope, items);
         })
-      : listenToConversations(user.uid, (items) => {
+      : listenToConversations(ownerUid, (items, fromCache, error) => {
+          if (!active) return;
+          if (error) {
+            if ((error as { code?: string }).code === 'permission-denied') {
+              forgetMemoryList(ownerUid, scope);
+              setConversations([]);
+            }
+            return;
+          }
+          if (fromCache && !items.length && getCachedMemoryList<Conversation>(ownerUid, scope)?.length) return;
           setConversations(items);
+          rememberMemoryList(ownerUid, scope, items);
         });
-    return () => unsubscribe();
-  }, [isAdmin, user?.uid]);
+    return () => { active = false; unsubscribe(); };
+  }, [isAdmin, isPersonal, user?.uid]);
 
   useEffect(() => {
     if (!user?.uid) return;
@@ -226,11 +262,21 @@ export default function ChatWidget() {
     if (isAdmin) {
       setStudents([]);
       setContacts([assistantContact]);
+      setContactsOwner(user.uid);
       return () => {
         active = false;
       };
     }
     if (isPersonal) {
+      const cached = getCachedPersonalStudents(user.uid);
+      setStudents(cached || []);
+      setContacts([...(cached || []).map((aluno) => ({
+        id: aluno.id,
+        name: aluno.nome,
+        avatar: aluno.photoUrl,
+        personalAvatar: aluno.personalPhotoUrl,
+      })), assistantContact, supportContact]);
+      setContactsOwner(user.uid);
       firestoreService.getAlunosDoPersonal(user.uid).then((data) => {
         if (!active) return;
         setStudents(data);
@@ -243,9 +289,16 @@ export default function ChatWidget() {
         setContacts([...items, assistantContact, supportContact]);
       });
     } else {
+      const scope = `chat:personal:${user.personalAccountId || user.codigoPersonal || ''}`;
+      const cached = getCachedMemoryList<ContactItem>(user.uid, scope)?.[0];
+      const linkedContact = user.personalAccountId
+        ? { id: user.personalAccountId, name: user.nameDoSeuPersonal || 'Personal' }
+        : null;
+      setStudents([]);
+      setContacts([...(cached || linkedContact ? [cached || linkedContact!] : []), assistantContact, supportContact]);
+      setContactsOwner(user.uid);
       findPersonalByCode(user.codigoPersonal, user.personalAccountId).then((personal) => {
         if (!active) return;
-        setStudents([]);
         const items: ContactItem[] = [];
         if (personal) {
           items.push({
@@ -253,17 +306,18 @@ export default function ChatWidget() {
             name: personal.name,
             avatar: personal.photoUrl,
           });
+          rememberMemoryList(user.uid, scope, [...items]);
         }
         items.push(assistantContact, supportContact);
         setContacts(items);
       }).catch(() => {
-        if (active) setContacts([assistantContact, supportContact]);
+        // Keep the last known contact while the online lookup is unavailable.
       });
     }
     return () => {
       active = false;
     };
-  }, [isAdmin, isPersonal, user?.uid, user?.codigoPersonal, user?.personalAccountId]);
+  }, [isAdmin, isPersonal, user?.uid, user?.codigoPersonal, user?.personalAccountId, user?.nameDoSeuPersonal]);
 
   useEffect(() => {
     if (!isAdmin || typeof window === 'undefined') return;
@@ -336,7 +390,7 @@ export default function ChatWidget() {
 
   const conversationItems = useMemo(() => {
     if (isAdmin) {
-      return conversations
+      return visibleConversations
         .map((convo) => {
           const otherId = convo.participants.find((item) => item !== supportId);
           if (!otherId) return null;
@@ -361,7 +415,7 @@ export default function ChatWidget() {
         .filter(Boolean) as ContactItem[];
     }
     if (!user?.uid) return [];
-    return conversations
+    return visibleConversations
       .map((convo) => {
         const otherId = convo.participants.find((item) => item !== user.uid);
         if (!otherId) return null;
@@ -388,7 +442,7 @@ export default function ChatWidget() {
         } as ContactItem;
       })
       .filter(Boolean) as ContactItem[];
-  }, [conversations, isAdmin, supportId, user?.uid]);
+  }, [visibleConversations, isAdmin, supportId, user?.uid]);
 
   const updateAutoReply = useCallback(
     (conversationId: string, enabled: boolean) => {
@@ -454,7 +508,7 @@ export default function ChatWidget() {
   const mergedContacts = useMemo(() => {
     const merged = new Map<string, ContactItem>();
     conversationItems.forEach((item) => merged.set(item.id, item));
-    contacts.forEach((item) => {
+    visibleContacts.forEach((item) => {
       const existing = merged.get(item.id);
       if (existing) {
         merged.set(item.id, { ...item, ...existing });
@@ -471,7 +525,7 @@ export default function ChatWidget() {
       if (timeA !== timeB) return timeB - timeA;
       return a.name.localeCompare(b.name, 'pt-BR');
     });
-  }, [contacts, conversationItems]);
+  }, [visibleContacts, conversationItems]);
 
   const selectedStudent = useMemo(
     () => students.find((student) => student.id === selectedStudentId) || null,
@@ -544,7 +598,7 @@ export default function ChatWidget() {
   const openConversation = useCallback(
     async (item: ContactItem) => {
       if (!user?.uid) return;
-      const contactMatch = contacts.find((contact) => contact.id === item.id);
+      const contactMatch = visibleContacts.find((contact) => contact.id === item.id);
       const resolvedItem = contactMatch ? { ...contactMatch, ...item } : item;
       if (item.conversationId) {
         setActiveContact(resolvedItem);
@@ -563,7 +617,7 @@ export default function ChatWidget() {
       setActiveContact({ ...resolvedItem, conversationId: convo.id });
       setOpen(true);
     },
-    [contacts, user?.displayName, user?.photoUrl, user?.uid]
+    [visibleContacts, user?.displayName, user?.photoUrl, user?.uid]
   );
 
   useEffect(() => {
