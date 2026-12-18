@@ -180,7 +180,7 @@ export async function fetchConversation(conversationId: string): Promise<Convers
 
 export function listenToConversations(
   userId: string,
-  callback: (items: Conversation[]) => void
+  callback: (items: Conversation[], fromCache?: boolean, error?: unknown) => void
 ) {
   const db = getFirebaseDb();
   const conversationsRef = collection(db, 'conversations');
@@ -194,11 +194,11 @@ export function listenToConversations(
         const timeB = b.lastMessageAt?.getTime?.() || 0;
         return timeB - timeA;
       });
-      callback(items);
+      callback(items, snapshot.metadata.fromCache);
     },
     (error) => {
       console.error('Erro ao escutar conversas:', error);
-      callback([]);
+      callback([], false, error);
     }
   );
 }
