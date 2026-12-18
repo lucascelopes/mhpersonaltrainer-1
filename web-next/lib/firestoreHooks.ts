@@ -208,26 +208,23 @@ const DEFAULT_USER_ID_KEY = 'mh-web-user-id';
 
 export const useUserScope = () => {
   const { user, role } = useAuth();
-  const [userId, setUserId] = useState('');
+  const [adminUserId, setAdminUserId] = useState('');
+  // The signed-in user's scope is already known during client navigation.
+  // Derive it directly so pages can read their cached lists on the first render.
+  const userId = role === 'admin' ? adminUserId : user?.uid || '';
 
   useEffect(() => {
-    if (role === 'admin') {
-      const stored = window.localStorage.getItem(DEFAULT_USER_ID_KEY);
-      if (stored) {
-        setUserId(stored);
-        return;
-      }
-    }
-    setUserId(user?.uid || '');
-  }, [role, user?.uid]);
+    if (role !== 'admin') return;
+    setAdminUserId(window.localStorage.getItem(DEFAULT_USER_ID_KEY) || '');
+  }, [role]);
 
   useEffect(() => {
     if (role !== 'admin') return;
     const syncScope = (event: Event) => {
-      setUserId((event as CustomEvent<string>).detail || '');
+      setAdminUserId((event as CustomEvent<string>).detail || '');
     };
     const syncStorage = (event: StorageEvent) => {
-      if (event.key === DEFAULT_USER_ID_KEY) setUserId(event.newValue || '');
+      if (event.key === DEFAULT_USER_ID_KEY) setAdminUserId(event.newValue || '');
     };
     window.addEventListener(USER_SCOPE_CHANGED_EVENT, syncScope);
     window.addEventListener('storage', syncStorage);
@@ -240,10 +237,9 @@ export const useUserScope = () => {
   const updateUserId = useCallback(
     (nextId: string) => {
       if (role !== 'admin') {
-        setUserId(user?.uid || '');
         return;
       }
-      setUserId(nextId);
+      setAdminUserId(nextId);
       if (nextId) {
         window.localStorage.setItem(DEFAULT_USER_ID_KEY, nextId);
       } else {
