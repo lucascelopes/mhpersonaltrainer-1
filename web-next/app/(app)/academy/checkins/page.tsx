@@ -66,8 +66,11 @@ const normalizeSearch = (value: string) =>
 export default function AcademyCheckinsPage() {
   const { user } = useAuth();
   const { academyCodeRaw } = useAcademyData();
-  const [entries, setEntries] = useState<CheckinEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const initialEntries = user?.uid && academyCodeRaw
+    ? getCachedMemoryList<CheckinEntry>(user.uid, `academy-checkins:${academyCodeRaw}`)
+    : null;
+  const [entries, setEntries] = useState<CheckinEntry[]>(() => initialEntries || []);
+  const [loading, setLoading] = useState(() => initialEntries === null);
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [methodFilter, setMethodFilter] = useState('all');
