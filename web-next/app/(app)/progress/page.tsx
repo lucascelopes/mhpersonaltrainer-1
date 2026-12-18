@@ -17,6 +17,8 @@ import { fetchEvaluations, getEvaluationStatusLabel, getEvaluationTypeLabel } fr
 import { fetchUserWorkouts } from '@/lib/services/workouts';
 import { useAuth } from '@/lib/auth';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
+import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
+import { getCachedUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { PhysicalEvaluation } from '@/lib/types/evaluation';
 import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
@@ -208,6 +210,7 @@ interface StudentDoc {
 
 function PersonalProgress() {
   const { userId } = useUserScope();
+  const { user } = useAuth();
   const router = useRouter();
   const { data: student } = useDocumentData<StudentDoc>(['users', userId]);
   const query = useMemo(
@@ -217,7 +220,8 @@ function PersonalProgress() {
   const { data: logs, loading: logsLoading } = useCollectionData<ProgressRow>(['workout_logs'], query);
   const [workouts, setWorkouts] = useState<UserWorkout[]>([]);
   const [evaluations, setEvaluations] = useState<PhysicalEvaluation[]>([]);
-  const [dataLoading, setDataLoading] = useState(false);
+  const [workoutLoading, setWorkoutLoading] = useState(false);
+  const [evaluationLoading, setEvaluationLoading] = useState(false);
   const [workoutError, setWorkoutError] = useState('');
   const [evaluationError, setEvaluationError] = useState('');
 
@@ -229,6 +233,7 @@ function PersonalProgress() {
 
   useEffect(() => {
     let active = true;
+    let unsubscribe = () => {};
     if (!userId) {
       setWorkouts([]);
       setEvaluations([]);
@@ -239,9 +244,17 @@ function PersonalProgress() {
       };
     }
 
-    setDataLoading(true);
+    const cachedWorkouts = user?.uid ? getCachedUserWorkouts(user.uid, userId, false) : null;
+    const cachedEvaluations = user?.uid ? getCachedMemoryList<PhysicalEvaluation>(user.uid, `evaluations:${userId}`) : null;
+    setWorkouts(cachedWorkouts?.items || []);
+    setEvaluations(cachedEvaluations || []);
+    setWorkoutLoading(!cachedWorkouts);
+    setEvaluationLoading(!cachedEvaluations);
     setWorkoutError('');
     setEvaluationError('');
+    if (user?.uid) unsubscribe = subscribeUserWorkouts(user.uid, userId, false, (items) => {
+      if (active) setWorkouts(items);
+    });
 
     Promise.all([fetchUserWorkouts(userId, false), fetchEvaluations(userId)])
       .then(([workoutResult, evaluationResult]) => {
@@ -252,17 +265,26 @@ function PersonalProgress() {
         if (evaluationResult.error) {
           setEvaluationError(evaluationResult.error);
         }
-        setWorkouts(workoutResult.data || []);
-        setEvaluations(evaluationResult.data || []);
+        setWorkouts(workoutResult.data || cachedWorkouts?.items || []);
+        setWorkoutLoading(false);
+        if (evaluationResult.data) {
+          setEvaluations(evaluationResult.data);
+          if (user?.uid) rememberMemoryList(user.uid, `evaluations:${userId}`, evaluationResult.data);
+        }
+        setEvaluationLoading(false);
       })
       .finally(() => {
-        if (active) setDataLoading(false);
+        if (active) {
+          setWorkoutLoading(false);
+          setEvaluationLoading(false);
+        }
       });
 
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, [userId]);
+  }, [userId, user?.uid]);
 
   const studentLabel = student?.display_name || student?.email || 'Aluno';
   const workoutsSorted = useMemo(() => {
@@ -403,10 +425,10 @@ function PersonalProgress() {
                   Ver todos
                 </Link>
               </div>
-              {dataLoading && userId && <p className="subtle">Carregando treinos...</p>}
+              {workoutLoading && userId && <p className="subtle">Carregando treinos...</p>}
               {workoutError && <p className="subtle">{workoutError}</p>}
               {!userId && <p className="subtle">Informe um UID para carregar treinos.</p>}
-              {userId && !dataLoading && !recentWorkouts.length && !workoutError && (
+              {userId && !workoutLoading && !recentWorkouts.length && !workoutError && (
                 <p className="subtle">Nenhum treino encontrado.</p>
               )}
               {recentWorkouts.length > 0 && (
@@ -447,10 +469,10 @@ function PersonalProgress() {
                   Ver todas
                 </Link>
               </div>
-              {dataLoading && userId && <p className="subtle">Carregando avaliacoes...</p>}
+              {evaluationLoading && userId && <p className="subtle">Carregando avaliacoes...</p>}
               {evaluationError && <p className="subtle">{evaluationError}</p>}
               {!userId && <p className="subtle">Informe um UID para carregar avaliacoes.</p>}
-              {userId && !dataLoading && !recentEvaluations.length && !evaluationError && (
+              {userId && !evaluationLoading && !recentEvaluations.length && !evaluationError && (
                 <p className="subtle">Nenhuma avaliacao encontrada.</p>
               )}
               {recentEvaluations.length > 0 && (

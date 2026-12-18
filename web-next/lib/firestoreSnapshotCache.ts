@@ -20,6 +20,11 @@ export function rememberCollection(ownerUid: string, query: Query<DocumentData>,
   if (collections.length > MAX_COLLECTIONS) collections.shift();
 }
 
+export function forgetCollection(ownerUid: string, query: Query<DocumentData>): void {
+  const index = collections.findIndex((entry) => entry.ownerUid === ownerUid && queryEqual(entry.query, query));
+  if (index >= 0) collections.splice(index, 1);
+}
+
 export function getCachedDocument(ownerUid: string, path: string): { data: DocumentData | null } | null {
   const entry = documents.find((item) => item.ownerUid === ownerUid && item.path === path);
   return entry ? { data: entry.data } : null;
@@ -30,6 +35,11 @@ export function rememberDocument(ownerUid: string, path: string, data: DocumentD
   if (index >= 0) documents.splice(index, 1);
   documents.push({ ownerUid, path, data });
   if (documents.length > MAX_DOCUMENTS) documents.shift();
+}
+
+export function forgetDocument(ownerUid: string, path: string): void {
+  const index = documents.findIndex((entry) => entry.ownerUid === ownerUid && entry.path === path);
+  if (index >= 0) documents.splice(index, 1);
 }
 
 export function clearFirestoreSnapshotCache(): void {

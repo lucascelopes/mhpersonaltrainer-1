@@ -11,6 +11,7 @@ import { useAuth } from '@/lib/auth';
 import { getFirebaseDb } from '@/lib/services/firebase';
 import type { PaymentRecord } from '@/lib/types/finance';
 import type { PersonalProfile } from '@/lib/services/firestoreService';
+import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 
 const toDate = (value?: any) => {
   if (!value) return undefined;
@@ -171,13 +172,16 @@ export type AcademyInvoice = PaymentRecord & {
 
 export function useAcademyData() {
   const { user, role } = useAuth();
-  const [personals, setPersonals] = useState<AcademyPersonal[]>([]);
-  const [students, setStudents] = useState<AcademyStudent[]>([]);
-  const [plans, setPlans] = useState<AcademyPlan[]>([]);
-  const [invoices, setInvoices] = useState<AcademyInvoice[]>([]);
-  const [loadingAcademy, setLoadingAcademy] = useState(true);
-  const [loadingPlans, setLoadingPlans] = useState(true);
-  const [loadingInvoices, setLoadingInvoices] = useState(true);
+  const rosterScope = `academy:${user?.codigoAcademia || ''}:roster`;
+  const invoiceScope = `academy:${user?.codigoAcademia || ''}:invoices`;
+  const initialRoster = user?.uid && role === 'academy' ? getCachedMemoryList<{ personals: AcademyPersonal[]; students: AcademyStudent[] }>(user.uid, rosterScope)?.[0] : null;
+  const [personals, setPersonals] = useState<AcademyPersonal[]>(() => initialRoster?.personals || []);
+  const [students, setStudents] = useState<AcademyStudent[]>(() => initialRoster?.students || []);
+  const [plans, setPlans] = useState<AcademyPlan[]>(() => user?.uid && role === 'academy' ? getCachedMemoryList<AcademyPlan>(user.uid, 'academy:plans') || [] : []);
+  const [invoices, setInvoices] = useState<AcademyInvoice[]>(() => user?.uid && role === 'academy' ? getCachedMemoryList<AcademyInvoice>(user.uid, invoiceScope) || [] : []);
+  const [loadingAcademy, setLoadingAcademy] = useState(() => !initialRoster);
+  const [loadingPlans, setLoadingPlans] = useState(() => !(user?.uid && role === 'academy' && getCachedMemoryList(user.uid, 'academy:plans')));
+  const [loadingInvoices, setLoadingInvoices] = useState(() => !(user?.uid && role === 'academy' && getCachedMemoryList(user.uid, invoiceScope)));
   const [academyError, setAcademyError] = useState('');
   const [invoicesError, setInvoicesError] = useState('');
 
@@ -195,7 +199,10 @@ export function useAcademyData() {
       return;
     }
 
-    setLoadingAcademy(true);
+    const cachedRoster = user?.uid ? getCachedMemoryList<{ personals: AcademyPersonal[]; students: AcademyStudent[] }>(user.uid, rosterScope)?.[0] : null;
+    setPersonals(cachedRoster?.personals || []);
+    setStudents(cachedRoster?.students || []);
+    setLoadingAcademy(!cachedRoster);
     setAcademyError('');
     try {
       const db = getFirebaseDb();
@@ -292,14 +299,17 @@ export function useAcademyData() {
 
       setPersonals(nextPersonals);
       setStudents(nextStudents);
+      if (user?.uid) rememberMemoryList(user.uid, rosterScope, [{ personals: nextPersonals, students: nextStudents }]);
     } catch (err: any) {
       setAcademyError(err.message || 'Erro ao carregar dados da academia.');
-      setPersonals([]);
-      setStudents([]);
+      if (!cachedRoster) {
+        setPersonals([]);
+        setStudents([]);
+      }
     } finally {
       setLoadingAcademy(false);
     }
-  }, [role, academyCodeRaw]);
+  }, [role, academyCodeRaw, user?.uid, rosterScope]);
 
   const loadPlans = useCallback(async () => {
     if (role !== 'academy' || !user?.uid) {
@@ -308,7 +318,9 @@ export function useAcademyData() {
       return;
     }
 
-    setLoadingPlans(true);
+    const cachedPlans = getCachedMemoryList<AcademyPlan>(user.uid, 'academy:plans');
+    setPlans(cachedPlans || []);
+    setLoadingPlans(!cachedPlans);
     try {
       const db = getFirebaseDb();
       const ref = collection(db, 'users', user.uid, 'academyPlans');
@@ -328,8 +340,9 @@ export function useAcademyData() {
         })
         .sort((a, b) => (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0));
       setPlans(items);
+      rememberMemoryList(user.uid, 'academy:plans', items);
     } catch (err) {
-      setPlans([]);
+      if (!cachedPlans) setPlans([]);
     } finally {
       setLoadingPlans(false);
     }
@@ -342,7 +355,9 @@ export function useAcademyData() {
       return;
     }
 
-    setLoadingInvoices(true);
+    const cachedInvoices = user?.uid ? getCachedMemoryList<AcademyInvoice>(user.uid, invoiceScope) : null;
+    setInvoices(cachedInvoices || []);
+    setLoadingInvoices(!cachedInvoices);
     setInvoicesError('');
     try {
       const db = getFirebaseDb();
@@ -379,13 +394,14 @@ export function useAcademyData() {
         return dateB - dateA;
       });
       setInvoices(items);
+      if (user?.uid) rememberMemoryList(user.uid, invoiceScope, items);
     } catch (err: any) {
-      setInvoices([]);
+      if (!cachedInvoices) setInvoices([]);
       setInvoicesError(err.message || 'Erro ao carregar faturas.');
     } finally {
       setLoadingInvoices(false);
     }
-  }, [role, academyCodeRaw]);
+  }, [role, academyCodeRaw, user?.uid, invoiceScope]);
 
   useEffect(() => {
     loadAcademy();

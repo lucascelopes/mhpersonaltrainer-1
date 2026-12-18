@@ -16,6 +16,8 @@ import {
   type StripeConnectStatus,
 } from '@/lib/services/payments';
 import { getStorageErrorMessage } from '@/lib/services/firebaseErrors';
+import { getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
+import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 
 type ServiceFormItem = {
   nome: string;
@@ -314,9 +316,9 @@ export default function MhAgendaFitPage() {
   const { user, role, refreshUser } = useAuth();
   const isPersonal = role === 'professor' || role === 'personal';
 
-  const [personals, setPersonals] = useState<PersonalProfile[]>([]);
-  const [studentCountByCode, setStudentCountByCode] = useState<Record<string, number>>({});
-  const [loadingPersonals, setLoadingPersonals] = useState(true);
+  const [personals, setPersonals] = useState<PersonalProfile[]>(() => getCachedMemoryList<PersonalProfile>('public', 'agenda-fit:personals') || []);
+  const [studentCountByCode, setStudentCountByCode] = useState<Record<string, number>>(() => getCachedMemoryList<Record<string, number>>('public', 'agenda-fit:counts')?.[0] || {});
+  const [loadingPersonals, setLoadingPersonals] = useState(() => !getCachedMemoryList('public', 'agenda-fit:personals'));
   const [listError, setListError] = useState('');
 
   const [search, setSearch] = useState('');
@@ -331,9 +333,9 @@ export default function MhAgendaFitPage() {
   const [cepLoading, setCepLoading] = useState(false);
   const [cityOptionsForForm, setCityOptionsForForm] = useState<string[]>([]);
   const [cepMessage, setCepMessage] = useState('');
-  const [myStudents, setMyStudents] = useState<Aluno[]>([]);
+  const [myStudents, setMyStudents] = useState<Aluno[]>(() => user?.uid && isPersonal ? getCachedPersonalStudents(user.uid) || [] : []);
   const [loadingMyStudents, setLoadingMyStudents] = useState(false);
-  const [myAppointments, setMyAppointments] = useState<Appointment[]>([]);
+  const [myAppointments, setMyAppointments] = useState<Appointment[]>(() => user?.uid && isPersonal ? getCachedMemoryList<Appointment>(user.uid, 'agenda-fit:appointments') || [] : []);
   const [loadingMyAppointments, setLoadingMyAppointments] = useState(false);
   const [balanceSummary, setBalanceSummary] = useState<BalanceSummary>({
     pending: 0,
@@ -529,7 +531,8 @@ export default function MhAgendaFitPage() {
     };
 
     const loadPersonals = async () => {
-      setLoadingPersonals(true);
+      const cached = getCachedMemoryList<PersonalProfile>('public', 'agenda-fit:personals');
+      setLoadingPersonals(!cached);
       setListError('');
       const data = await firestoreService.fetchPersonals(120);
       if (!active) return;
@@ -539,9 +542,11 @@ export default function MhAgendaFitPage() {
         return a.displayName.localeCompare(b.displayName, 'pt-BR');
       });
       setPersonals(sorted);
+      rememberMemoryList('public', 'agenda-fit:personals', sorted);
       const counts = await loadStudentsCountByCode(sorted);
       if (!active) return;
       setStudentCountByCode(counts);
+      rememberMemoryList('public', 'agenda-fit:counts', [counts]);
       setLoadingPersonals(false);
     };
 
@@ -617,8 +622,12 @@ export default function MhAgendaFitPage() {
         return;
       }
 
-      setLoadingMyStudents(true);
-      setLoadingMyAppointments(true);
+      const cachedStudents = getCachedPersonalStudents(user.uid);
+      const cachedAppointments = getCachedMemoryList<Appointment>(user.uid, 'agenda-fit:appointments');
+      setMyStudents(cachedStudents || []);
+      setMyAppointments(cachedAppointments || []);
+      setLoadingMyStudents(!cachedStudents);
+      setLoadingMyAppointments(!cachedAppointments);
       setLoadingBalance(true);
       try {
         const [students, appointmentsResult, balance] = await Promise.all([
@@ -628,13 +637,15 @@ export default function MhAgendaFitPage() {
         ]);
         if (!active) return;
         setMyStudents(students);
+        rememberPersonalStudents(user.uid, students);
         const appointments = (appointmentsResult.data || []).sort((a, b) => a.data.getTime() - b.data.getTime());
         setMyAppointments(appointments);
+        if (!appointmentsResult.error) rememberMemoryList(user.uid, 'agenda-fit:appointments', appointments);
         setBalanceSummary(balance);
       } catch {
         if (!active) return;
-        setMyStudents([]);
-        setMyAppointments([]);
+        if (!cachedStudents) setMyStudents([]);
+        if (!cachedAppointments) setMyAppointments([]);
       } finally {
         if (!active) return;
         setLoadingMyStudents(false);

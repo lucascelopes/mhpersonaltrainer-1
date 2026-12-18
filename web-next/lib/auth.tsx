@@ -37,6 +37,7 @@ import { clearFirestoreSnapshotCache } from './firestoreSnapshotCache';
 import { clearDashboardCache } from './dashboardCache';
 import { clearAgendaCache } from './agendaCache';
 import { clearExerciseCatalog } from './exerciseCatalogCache';
+import { clearScopedMemoryListCache } from './scopedMemoryListCache';
 import { clearUserWorkoutsCache } from './userWorkoutsCache';
 
 interface AuthContextValue extends AuthState {
@@ -374,6 +375,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         clearDashboardCache();
         clearAgendaCache();
         clearExerciseCatalog();
+        clearScopedMemoryListCache();
         clearUserWorkoutsCache();
         setUserState(null);
         return;
@@ -616,6 +618,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearDashboardCache();
       clearAgendaCache();
       clearExerciseCatalog();
+      clearScopedMemoryListCache();
       clearUserWorkoutsCache();
       setUserState(null);
       return { success: true };

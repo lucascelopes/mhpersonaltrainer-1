@@ -15,7 +15,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebaseClient';
 import { useAuth } from './auth';
-import { getCachedCollection, getCachedDocument, rememberCollection, rememberDocument } from './firestoreSnapshotCache';
+import { forgetCollection, forgetDocument, getCachedCollection, getCachedDocument, rememberCollection, rememberDocument } from './firestoreSnapshotCache';
 
 export type FirestorePath = (string | undefined | null)[];
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
@@ -90,10 +90,12 @@ export const useCollectionData = <T extends DocumentData>(
       },
       (err) => {
         if (!active) return;
+        const denied = err.code === 'permission-denied';
+        if (denied) forgetCollection(ownerUid, currentQuery);
         setResult((current) => ({
           ownerUid,
           query: currentQuery,
-          data: current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery) ? current.data : cached || [],
+          data: denied ? [] : current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery) ? current.data : cached || [],
           loading: false,
           error: err,
         }));
@@ -175,10 +177,12 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
       },
       (err) => {
         if (!active) return;
+        const denied = err.code === 'permission-denied';
+        if (denied) forgetDocument(ownerUid, pathKey);
         setResult((current) => ({
           pathKey,
           ownerUid,
-          data: current.pathKey === pathKey && current.ownerUid === ownerUid ? current.data : cached?.data as T | null ?? null,
+          data: denied ? null : current.pathKey === pathKey && current.ownerUid === ownerUid ? current.data : cached?.data as T | null ?? null,
           loading: false,
           error: err,
         }));
