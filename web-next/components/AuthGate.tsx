@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import PortalLoading from '@/components/PortalLoading';
 
 export default function AuthGate({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading, role, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, role, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [studentViewportAllowed, setStudentViewportAllowed] = useState<boolean | null>(null);
@@ -55,10 +55,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         </div>
       );
     }
-    return (
-      <>{children}</>
-    );
+    return <Fragment key={user?.uid}>{children}</Fragment>;
   }
 
-  return <>{children}</>;
+  return <Fragment key={user?.uid}>{children}</Fragment>;
 }

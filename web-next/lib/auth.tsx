@@ -371,7 +371,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const current = auth.currentUser;
     if (!current?.uid) return;
     const userData = await fetchUserDoc(current.uid);
-    if (userData) {
+    if (userData && auth.currentUser?.uid === current.uid) {
       setUserState(userData);
     }
   }, [setUserState]);
@@ -383,6 +383,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const nextUid = firebaseUser?.uid ?? null;
       if (nextUid && observedUid.current && observedUid.current !== nextUid) {
         clearSessionData();
+        setState({ user: null, isAuthenticated: false, isLoading: true, role: null });
       }
       observedUid.current = nextUid;
       if (!firebaseUser) {
@@ -393,7 +394,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const userData = await fetchUserDoc(firebaseUser.uid);
-        if (!mounted || observedUid.current !== firebaseUser.uid) return;
+        if (!mounted || observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
         if (userData) {
           const updates: Record<string, any> = {
             last_active_time: serverTimestamp(),
@@ -412,17 +413,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             nextUser = { ...nextUser, codigoPersonal: personalCode };
           }
 
-          if (observedUid.current !== firebaseUser.uid) return;
+          if (observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
           setUserState(nextUser);
           await updateDoc(doc(db, 'users', firebaseUser.uid), updates);
         } else {
           await ensureUserDocument(firebaseUser);
           const refreshed = await fetchUserDoc(firebaseUser.uid);
-          if (!mounted || observedUid.current !== firebaseUser.uid) return;
+          if (!mounted || observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
           setUserState(refreshed);
         }
       } catch (error) {
-        if (!mounted || observedUid.current !== firebaseUser.uid) return;
+        if (!mounted || observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
         console.error('Error fetching user data:', error);
         setUserState(null);
       }
