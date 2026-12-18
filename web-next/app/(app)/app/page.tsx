@@ -13,6 +13,7 @@ import { fetchEvaluationsForStudents, getEvaluationTypeLabel } from '@/lib/servi
 import { firestoreService, type PersonalAccount, type Treino } from '@/lib/services/firestoreService';
 import { fetchUserWorkouts } from '@/lib/services/workouts';
 import type { PhysicalEvaluation, PersonalizedEvaluation } from '@/lib/types/evaluation';
+import { getCachedDashboard, rememberDashboard, type RecentWorkoutSummary, type UpcomingEvaluationSummary } from '@/lib/dashboardCache';
 
 const normalizeWeekday = (value: string) =>
   value
@@ -80,6 +81,12 @@ const formatUpcomingDate = (date: Date) => {
   return date.toLocaleDateString('pt-BR');
 };
 
+const restoredUpcoming = (items?: UpcomingEvaluationSummary[]) =>
+  (items || []).map((item) => {
+    const date = toDate(item.scheduledAt);
+    return date ? { ...item, scheduledAt: date, horario: formatUpcomingDate(date) } : item;
+  });
+
 const getUltimoTreinoText = (ultimoTreino?: Date) => {
   if (!ultimoTreino) return 'Nunca';
   const now = new Date();
@@ -141,23 +148,14 @@ const IconChart = () => (
 
 export default function DashboardPage() {
   const { user, role } = useAuth();
+  const initialPersonalDashboard = user?.uid && (role === 'personal' || role === 'professor')
+    ? getCachedDashboard(user.uid, role) : null;
   const dashboard = useDashboardData();
   const adminDashboard = useAdminDashboardData(role === 'admin');
   const [personalAccount, setPersonalAccount] = useState<PersonalAccount | null>(null);
   const [copyMessage, setCopyMessage] = useState('');
-  const [upcomingEvaluations, setUpcomingEvaluations] = useState<
-    Array<{ id: string; nome: string; tipo: string; horario: string; photoUrl?: string }>
-  >([]);
-  const [recentWorkouts, setRecentWorkouts] = useState<
-    Array<{
-      id: string;
-      workoutId: string;
-      alunoId: string;
-      alunoNome: string;
-      treino: string;
-      updatedAt?: Date;
-    }>
-  >([]);
+  const [upcomingEvaluations, setUpcomingEvaluations] = useState<UpcomingEvaluationSummary[]>(() => restoredUpcoming(initialPersonalDashboard?.upcomingEvaluations));
+  const [recentWorkouts, setRecentWorkouts] = useState<RecentWorkoutSummary[]>(() => initialPersonalDashboard?.recentWorkouts || []);
   const [evolutionInsights, setEvolutionInsights] = useState<StudentEvolutionInsights | null>(null);
   const [evolutionLoading, setEvolutionLoading] = useState(false);
   const [evolutionError, setEvolutionError] = useState('');
@@ -166,6 +164,17 @@ export default function DashboardPage() {
   const hasOpenRouter = Boolean(
     process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
   );
+
+  useEffect(() => {
+    if (!user?.uid || (role !== 'personal' && role !== 'professor')) {
+      setUpcomingEvaluations([]);
+      setRecentWorkouts([]);
+      return;
+    }
+    const cached = getCachedDashboard(user.uid, role);
+    setUpcomingEvaluations(restoredUpcoming(cached?.upcomingEvaluations));
+    setRecentWorkouts(cached?.recentWorkouts || []);
+  }, [user?.uid, role]);
 
   useEffect(() => {
     if (role !== 'personal' && role !== 'professor') {
@@ -188,19 +197,22 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (role !== 'personal' && role !== 'professor') {
-      setUpcomingEvaluations([]);
       return;
     }
+    if (!user?.uid || !dashboard.hasLoadedOnce) return;
     let active = true;
     const loadUpcoming = async () => {
       if (!dashboard.alunos.length) {
-        if (active) setUpcomingEvaluations([]);
+        if (active) {
+          setUpcomingEvaluations([]);
+          const current = getCachedDashboard(user.uid, role);
+          if (current) rememberDashboard(user.uid, role, { ...current, upcomingEvaluations: [] });
+        }
         return;
       }
       const result = await fetchEvaluationsForStudents(dashboard.alunos.map((aluno) => aluno.id));
       if (!active) return;
       if (result.error || !result.data) {
-        setUpcomingEvaluations([]);
         return;
       }
 
@@ -240,8 +252,10 @@ export default function DashboardPage() {
 
       const upcoming = items.filter((item) => item.date >= startToday).slice(0, 4);
       const fallback = items.slice(-4).reverse();
-      const finalItems = (upcoming.length ? upcoming : fallback).map(({ date, ...rest }) => rest);
+      const finalItems = (upcoming.length ? upcoming : fallback).map(({ date, ...rest }) => ({ ...rest, scheduledAt: date }));
       setUpcomingEvaluations(finalItems);
+      const current = getCachedDashboard(user.uid, role);
+      if (current) rememberDashboard(user.uid, role, { ...current, upcomingEvaluations: finalItems });
     };
 
     loadUpcoming();
@@ -249,18 +263,22 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [role, dashboard.alunos]);
+  }, [role, user?.uid, dashboard.alunos, dashboard.hasLoadedOnce]);
 
   useEffect(() => {
     if (role !== 'personal' && role !== 'professor') {
-      setRecentWorkouts([]);
       return;
     }
+    if (!user?.uid || !dashboard.hasLoadedOnce) return;
 
     let active = true;
     const loadWorkouts = async () => {
       if (!dashboard.alunos.length) {
-        if (active) setRecentWorkouts([]);
+        if (active) {
+          setRecentWorkouts([]);
+          const current = getCachedDashboard(user.uid, role);
+          if (current) rememberDashboard(user.uid, role, { ...current, recentWorkouts: [] });
+        }
         return;
       }
       const candidates = dashboard.alunos.slice(0, 4);
@@ -268,6 +286,7 @@ export default function DashboardPage() {
         candidates.map((aluno) => fetchUserWorkouts(aluno.id, false))
       );
       if (!active) return;
+      if (results.some((result) => result.error)) return;
 
       const items: Array<{
         id: string;
@@ -294,7 +313,10 @@ export default function DashboardPage() {
       });
 
       items.sort((a, b) => (b.updatedAt?.getTime() || 0) - (a.updatedAt?.getTime() || 0));
-      setRecentWorkouts(items.slice(0, 6));
+      const recent = items.slice(0, 6);
+      setRecentWorkouts(recent);
+      const current = getCachedDashboard(user.uid, role);
+      if (current) rememberDashboard(user.uid, role, { ...current, recentWorkouts: recent });
     };
 
     loadWorkouts();
@@ -302,7 +324,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [role, dashboard.alunos]);
+  }, [role, user?.uid, dashboard.alunos, dashboard.hasLoadedOnce]);
 
   useEffect(() => {
     return () => {

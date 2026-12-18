@@ -1,10 +1,22 @@
 import type { Aluno, Avaliacao, DashboardStats, Treino } from '@/lib/services/firestoreService';
 
+export type UpcomingEvaluationSummary = { id: string; nome: string; tipo: string; horario: string; photoUrl?: string; scheduledAt?: Date };
+export type RecentWorkoutSummary = {
+  id: string;
+  workoutId: string;
+  alunoId: string;
+  alunoNome: string;
+  treino: string;
+  updatedAt?: Date;
+};
+
 export type DashboardSnapshot = {
   treinos: Treino[];
   alunos: Aluno[];
   avaliacoes: Avaliacao[];
   stats: DashboardStats;
+  upcomingEvaluations?: UpcomingEvaluationSummary[];
+  recentWorkouts?: RecentWorkoutSummary[];
 };
 
 const STORAGE_KEY = 'mhpersonal:dashboard:v1';
@@ -30,6 +42,12 @@ const reviveSnapshot = (data: DashboardSnapshot): DashboardSnapshot => ({
   })),
   avaliacoes: data.avaliacoes.map((item) => ({ ...item, data: dateOrUndefined(item.data) || new Date(0) })),
   stats: data.stats,
+  upcomingEvaluations: Array.isArray(data.upcomingEvaluations)
+    ? data.upcomingEvaluations.map((item) => ({ ...item, scheduledAt: dateOrUndefined(item.scheduledAt) }))
+    : [],
+  recentWorkouts: Array.isArray(data.recentWorkouts)
+    ? data.recentWorkouts.map((item) => ({ ...item, updatedAt: dateOrUndefined(item.updatedAt) }))
+    : [],
 });
 
 export function getCachedDashboard(uid: string, role: string): DashboardSnapshot | null {
@@ -50,7 +68,12 @@ export function getCachedDashboard(uid: string, role: string): DashboardSnapshot
 }
 
 export function rememberDashboard(uid: string, role: string, data: DashboardSnapshot): void {
-  cached = { uid, role, data };
+  const previous = getCachedDashboard(uid, role);
+  cached = { uid, role, data: {
+    ...data,
+    upcomingEvaluations: data.upcomingEvaluations ?? previous?.upcomingEvaluations,
+    recentWorkouts: data.recentWorkouts ?? previous?.recentWorkouts,
+  } };
   if (typeof window === 'undefined') return;
   try {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(cached));
