@@ -1,5 +1,6 @@
 const MAX_ENTRIES = 40;
 const STORAGE_KEY = 'mhpersonal:scoped-lists:v1';
+const PUBLIC_STORAGE_KEY = 'mhpersonal:public-lists:v1';
 const MAX_STORED_ENTRIES = 20;
 const MAX_STORED_CHARS = 750_000;
 const MAX_AGE_MS = 30 * 60 * 1000;
@@ -11,10 +12,14 @@ const persistsInSession = (scope: string) =>
   scope === 'chat:personal-conversations' || scope === 'chat:student-conversations' ||
   scope.startsWith('chat:personal:') || scope === 'academy:plans' ||
   scope === 'academy:personal-directory' || scope.startsWith('academy:agenda:') ||
-  /^academy:[^:]+:(roster|invoices)$/.test(scope);
+  /^academy:[^:]+:(roster|invoices)$/.test(scope) ||
+  scope === 'agenda-fit:personals' || scope === 'agenda-fit:counts' || scope === 'agenda-fit:appointments';
 
 const isStoredItem = (item: unknown, scope: string): boolean => {
   if (!item || typeof item !== 'object') return false;
+  if (scope === 'agenda-fit:counts') {
+    return Object.values(item).every((count) => typeof count === 'number' && Number.isFinite(count));
+  }
   if (scope.endsWith(':roster')) {
     return 'personals' in item && Array.isArray(item.personals) &&
       'students' in item && Array.isArray(item.students) &&
@@ -43,10 +48,12 @@ const reviveDates = (key: string, value: unknown) => {
   return Number.isNaN(date.getTime()) ? value : date;
 };
 
-const readStoredEntries = (): StoredEntry[] => {
+const storageKey = (ownerUid: string) => ownerUid === 'public' ? PUBLIC_STORAGE_KEY : STORAGE_KEY;
+
+const readStoredEntries = (ownerUid: string): StoredEntry[] => {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.sessionStorage.getItem(STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(storageKey(ownerUid));
     const parsed: unknown = raw ? JSON.parse(raw, reviveDates) : [];
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((entry): entry is StoredEntry =>
@@ -61,7 +68,7 @@ const readStoredEntries = (): StoredEntry[] => {
   }
 };
 
-const writeStoredEntries = (stored: StoredEntry[]) => {
+const writeStoredEntries = (ownerUid: string, stored: StoredEntry[]) => {
   if (typeof window === 'undefined') return;
   try {
     const retained: StoredEntry[] = [];
@@ -69,7 +76,7 @@ const writeStoredEntries = (stored: StoredEntry[]) => {
       const candidate = [entry, ...retained];
       if (JSON.stringify(candidate).length <= MAX_STORED_CHARS) retained.unshift(entry);
     }
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(retained));
+    window.sessionStorage.setItem(storageKey(ownerUid), JSON.stringify(retained));
   } catch {
     // The in-memory list remains available when browser storage is full.
   }
@@ -83,7 +90,7 @@ export function getCachedMemoryList<T>(ownerUid: string, scope: string): T[] | n
   const memory = entries.get(key);
   if (memory) return memory as T[];
   if (!persistsInSession(scope)) return null;
-  const stored = readStoredEntries().find((entry) => entry.ownerUid === ownerUid && entry.scope === scope);
+  const stored = readStoredEntries(ownerUid).find((entry) => entry.ownerUid === ownerUid && entry.scope === scope);
   if (!stored) return null;
   entries.set(key, stored.items);
   return stored.items as T[];
@@ -96,8 +103,8 @@ export function rememberMemoryList<T>(ownerUid: string, scope: string, items: T[
   entries.set(key, items);
   if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value as string);
   if (persistsInSession(scope)) {
-    const stored = readStoredEntries().filter((entry) => entry.ownerUid === ownerUid && entry.scope !== scope);
-    writeStoredEntries([...stored, { ownerUid, scope, savedAt: Date.now(), items }]);
+    const stored = readStoredEntries(ownerUid).filter((entry) => entry.ownerUid === ownerUid && entry.scope !== scope);
+    writeStoredEntries(ownerUid, [...stored, { ownerUid, scope, savedAt: Date.now(), items }]);
   }
 }
 
@@ -105,12 +112,15 @@ export function forgetMemoryList(ownerUid: string, scope: string): void {
   if (!ownerUid || !scope) return;
   entries.delete(cacheKey(ownerUid, scope));
   if (persistsInSession(scope)) {
-    writeStoredEntries(readStoredEntries().filter((entry) => entry.ownerUid !== ownerUid || entry.scope !== scope));
+    writeStoredEntries(ownerUid, readStoredEntries(ownerUid).filter((entry) => entry.ownerUid !== ownerUid || entry.scope !== scope));
   }
 }
 
 export function clearScopedMemoryListCache(): void {
   entries.clear();
   if (typeof window === 'undefined') return;
-  try { window.sessionStorage.removeItem(STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
+  try {
+    window.sessionStorage.removeItem(STORAGE_KEY);
+    window.sessionStorage.removeItem(PUBLIC_STORAGE_KEY);
+  } catch { /* Storage may be unavailable. */ }
 }

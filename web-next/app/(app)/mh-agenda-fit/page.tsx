@@ -638,9 +638,13 @@ export default function MhAgendaFitPage() {
         if (!active) return;
         setMyStudents(students);
         rememberPersonalStudents(user.uid, students);
-        const appointments = (appointmentsResult.data || []).sort((a, b) => a.data.getTime() - b.data.getTime());
-        setMyAppointments(appointments);
-        if (!appointmentsResult.error) rememberMemoryList(user.uid, 'agenda-fit:appointments', appointments);
+        if (!appointmentsResult.error) {
+          const appointments = (appointmentsResult.data || []).sort((a, b) => a.data.getTime() - b.data.getTime());
+          setMyAppointments(appointments);
+          rememberMemoryList(user.uid, 'agenda-fit:appointments', appointments);
+        } else {
+          setMyAppointments(cachedAppointments || []);
+        }
         setBalanceSummary(balance);
       } catch (error) {
         if (!active) return;
