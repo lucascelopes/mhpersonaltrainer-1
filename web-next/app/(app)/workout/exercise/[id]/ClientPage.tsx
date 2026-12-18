@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import PageShell from '@/components/PageShell';
 import { fetchExerciseById } from '@/lib/services/workouts';
+import { getCachedExerciseCatalog } from '@/lib/exerciseCatalogCache';
+import type { Exercise } from '@/lib/types/workout';
 import { usePathname } from 'next/navigation';
 
 export default function ExerciseDetailPage({ params }: { params: { id: string } }) {
@@ -12,19 +14,27 @@ export default function ExerciseDetailPage({ params }: { params: { id: string } 
     const last = parts[parts.length - 1];
     return last && last !== 'exercise' ? last : params.id;
   }, [pathname, params.id]);
-  const [exercise, setExercise] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  return <ExerciseDetailContent key={exerciseId} exerciseId={exerciseId} />;
+}
+
+function ExerciseDetailContent({ exerciseId }: { exerciseId: string }) {
+  const [exercise, setExercise] = useState<Exercise | null>(() => getCachedExerciseCatalog()?.items.find((item) => item.id === exerciseId) || null);
+  const [loading, setLoading] = useState(() => !getCachedExerciseCatalog()?.items.some((item) => item.id === exerciseId));
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
     const load = async () => {
-      setLoading(true);
+      const cached = getCachedExerciseCatalog()?.items.find((item) => item.id === exerciseId) || null;
+      setExercise(cached);
+      setLoading(!cached);
+      setError('');
       const result = await fetchExerciseById(exerciseId);
       if (!active) return;
       if (result.data) {
         setExercise(result.data);
-      } else {
+      } else if (!cached || result.error === 'Exercício não encontrado') {
+        setExercise(null);
         setError(result.error || 'Exercicio nao encontrado.');
       }
       setLoading(false);
