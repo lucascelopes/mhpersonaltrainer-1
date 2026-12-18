@@ -243,7 +243,7 @@ export default function ChatWidget() {
         setContacts([...items, assistantContact, supportContact]);
       });
     } else {
-      findPersonalByCode(user.codigoPersonal).then((personal) => {
+      findPersonalByCode(user.codigoPersonal, user.personalAccountId).then((personal) => {
         if (!active) return;
         setStudents([]);
         const items: ContactItem[] = [];
@@ -256,12 +256,14 @@ export default function ChatWidget() {
         }
         items.push(assistantContact, supportContact);
         setContacts(items);
+      }).catch(() => {
+        if (active) setContacts([assistantContact, supportContact]);
       });
     }
     return () => {
       active = false;
     };
-  }, [isAdmin, isPersonal, user?.uid, user?.codigoPersonal]);
+  }, [isAdmin, isPersonal, user?.uid, user?.codigoPersonal, user?.personalAccountId]);
 
   useEffect(() => {
     if (!isAdmin || typeof window === 'undefined') return;

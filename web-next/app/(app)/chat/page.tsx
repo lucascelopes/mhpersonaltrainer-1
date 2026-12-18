@@ -65,14 +65,18 @@ export default function ChatPage() {
   const isStudent = role === 'aluno';
   const [studentSearch, setStudentSearch] = useState('');
   const conversationScope = 'chat:student-conversations';
-  const contactScope = `chat:personal:${user?.codigoPersonal || ''}`;
+  const contactScope = `chat:personal:${user?.personalAccountId || user?.codigoPersonal || ''}`;
+  const linkedPersonalContact = user?.personalAccountId
+    ? { id: user.personalAccountId, name: user.nameDoSeuPersonal || 'Personal' }
+    : null;
   const [studentConversations, setStudentConversations] = useState<Conversation[]>(() => user?.uid ? getCachedMemoryList<Conversation>(user.uid, conversationScope) || [] : []);
   const [conversationsOwner, setConversationsOwner] = useState(user?.uid || '');
-  const [studentPersonalContact, setStudentPersonalContact] = useState<StudentConversationItem | null>(() => user?.uid ? getCachedMemoryList<StudentConversationItem>(user.uid, contactScope)?.[0] || null : null);
+  const [studentPersonalContact, setStudentPersonalContact] = useState<StudentConversationItem | null>(() => user?.uid ? getCachedMemoryList<StudentConversationItem>(user.uid, contactScope)?.[0] || linkedPersonalContact : null);
   const [contactOwner, setContactOwner] = useState(user?.uid || '');
   const [contactCode, setContactCode] = useState(user?.codigoPersonal);
+  const [contactPersonalId, setContactPersonalId] = useState(user?.personalAccountId);
   const visibleConversations = conversationsOwner === (user?.uid || '') ? studentConversations : [];
-  const visiblePersonalContact = contactOwner === (user?.uid || '') && contactCode === user?.codigoPersonal ? studentPersonalContact : null;
+  const visiblePersonalContact = contactOwner === (user?.uid || '') && contactCode === user?.codigoPersonal && contactPersonalId === user?.personalAccountId ? studentPersonalContact : null;
 
   const constraints = useMemo(
     () => (user?.uid ? [firestoreHelpers.where('participants', 'array-contains', user.uid)] : []),
@@ -109,6 +113,7 @@ export default function ChatPage() {
       setStudentPersonalContact(null);
       setContactOwner(user?.uid || '');
       setContactCode(user?.codigoPersonal);
+      setContactPersonalId(user?.personalAccountId);
       return;
     }
     if (!user?.uid) {
@@ -118,11 +123,12 @@ export default function ChatPage() {
     }
 
     let active = true;
-    const cached = getCachedMemoryList<StudentConversationItem>(user.uid, contactScope)?.[0] || null;
+    const cached = getCachedMemoryList<StudentConversationItem>(user.uid, contactScope)?.[0] || linkedPersonalContact;
     setStudentPersonalContact(cached);
     setContactOwner(user.uid);
     setContactCode(user.codigoPersonal);
-    findPersonalByCode(user.codigoPersonal)
+    setContactPersonalId(user.personalAccountId);
+    findPersonalByCode(user.codigoPersonal, user.personalAccountId)
       .then((personal) => {
         if (!active) return;
         if (!personal) {
@@ -145,7 +151,7 @@ export default function ChatPage() {
     return () => {
       active = false;
     };
-  }, [isStudent, user?.uid, user?.codigoPersonal]);
+  }, [isStudent, user?.uid, user?.codigoPersonal, user?.personalAccountId, user?.nameDoSeuPersonal]);
 
   const studentContacts = useMemo(() => {
     if (!isStudent) return [] as StudentConversationItem[];
