@@ -1,0 +1,50 @@
+import type { Aluno } from '@/lib/services/firestoreService';
+
+export type PersonalStudentOption = Pick<Aluno, 'id' | 'nome'>;
+
+const STORAGE_KEY = 'mhpersonal:student-options';
+let cachedRoster: { uid: string; students: Aluno[] } | null = null;
+
+export function getCachedPersonalStudents(uid: string): Aluno[] | null {
+  return cachedRoster?.uid === uid ? cachedRoster.students : null;
+}
+
+export function getCachedPersonalStudentOptions(uid: string): PersonalStudentOption[] | null {
+  const current = getCachedPersonalStudents(uid);
+  if (current) return current.map(({ id, nome }) => ({ id, nome }));
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = window.sessionStorage.getItem(STORAGE_KEY);
+    if (!saved) return null;
+    const parsed: unknown = JSON.parse(saved);
+    if (!parsed || typeof parsed !== 'object' || !('uid' in parsed) || parsed.uid !== uid || !('students' in parsed) || !Array.isArray(parsed.students)) return null;
+    return parsed.students.filter((item: unknown): item is PersonalStudentOption =>
+      Boolean(item && typeof item === 'object' && 'id' in item && typeof item.id === 'string' && 'nome' in item && typeof item.nome === 'string')
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function rememberPersonalStudents(uid: string, students: Aluno[]): void {
+  cachedRoster = { uid, students };
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+      uid,
+      students: students.map(({ id, nome }) => ({ id, nome })),
+    }));
+  } catch {
+    // The in-memory list remains available when browser storage is disabled.
+  }
+}
+
+export function clearPersonalStudentsCache(): void {
+  cachedRoster = null;
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Browser storage may be unavailable in private sessions.
+  }
+}

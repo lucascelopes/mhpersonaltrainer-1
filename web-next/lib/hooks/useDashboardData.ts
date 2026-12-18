@@ -5,6 +5,7 @@ import { useAuth } from '@/lib/auth';
 import { firestoreService, type Treino, type Aluno, type Avaliacao, type DashboardStats } from '@/lib/services/firestoreService';
 import { fetchUserWorkouts } from '@/lib/services/workouts';
 import type { UserWorkout } from '@/lib/types/workout';
+import { getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
 
 interface DashboardData {
   treinos: Treino[];
@@ -20,7 +21,11 @@ interface DashboardData {
 export function useDashboardData(): DashboardData {
   const { user, role } = useAuth();
   const [treinos, setTreinos] = useState<Treino[]>([]);
-  const [alunos, setAlunos] = useState<Aluno[]>([]);
+  const [alunos, setAlunos] = useState<Aluno[]>(() =>
+    user?.uid && (role === 'personal' || role === 'professor')
+      ? getCachedPersonalStudents(user.uid) || []
+      : []
+  );
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
   const [stats, setStats] = useState<DashboardStats>({
     totalTreinos: 0,
@@ -64,6 +69,7 @@ export function useDashboardData(): DashboardData {
       if (isPersonal) {
         const fetchedAlunos = await firestoreService.getAlunosDoPersonal(user.uid);
         if (!realtimeRef.current) {
+          rememberPersonalStudents(user.uid, fetchedAlunos);
           setAlunos(fetchedAlunos);
           const personalStats = await firestoreService.getDashboardStatsForPersonal(user.uid, fetchedAlunos);
           setStats(personalStats);
@@ -117,6 +123,7 @@ export function useDashboardData(): DashboardData {
             if (!active) return;
             realtimeRef.current = true;
             setError('');
+            rememberPersonalStudents(user.uid, items);
             setAlunos(items);
             const personalStats = await firestoreService.getDashboardStatsForPersonal(user.uid, items);
             if (!active) return;

@@ -32,6 +32,7 @@ import { firestoreService } from './services/firestoreService';
 import { notifyUserLoginSecurityAlert } from './services/notificationCenter';
 import { ensurePersonalIdentity, inviteErrorMessage, registerStudentWithInvite } from './services/personalInvite';
 import { academyRegistrationErrorMessage, registerAcademyWithCode } from './services/academyRegistration';
+import { clearPersonalStudentsCache } from './personalStudentsCache';
 
 interface AuthContextValue extends AuthState {
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
@@ -363,6 +364,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!mounted) return;
       if (!firebaseUser) {
+        clearPersonalStudentsCache();
         setUserState(null);
         return;
       }
@@ -599,6 +601,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await signOut(auth);
+      clearPersonalStudentsCache();
       setUserState(null);
       return { success: true };
     } catch (error: any) {

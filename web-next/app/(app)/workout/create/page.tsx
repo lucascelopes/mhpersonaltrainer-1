@@ -6,7 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { useUserScope } from '@/lib/firestoreHooks';
-import { useDashboardData } from '@/lib/hooks/useDashboardData';
+import { firestoreService } from '@/lib/services/firestoreService';
+import { getCachedPersonalStudentOptions, rememberPersonalStudents, type PersonalStudentOption } from '@/lib/personalStudentsCache';
 import { createUserWorkout, createWorkout } from '@/lib/services/workouts';
 import WorkoutComposer, {
   type WorkoutExerciseDraft,
@@ -28,9 +29,14 @@ export default function WorkoutCreatePage() {
   const searchParams = useSearchParams();
   const { user, role } = useAuth();
   const { userId: scopedUserId } = useUserScope();
-  const dashboard = useDashboardData();
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
+  const [rosterUid, setRosterUid] = useState(user?.uid || '');
+  const [students, setStudents] = useState<PersonalStudentOption[]>(() => user?.uid ? getCachedPersonalStudentOptions(user.uid) || [] : []);
+  const [studentsReady, setStudentsReady] = useState(() => Boolean(user?.uid && getCachedPersonalStudentOptions(user.uid)));
+  const [studentsVerified, setStudentsVerified] = useState(false);
+  const visibleStudents = rosterUid === user?.uid ? students : [];
+  const studentListReady = rosterUid === user?.uid && studentsReady;
   const [nome, setNome] = useState('');
   const [objetivo, setObjetivo] = useState('');
   const [duracao, setDuracao] = useState('');
@@ -48,13 +54,32 @@ export default function WorkoutCreatePage() {
   };
 
   useEffect(() => {
+    if (!isPersonal || !user?.uid) return;
+    const uid = user.uid;
+    const cached = getCachedPersonalStudentOptions(uid);
+    setRosterUid(uid);
+    setStudents(cached || []);
+    setStudentsReady(Boolean(cached));
+    setStudentsVerified(false);
+    let active = true;
+    void firestoreService.getAlunosDoPersonal(uid).then((rows) => {
+      if (!active) return;
+      rememberPersonalStudents(uid, rows);
+      setStudents(rows.map(({ id, nome }) => ({ id, nome })));
+      setStudentsReady(true);
+      setStudentsVerified(true);
+    });
+    return () => { active = false; };
+  }, [isPersonal, user?.uid]);
+
+  useEffect(() => {
     if (!isPersonal) return;
     if (!paramStudentId) return;
-    const exists = dashboard.alunos.some((aluno) => aluno.id === paramStudentId);
+    const exists = visibleStudents.some((aluno) => aluno.id === paramStudentId);
     if (exists) {
       setSelectedStudentId(paramStudentId);
     }
-  }, [dashboard.alunos, isPersonal, paramStudentId]);
+  }, [visibleStudents, isPersonal, paramStudentId]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -64,11 +89,11 @@ export default function WorkoutCreatePage() {
   }, [isAdmin, scopedUserId, targetUserId]);
 
   const selectedStudent = useMemo(
-    () => dashboard.alunos.find((aluno) => aluno.id === selectedStudentId) || null,
-    [dashboard.alunos, selectedStudentId]
+    () => visibleStudents.find((aluno) => aluno.id === selectedStudentId) || null,
+    [visibleStudents, selectedStudentId]
   );
   const requiresStudent = scope === 'user' && isPersonal;
-  const missingStudent = requiresStudent && (!selectedStudentId || dashboard.loading || dashboard.alunos.length === 0);
+  const missingStudent = requiresStudent && (!selectedStudent || !studentsVerified);
   const missingAdminTarget = scope === 'user' && isAdmin && !targetUserId.trim();
   const submitDisabled = loading || missingStudent || missingAdminTarget;
 
@@ -206,24 +231,22 @@ export default function WorkoutCreatePage() {
                 </fieldset>
               )}
               {isPersonal && scope === 'user' && (
-                <label className="workout-create-label">
-                  Aluno
-                  {dashboard.loading ? (
-                    <p className="subtle workout-create-helper">Carregando alunos...</p>
-                  ) : dashboard.alunos.length ? (
-                    <select
-                      className="workout-create-input"
-                      value={selectedStudentId}
-                      onChange={(event) => setSelectedStudentId(event.target.value)}
-                    >
-                      <option value="">Selecione um aluno</option>
-                      {dashboard.alunos.map((aluno) => (
-                        <option key={aluno.id} value={aluno.id}>
-                          {aluno.nome}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
+                <div className="workout-create-label">
+                  <label htmlFor="workout-create-student">Aluno</label>
+                  <select
+                    id="workout-create-student"
+                    className="workout-create-input"
+                    value={selectedStudentId}
+                    onChange={(event) => setSelectedStudentId(event.target.value)}
+                    disabled={!studentListReady || visibleStudents.length === 0}
+                    aria-busy={!studentListReady}
+                  >
+                    <option value="">Selecione um aluno</option>
+                    {visibleStudents.map((aluno) => (
+                      <option key={aluno.id} value={aluno.id}>{aluno.nome}</option>
+                    ))}
+                  </select>
+                  {studentListReady && visibleStudents.length === 0 && (
                     <div className="workout-create-empty">
                       <p className="subtle">Nenhum aluno conectado.</p>
                       <Link href="/students" className="students-action">
@@ -231,7 +254,7 @@ export default function WorkoutCreatePage() {
                       </Link>
                     </div>
                   )}
-                </label>
+                </div>
               )}
               {isAdmin && scope === 'user' && (
                 <label className="workout-create-label">
@@ -380,9 +403,9 @@ export default function WorkoutCreatePage() {
           {error && <p className="workout-create-error" role="alert">{error}</p>}
           {missingStudent && (
             <p id="workout-create-submit-hint" className="workout-create-helper" role="status">
-              {dashboard.loading
-                ? 'Aguarde os alunos carregarem ou escolha “Treino geral”.'
-                : dashboard.alunos.length === 0
+              {!studentsVerified
+                ? 'Você já pode montar o treino enquanto confirmamos a lista de alunos.'
+                : visibleStudents.length === 0
                 ? 'Conecte um aluno pelo convite ou escolha “Treino geral”.'
                 : 'Selecione um aluno acima ou escolha “Treino geral”.'}
             </p>
