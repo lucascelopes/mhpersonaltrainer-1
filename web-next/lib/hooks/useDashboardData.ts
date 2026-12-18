@@ -30,18 +30,20 @@ interface DashboardData {
 export function useDashboardData(): DashboardData {
   const { user, role } = useAuth();
   const initialSnapshot = user?.uid && role ? getCachedDashboard(user.uid, role) : null;
+  const initialPersonalRoster = user?.uid && (role === 'personal' || role === 'professor')
+    ? getCachedPersonalStudents(user.uid)
+    : null;
+  const hasInitialData = Boolean(initialSnapshot || initialPersonalRoster);
   const [snapshotUid, setSnapshotUid] = useState(user?.uid || '');
   const [snapshotRole, setSnapshotRole] = useState(role || '');
   const [treinos, setTreinos] = useState<Treino[]>(() => initialSnapshot?.treinos || []);
   const [alunos, setAlunos] = useState<Aluno[]>(() =>
-    initialSnapshot?.alunos || (user?.uid && (role === 'personal' || role === 'professor')
-      ? getCachedPersonalStudents(user.uid) || []
-      : [])
+    initialSnapshot?.alunos || initialPersonalRoster || []
   );
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>(() => initialSnapshot?.avaliacoes || []);
   const [stats, setStats] = useState<DashboardStats>(() => initialSnapshot?.stats || EMPTY_STATS);
-  const [loading, setLoading] = useState(() => !initialSnapshot);
-  const [hasLoadedOnce, setHasLoadedOnce] = useState(() => Boolean(initialSnapshot));
+  const [loading, setLoading] = useState(() => !hasInitialData);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(() => hasInitialData);
   const [error, setError] = useState<string | null>(null);
   const realtimeRef = useRef(false);
 
@@ -56,12 +58,15 @@ export function useDashboardData(): DashboardData {
     setSnapshotUid(user.uid);
     setSnapshotRole(role);
     if (!cached) {
+      const cachedRoster = (role === 'personal' || role === 'professor')
+        ? getCachedPersonalStudents(user.uid)
+        : null;
       setTreinos([]);
-      setAlunos([]);
+      setAlunos(cachedRoster || []);
       setAvaliacoes([]);
       setStats(EMPTY_STATS);
-      setHasLoadedOnce(false);
-      setLoading(true);
+      setHasLoadedOnce(Boolean(cachedRoster));
+      setLoading(!cachedRoster);
       return;
     }
     setTreinos(cached.treinos);
@@ -93,7 +98,7 @@ export function useDashboardData(): DashboardData {
     }
 
     try {
-      setLoading(!getCachedDashboard(user.uid, role || ''));
+      setLoading(!getCachedDashboard(user.uid, role || '') && !(isPersonal && getCachedPersonalStudents(user.uid)));
       setError(null);
 
       if (isPersonal) {
