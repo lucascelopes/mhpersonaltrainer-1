@@ -6,6 +6,7 @@ import mobileStyles from '../evaluationMobile.module.css';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { formatDate, useUserScope } from '@/lib/firestoreHooks';
+import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import {
   fetchEvaluationById,
   getEvaluationStatusColor,
@@ -76,7 +77,7 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { role, isLoading: authLoading } = useAuth();
+  const { user, role, isLoading: authLoading } = useAuth();
   const { userId } = useUserScope();
   const isStudent = role === 'aluno';
 
@@ -90,27 +91,44 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   const requestedType = isEvaluationType(typeParam) ? typeParam : null;
   const requestedUserId = searchParams.get('studentId') || searchParams.get('userId');
   const scopedUserId = role === 'admin' ? requestedUserId || userId : userId;
+  const cacheScope = user?.uid && scopedUserId && evaluationId
+    ? `evaluation-detail:${user.uid}:${scopedUserId}:${requestedType || 'any'}:${evaluationId}`
+    : '';
+  const cachedEvaluation = user?.uid && cacheScope
+    ? getCachedMemoryList<PhysicalEvaluation>(user.uid, cacheScope)?.[0] || null
+    : null;
 
-  const [evaluation, setEvaluation] = useState<PhysicalEvaluation | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [resolvedEvaluation, setEvaluation] = useState<PhysicalEvaluation | null>(cachedEvaluation);
+  const [resolvedScope, setResolvedScope] = useState(cacheScope);
+  const [isFetching, setLoading] = useState(!cachedEvaluation);
+  const [fetchError, setError] = useState('');
+  const evaluation = resolvedScope === cacheScope ? resolvedEvaluation : cachedEvaluation;
+  const loading = resolvedScope === cacheScope ? isFetching : !cachedEvaluation;
+  const error = resolvedScope === cacheScope ? fetchError : '';
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       if (authLoading) return;
       if (!scopedUserId || !evaluationId) {
+        setResolvedScope(cacheScope);
+        setEvaluation(null);
         setError(scopedUserId ? 'Avaliação não encontrada.' : 'Nenhum aluno selecionado.');
         setLoading(false);
         return;
       }
 
-      setLoading(true);
+      const cached = user?.uid && cacheScope
+        ? getCachedMemoryList<PhysicalEvaluation>(user.uid, cacheScope)?.[0] || null
+        : null;
+      setResolvedScope(cacheScope);
+      setEvaluation(cached);
+      setLoading(!cached);
       setError('');
-      setEvaluation(null);
 
       const typesToTry = requestedType ? [requestedType] : evaluationTypes;
       let lastError = '';
+      let allNotFound = true;
 
       for (const type of typesToTry) {
         const result = await fetchEvaluationById(evaluationId, type, scopedUserId, {
@@ -119,15 +137,22 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
         if (!active) return;
         if (result.data) {
           setEvaluation(result.data);
+          if (user?.uid && cacheScope) rememberMemoryList(user.uid, cacheScope, [result.data]);
           setLoading(false);
           return;
         }
         if (result.error) {
           lastError = result.error;
+          if (result.error !== 'Avaliação não encontrada') allNotFound = false;
         }
       }
 
-      setError(lastError || 'Avaliação não encontrada.');
+      const accessDenied = /permission|permissão|acesso negado/i.test(lastError);
+      if (allNotFound || accessDenied) {
+        if (user?.uid && cacheScope) forgetMemoryList(user.uid, cacheScope);
+        setEvaluation(null);
+      }
+      setError(allNotFound || accessDenied || !cached ? lastError || 'Avaliação não encontrada.' : '');
       setLoading(false);
     };
 
@@ -135,7 +160,7 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
     return () => {
       active = false;
     };
-  }, [authLoading, evaluationId, isStudent, requestedType, scopedUserId]);
+  }, [authLoading, cacheScope, evaluationId, isStudent, requestedType, scopedUserId, user?.uid]);
 
   const typeLabel = evaluation ? getEvaluationTypeLabel(evaluation.type) : '';
   const statusLabel = evaluation ? getEvaluationStatusLabel(evaluation.status) : '';
