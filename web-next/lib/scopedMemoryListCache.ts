@@ -7,14 +7,37 @@ const entries = new Map<string, unknown[]>();
 type StoredEntry = { ownerUid: string; scope: string; savedAt: number; items: unknown[] };
 
 const persistsInSession = (scope: string) =>
-  scope === 'notifications' || scope.startsWith('feedback:') || scope.startsWith('evaluations:');
+  scope === 'notifications' || scope.startsWith('feedback:') || scope.startsWith('evaluations:') ||
+  scope === 'chat:personal-conversations' || scope === 'chat:student-conversations' ||
+  scope.startsWith('chat:personal:') || scope === 'academy:plans' ||
+  scope === 'academy:personal-directory' || scope.startsWith('academy:agenda:') ||
+  /^academy:[^:]+:(roster|invoices)$/.test(scope);
+
+const isStoredItem = (item: unknown, scope: string): boolean => {
+  if (!item || typeof item !== 'object') return false;
+  if (scope.endsWith(':roster')) {
+    return 'personals' in item && Array.isArray(item.personals) &&
+      'students' in item && Array.isArray(item.students) &&
+      [...item.personals, ...item.students].every((person) =>
+        person && typeof person === 'object' && 'id' in person && typeof person.id === 'string');
+  }
+  return 'id' in item && typeof item.id === 'string';
+};
 
 const dateFields = new Set([
   'date', 'createdAt', 'updatedAt', 'prazoResposta', 'respondidoEm',
   'confirmadoEm', 'horaDeTermino', 'data', 'securityResolvedAt',
+  'lastMessageAt', 'lastActive', 'personalVinculadoEm',
 ]);
 
 const reviveDates = (key: string, value: unknown) => {
+  if (key === 'datas' && Array.isArray(value)) {
+    return value.map((item) => {
+      if (typeof item !== 'string') return item;
+      const date = new Date(item);
+      return Number.isNaN(date.getTime()) ? item : date;
+    });
+  }
   if (!dateFields.has(key) || typeof value !== 'string') return value;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date;
@@ -30,7 +53,7 @@ const readStoredEntries = (): StoredEntry[] => {
       Boolean(entry && typeof entry === 'object' &&
         typeof entry.ownerUid === 'string' && typeof entry.scope === 'string' &&
         typeof entry.savedAt === 'number' && Array.isArray(entry.items) &&
-        entry.items.every((item: unknown) => item && typeof item === 'object' && 'id' in item && typeof item.id === 'string') &&
+        persistsInSession(entry.scope) && entry.items.every((item: unknown) => isStoredItem(item, entry.scope)) &&
         entry.savedAt <= Date.now() && Date.now() - entry.savedAt < MAX_AGE_MS)
     );
   } catch {
@@ -41,13 +64,12 @@ const readStoredEntries = (): StoredEntry[] => {
 const writeStoredEntries = (stored: StoredEntry[]) => {
   if (typeof window === 'undefined') return;
   try {
-    const retained = stored.slice(-MAX_STORED_ENTRIES);
-    let serialized = JSON.stringify(retained);
-    while (serialized.length > MAX_STORED_CHARS && retained.length) {
-      retained.shift();
-      serialized = JSON.stringify(retained);
+    const retained: StoredEntry[] = [];
+    for (const entry of stored.slice(-MAX_STORED_ENTRIES).reverse()) {
+      const candidate = [entry, ...retained];
+      if (JSON.stringify(candidate).length <= MAX_STORED_CHARS) retained.unshift(entry);
     }
-    window.sessionStorage.setItem(STORAGE_KEY, serialized);
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(retained));
   } catch {
     // The in-memory list remains available when browser storage is full.
   }

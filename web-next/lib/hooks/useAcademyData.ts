@@ -11,7 +11,7 @@ import { useAuth } from '@/lib/auth';
 import { getFirebaseDb } from '@/lib/services/firebase';
 import type { PaymentRecord } from '@/lib/types/finance';
 import type { PersonalProfile } from '@/lib/services/firestoreService';
-import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
+import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 
 const toDate = (value?: any) => {
   if (!value) return undefined;
@@ -302,7 +302,8 @@ export function useAcademyData() {
       if (user?.uid) rememberMemoryList(user.uid, rosterScope, [{ personals: nextPersonals, students: nextStudents }]);
     } catch (err: any) {
       setAcademyError(err.message || 'Erro ao carregar dados da academia.');
-      if (!cachedRoster) {
+      if (err?.code === 'permission-denied' && user?.uid) forgetMemoryList(user.uid, rosterScope);
+      if (!cachedRoster || err?.code === 'permission-denied') {
         setPersonals([]);
         setStudents([]);
       }
@@ -342,7 +343,9 @@ export function useAcademyData() {
       setPlans(items);
       rememberMemoryList(user.uid, 'academy:plans', items);
     } catch (err) {
-      if (!cachedPlans) setPlans([]);
+      const denied = (err as { code?: string })?.code === 'permission-denied';
+      if (denied) forgetMemoryList(user.uid, 'academy:plans');
+      if (!cachedPlans || denied) setPlans([]);
     } finally {
       setLoadingPlans(false);
     }
@@ -396,7 +399,8 @@ export function useAcademyData() {
       setInvoices(items);
       if (user?.uid) rememberMemoryList(user.uid, invoiceScope, items);
     } catch (err: any) {
-      if (!cachedInvoices) setInvoices([]);
+      if (err?.code === 'permission-denied' && user?.uid) forgetMemoryList(user.uid, invoiceScope);
+      if (!cachedInvoices || err?.code === 'permission-denied') setInvoices([]);
       setInvoicesError(err.message || 'Erro ao carregar faturas.');
     } finally {
       setLoadingInvoices(false);

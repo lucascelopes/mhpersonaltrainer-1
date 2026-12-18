@@ -11,7 +11,7 @@ import PageShell from '@/components/PageShell';
 import AcademyGate from '@/components/AcademyGate';
 import { useAuth } from '@/lib/auth';
 import { useAcademyData } from '@/lib/hooks/useAcademyData';
-import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
+import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import { getFirebaseDb } from '@/lib/services/firebase';
 import { firestoreService, type PersonalProfile } from '@/lib/services/firestoreService';
 
@@ -73,8 +73,13 @@ export default function AcademyLinkingPage() {
         setAllPersonals(data);
         rememberMemoryList(ownerUid, personalDirectoryScope, data);
       })
-      .catch(() => {
-        if (active) setPersonalDirectoryError('Não foi possível atualizar a lista de personais.');
+      .catch((error) => {
+        if (!active) return;
+        if (error?.code === 'permission-denied') {
+          forgetMemoryList(ownerUid, personalDirectoryScope);
+          setAllPersonals([]);
+        }
+        setPersonalDirectoryError('Não foi possível atualizar a lista de personais.');
       })
       .finally(() => {
         if (active) setLoadingAllPersonals(false);

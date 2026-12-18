@@ -50,13 +50,12 @@ const readStoredCollections = (): StoredCollection[] => {
 const writeStoredCollections = (stored: StoredCollection[]) => {
   if (typeof window === 'undefined') return;
   try {
-    const retained = stored.slice(-MAX_STORED_LISTS);
-    let serialized = JSON.stringify(retained);
-    while (serialized.length > MAX_STORED_CHARS && retained.length) {
-      retained.shift();
-      serialized = JSON.stringify(retained);
+    const retained: StoredCollection[] = [];
+    for (const entry of stored.slice(-MAX_STORED_LISTS).reverse()) {
+      const candidate = [entry, ...retained];
+      if (JSON.stringify(candidate).length <= MAX_STORED_CHARS) retained.unshift(entry);
     }
-    window.sessionStorage.setItem(STORAGE_KEY, serialized);
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(retained));
   } catch {
     // The in-memory snapshot remains available when browser storage is full.
   }
