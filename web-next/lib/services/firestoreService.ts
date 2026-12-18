@@ -22,7 +22,8 @@ import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite
 import { User } from '../types/user';
 import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './aiAccess';
-import { getCachedPersonalStudents } from '../personalStudentsCache';
+import { clearPersonalStudentsCache, getCachedPersonalStudents } from '../personalStudentsCache';
+import { clearDashboardCache } from '../dashboardCache';
 
 export interface Treino {
   id: string;
@@ -444,9 +445,17 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
       });
     }
 
-    return Array.from(alunosMap.values());
-  } catch (error) {
+    const alunos = Array.from(alunosMap.values());
+    const usingFirestoreCache = [linkedStudents, userDoc, personalSnapshot, professorSnapshot]
+      .some((snapshot) => snapshot.metadata.fromCache);
+    return usingFirestoreCache ? getCachedPersonalStudents(uid) || alunos : alunos;
+  } catch (error: any) {
     console.error('Error fetching alunos:', error);
+    if (error?.code === 'permission-denied') {
+      clearPersonalStudentsCache();
+      clearDashboardCache();
+      return [];
+    }
     return getCachedPersonalStudents(uid) || [];
   }
 }
