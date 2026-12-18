@@ -15,7 +15,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebaseClient';
 import { useAuth } from './auth';
-import { forgetCollection, forgetDocument, getCachedCollection, getCachedDocument, rememberCollection, rememberDocument } from './firestoreSnapshotCache';
+import { forgetCollection, forgetDocument, forgetPersistedCollection, getCachedCollection, getCachedDocument, getPersistedCollection, rememberCollection, rememberDocument, rememberPersistedCollection } from './firestoreSnapshotCache';
 
 export type FirestorePath = (string | undefined | null)[];
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
@@ -58,7 +58,8 @@ export const useCollectionData = <T extends DocumentData>(
     error: Error | null;
   };
   const [result, setResult] = useState<CollectionResult>(() => {
-    const cached = currentQuery ? getCachedCollection(ownerUid, currentQuery) as T[] | null : null;
+    const cached = currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
+      (constraints.length === 0 ? getPersistedCollection(ownerUid, pathKey) : null)) as T[] | null : null;
     return { ownerUid, query: currentQuery, data: cached || [], loading: currentQuery !== null && cached === null, error: null };
   });
 
@@ -69,7 +70,8 @@ export const useCollectionData = <T extends DocumentData>(
       return () => { active = false; };
     }
 
-    const cached = getCachedCollection(ownerUid, currentQuery) as T[] | null;
+    const cached = (getCachedCollection(ownerUid, currentQuery) ||
+      (constraints.length === 0 ? getPersistedCollection(ownerUid, pathKey) : null)) as T[] | null;
     setResult((current) => current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery)
       ? current
       : { ownerUid, query: currentQuery, data: cached || [], loading: cached === null, error: null });
@@ -86,12 +88,16 @@ export const useCollectionData = <T extends DocumentData>(
           ...docSnap.data(),
         })) as unknown as T[];
         rememberCollection(ownerUid, currentQuery, items);
+        if (constraints.length === 0) rememberPersistedCollection(ownerUid, pathKey, items);
         setResult({ ownerUid, query: currentQuery, data: items, loading: false, error: null });
       },
       (err) => {
         if (!active) return;
         const denied = err.code === 'permission-denied';
-        if (denied) forgetCollection(ownerUid, currentQuery);
+        if (denied) {
+          forgetCollection(ownerUid, currentQuery);
+          if (constraints.length === 0) forgetPersistedCollection(ownerUid, pathKey);
+        }
         setResult((current) => ({
           ownerUid,
           query: currentQuery,
@@ -111,7 +117,8 @@ export const useCollectionData = <T extends DocumentData>(
   const isCurrentPath = result.ownerUid === ownerUid && (
     currentQuery === null ? result.query === null : result.query !== null && queryEqual(result.query, currentQuery)
   );
-  const currentCache = !isCurrentPath && currentQuery ? getCachedCollection(ownerUid, currentQuery) as T[] | null : null;
+  const currentCache = !isCurrentPath && currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
+    (constraints.length === 0 ? getPersistedCollection(ownerUid, pathKey) : null)) as T[] | null : null;
   return {
     data: isCurrentPath ? result.data : currentCache || [],
     loading: isCurrentPath ? result.loading : currentQuery !== null && currentCache === null,
