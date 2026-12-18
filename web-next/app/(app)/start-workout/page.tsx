@@ -6,6 +6,7 @@ import PageShell from '@/components/PageShell';
 import { useUserScope } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
 import { fetchAvailableExercises, fetchUserWorkoutById, fetchUserWorkouts, updateUserWorkout } from '@/lib/services/workouts';
+import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
 
@@ -82,9 +83,16 @@ export default function StartWorkoutPage() {
   const studentId = searchParams.get('studentId') || '';
   const isStudent = role === 'aluno';
   const targetUserId = authLoading || !role ? '' : isStudent ? user?.uid || '' : studentId || userId;
-
-  const [workout, setWorkout] = useState<UserWorkout | null>(null);
-  const [loading, setLoading] = useState(true);
+  const ownerUid = user?.uid || '';
+  const workoutScope = `${ownerUid}:${targetUserId}:${workoutParam || ''}`;
+  const cachedWorkouts = ownerUid && targetUserId ? getCachedUserWorkouts(ownerUid, targetUserId, false)?.items : null;
+  const cachedWorkout = workoutParam
+    ? cachedWorkouts?.find((item) => item.id === workoutParam) || null
+    : cachedWorkouts?.[0] || null;
+  const [workoutRecord, setWorkoutRecord] = useState<{ scope: string; data: UserWorkout | null }>(() => ({ scope: workoutScope, data: cachedWorkout }));
+  const [loadingRecord, setLoadingRecord] = useState(() => ({ scope: workoutScope, loading: !cachedWorkout }));
+  const workout = workoutRecord.scope === workoutScope ? workoutRecord.data : cachedWorkout;
+  const loading = loadingRecord.scope === workoutScope ? loadingRecord.loading : !cachedWorkout;
   const [saving, setSaving] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -121,22 +129,23 @@ export default function StartWorkoutPage() {
     };
     const load = async () => {
       if (!targetUserId) {
-        setWorkout(null);
-        setLoading(false);
+        setWorkoutRecord({ scope: workoutScope, data: null });
+        setLoadingRecord({ scope: workoutScope, loading: false });
         return;
       }
-      setLoading(true);
+      setWorkoutRecord({ scope: workoutScope, data: cachedWorkout });
+      setLoadingRecord({ scope: workoutScope, loading: !cachedWorkout });
       if (workoutParam) {
         const result = await fetchUserWorkoutById(targetUserId, workoutParam);
         if (!active) return;
         if (result.data) {
           const videoUrls = await resolveVideoUrls(result.data);
           if (!active) return;
-          setWorkout({ ...result.data, videoUrls });
-        } else {
-          setWorkout(null);
+          setWorkoutRecord({ scope: workoutScope, data: { ...result.data, videoUrls } });
+        } else if (!result.error) {
+          setWorkoutRecord({ scope: workoutScope, data: null });
         }
-        setLoading(false);
+        setLoadingRecord({ scope: workoutScope, loading: false });
         return;
       }
       const result = await fetchUserWorkouts(targetUserId, false);
@@ -144,17 +153,17 @@ export default function StartWorkoutPage() {
       if (result.data?.[0]) {
         const videoUrls = await resolveVideoUrls(result.data[0]);
         if (!active) return;
-        setWorkout({ ...result.data[0], videoUrls });
-      } else {
-        setWorkout(null);
+        setWorkoutRecord({ scope: workoutScope, data: { ...result.data[0], videoUrls } });
+      } else if (!result.error) {
+        setWorkoutRecord({ scope: workoutScope, data: null });
       }
-      setLoading(false);
+      setLoadingRecord({ scope: workoutScope, loading: false });
     };
     load();
     return () => {
       active = false;
     };
-  }, [targetUserId, workoutParam]);
+  }, [ownerUid, targetUserId, workoutParam]);
 
   useEffect(() => {
     if (!workout) return;
