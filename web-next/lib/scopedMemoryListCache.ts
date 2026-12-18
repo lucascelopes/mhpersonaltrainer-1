@@ -16,6 +16,11 @@ export function rememberMemoryList<T>(ownerUid: string, scope: string, items: T[
   if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value as string);
 }
 
+export function forgetMemoryList(ownerUid: string, scope: string): void {
+  if (!ownerUid || !scope) return;
+  entries.delete(cacheKey(ownerUid, scope));
+}
+
 export function clearScopedMemoryListCache(): void {
   entries.clear();
 }

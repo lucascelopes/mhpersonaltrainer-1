@@ -6,6 +6,8 @@ import PageShell from '@/components/PageShell';
 import AcademyGate from '@/components/AcademyGate';
 import { useAcademyData } from '@/lib/hooks/useAcademyData';
 import { getFirebaseDb } from '@/lib/services/firebase';
+import { useAuth } from '@/lib/auth';
+import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import styles from './page.module.css';
 
 type CheckinEntry = {
@@ -62,6 +64,7 @@ const normalizeSearch = (value: string) =>
   value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export default function AcademyCheckinsPage() {
+  const { user } = useAuth();
   const { academyCodeRaw } = useAcademyData();
   const [entries, setEntries] = useState<CheckinEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,6 +74,7 @@ export default function AcademyCheckinsPage() {
   const [validationFilter, setValidationFilter] = useState('all');
 
   useEffect(() => {
+    const ownerUid = user?.uid || '';
     if (!academyCodeRaw) {
       setEntries([]);
       setError('Código da academia não encontrado.');
@@ -78,9 +82,11 @@ export default function AcademyCheckinsPage() {
       return;
     }
 
-    setEntries([]);
+    const cacheScope = `academy-checkins:${academyCodeRaw}`;
+    const cached = getCachedMemoryList<CheckinEntry>(ownerUid, cacheScope);
+    setEntries(cached || []);
     setError('');
-    setLoading(true);
+    setLoading(cached === null);
     const db = getFirebaseDb();
     const entriesRef = collection(db, 'academyCheckins');
     const entriesQuery = query(
@@ -92,7 +98,9 @@ export default function AcademyCheckinsPage() {
 
     const unsubscribe = onSnapshot(
       entriesQuery,
+      { includeMetadataChanges: true },
       (snapshot) => {
+        if (snapshot.metadata.fromCache && snapshot.empty && cached?.length) return;
         const items = snapshot.docs.map((docSnap) => {
           const data = docSnap.data();
           return {
@@ -112,18 +120,23 @@ export default function AcademyCheckinsPage() {
             notes: data.notes || null,
           } as CheckinEntry;
         });
+        rememberMemoryList(ownerUid, cacheScope, items);
         setEntries(items);
         setError('');
         setLoading(false);
       },
       (err) => {
+        if (err?.code === 'permission-denied') {
+          forgetMemoryList(ownerUid, cacheScope);
+          setEntries([]);
+        }
         setError(err?.message || 'Erro ao carregar histórico.');
         setLoading(false);
       }
     );
 
     return () => unsubscribe();
-  }, [academyCodeRaw]);
+  }, [academyCodeRaw, user?.uid]);
 
   const filteredEntries = useMemo(() => {
     const term = normalizeSearch(searchQuery.trim());
