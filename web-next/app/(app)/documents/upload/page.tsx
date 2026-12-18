@@ -5,7 +5,7 @@ import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 import { useUserScope } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
-import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
+import { usePersonalStudentOptions } from '@/lib/hooks/usePersonalStudentOptions';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage } from '@/lib/firebaseClient';
 import { createUserDocument } from '@/lib/services/documents';
@@ -18,11 +18,11 @@ export default function DocumentsUploadPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [students, setStudents] = useState<Aluno[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [adminValue, setAdminValue] = useState(adminUserId);
   const isTrainer = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
+  const students = usePersonalStudentOptions(user?.uid || '', isTrainer);
 
   const selectedStudent = useMemo(
     () =>
@@ -33,7 +33,7 @@ export default function DocumentsUploadPage() {
   );
 
   const targetUserId = isTrainer
-    ? selectedStudentId
+    ? selectedStudent?.uid || selectedStudent?.id || ''
     : isAdmin
       ? adminUserId
       : user?.uid || '';
@@ -55,23 +55,10 @@ export default function DocumentsUploadPage() {
   }, [adminUserId]);
 
   useEffect(() => {
-    if (!isTrainer) {
-      setStudents([]);
-      return;
+    if (students.length && !students.some((student) => (student.uid || student.id) === selectedStudentId)) {
+      setSelectedStudentId(students[0].uid || students[0].id);
     }
-    if (!user?.uid) return;
-    let active = true;
-    firestoreService.getAlunosDoPersonal(user.uid).then((data) => {
-      if (!active) return;
-      setStudents(data);
-      if (!selectedStudentId && data.length) {
-        setSelectedStudentId(data[0].uid || data[0].id);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [isTrainer, selectedStudentId, user?.uid]);
+  }, [selectedStudentId, students]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
