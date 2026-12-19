@@ -31,6 +31,7 @@ O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 p
 | WEB-14 | Baixa | Versão e tema | O menu lateral mostra uma versão web, enquanto o perfil apresenta uma versão de aplicativo diferente. `app/layout.tsx` força o tema claro e grava `mh-theme=light` em cada inicialização; `ThemeToggle.tsx` existe mas não é usado. | Identificar separadamente versão web/app e decidir a política de tema antes de expor uma opção de modo escuro. |
 | WEB-15 | Baixa | Treinos e início do aluno | Em 768 px, cartões de treino ficaram altos com espaço pouco aproveitado; as funções do início ficaram parcialmente fora da área visível, sem indicação clara de continuação. | Compactar cartões e usar distribuição responsiva das funções. |
 | WEB-16 | Média | Tela de avaliação por papel | Uma conta de aluno conseguiu abrir diretamente `/evaluations/personalizada`, que exibe um editor voltado ao personal e IDs brutos das avaliações. Não foi testada nenhuma gravação nessa tela. | Restringir ou adaptar rotas de edição ao papel e mostrar identificadores úteis ao usuário. |
+| WEB-17 | Média | Erros ao salvar | `documents/upload/page.tsx` e `evaluations/create/page.tsx` usam `try/finally` ao gravar, mas não apresentam uma mensagem quando o Firebase rejeita a operação. No upload, a mensagem de erro anterior é limpa antes da tentativa. | Capturar falhas, preservar o preenchimento e informar claramente o que não foi salvo. |
 
 ## Riscos ainda sem prova suficiente
 
