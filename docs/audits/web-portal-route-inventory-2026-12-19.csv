@@ -51,7 +51,7 @@ route,group,structural_scan,visual_review,source
 /evaluations/personalizada,app,yes,student_initial_768px,web-next/app/(app)/evaluations/personalizada/page.tsx
 /evaluations/personalizada/resultado,app,yes,pending_visual,web-next/app/(app)/evaluations/personalizada/resultado/page.tsx
 /evaluations/postural,app,yes,pending_visual,web-next/app/(app)/evaluations/postural/page.tsx
-/evaluations/ultima,app,yes,pending_visual,web-next/app/(app)/evaluations/ultima/page.tsx
+/evaluations/ultima,app,yes,student_initial_edge_zoom125,web-next/app/(app)/evaluations/ultima/page.tsx
 /feedbacks,app,yes,student_initial_768px,web-next/app/(app)/feedbacks/page.tsx
 /financeiro,app,yes,pending_visual,web-next/app/(app)/financeiro/page.tsx
 /financeiro/aluno,app,yes,student_initial_768px,web-next/app/(app)/financeiro/aluno/page.tsx
@@ -59,7 +59,7 @@ route,group,structural_scan,visual_review,source
 /financeiro/plans,app,yes,pending_visual,web-next/app/(app)/financeiro/plans/page.tsx
 /financeiro/subscription,app,yes,pending_visual,web-next/app/(app)/financeiro/subscription/page.tsx
 /forgot-password,auth,yes,auth_initial_mobile,web-next/app/(auth)/forgot-password/page.tsx
-/help,app,yes,pending_visual,web-next/app/(app)/help/page.tsx
+/help,app,yes,student_initial_edge_zoom125,web-next/app/(app)/help/page.tsx
 /invite,auth,yes,auth_initial_mobile,web-next/app/(auth)/invite/page.tsx
 /login,auth,yes,auth_initial_mobile,web-next/app/(auth)/login/page.tsx
 /login-aluno,auth,yes,auth_initial_mobile,web-next/app/(auth)/login-aluno/page.tsx
@@ -77,7 +77,7 @@ route,group,structural_scan,visual_review,source
 /profile/edit,app,yes,student_initial_edge_zoom125,web-next/app/(app)/profile/edit/page.tsx
 /profile/edit-advanced,app,yes,pending_visual,web-next/app/(app)/profile/edit-advanced/page.tsx
 /profile/language,app,yes,student_initial_768px,web-next/app/(app)/profile/language/page.tsx
-/profile/notifications,app,yes,pending_visual,web-next/app/(app)/profile/notifications/page.tsx
+/profile/notifications,app,yes,student_initial_edge_zoom125,web-next/app/(app)/profile/notifications/page.tsx
 /profile/personal-edit,app,yes,pending_visual,web-next/app/(app)/profile/personal-edit/page.tsx
 /profile/subscription,app,yes,student_initial_768px,web-next/app/(app)/profile/subscription/page.tsx
 /progress,app,yes,student_initial_768px,web-next/app/(app)/progress/page.tsx
@@ -88,9 +88,9 @@ route,group,structural_scan,visual_review,source
 /schedule,app,yes,student_initial_768px,web-next/app/(app)/schedule/page.tsx
 /schedule/[id],app,yes,pending_visual,web-next/app/(app)/schedule/[id]/page.tsx
 /schedule/create,app,yes,pending_visual,web-next/app/(app)/schedule/create/page.tsx
-/settings,app,yes,pending_visual,web-next/app/(app)/settings/page.tsx
-/settings/notifications,app,yes,pending_visual,web-next/app/(app)/settings/notifications/page.tsx
-/start-workout,app,yes,pending_visual,web-next/app/(app)/start-workout/page.tsx
+/settings,app,yes,student_initial_edge_zoom125,web-next/app/(app)/settings/page.tsx
+/settings/notifications,app,yes,student_initial_edge_zoom125,web-next/app/(app)/settings/notifications/page.tsx
+/start-workout,app,yes,student_initial_edge_zoom125,web-next/app/(app)/start-workout/page.tsx
 /students,app,yes,pending_visual,web-next/app/(app)/students/page.tsx
 /students/[id],app,yes,pending_visual,web-next/app/(app)/students/[id]/page.tsx
 /support,app,yes,pending_visual,web-next/app/(app)/support/page.tsx
@@ -98,7 +98,7 @@ route,group,structural_scan,visual_review,source
 /terms,marketing,yes,public_initial_mobile,web-next/app/(marketing)/terms/page.tsx
 /workout/[id],app,yes,student_scrolled_edge_zoom125,web-next/app/(app)/workout/[id]/page.tsx
 /workout/aerobico,app,yes,pending_visual,web-next/app/(app)/workout/aerobico/page.tsx
-/workout/archived,app,yes,pending_visual,web-next/app/(app)/workout/archived/page.tsx
+/workout/archived,app,yes,student_initial_edge_zoom125,web-next/app/(app)/workout/archived/page.tsx
 /workout/categories,app,yes,pending_visual,web-next/app/(app)/workout/categories/page.tsx
 /workout/create,app,yes,pending_visual,web-next/app/(app)/workout/create/page.tsx
 /workout/exercise/[id],app,yes,pending_visual,web-next/app/(app)/workout/exercise/[id]/page.tsx
