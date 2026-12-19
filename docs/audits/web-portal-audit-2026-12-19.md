@@ -33,6 +33,7 @@ O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 p
 | WEB-16 | Média | Tela de avaliação por papel | Uma conta de aluno conseguiu abrir diretamente `/evaluations/personalizada`, que exibe um editor voltado ao personal e IDs brutos das avaliações. Não foi testada nenhuma gravação nessa tela. | Restringir ou adaptar rotas de edição ao papel e mostrar identificadores úteis ao usuário. |
 | WEB-17 | Média | Erros ao salvar | `documents/upload/page.tsx` e `evaluations/create/page.tsx` usam `try/finally` ao gravar, mas não apresentam uma mensagem quando o Firebase rejeita a operação. No upload, a mensagem de erro anterior é limpa antes da tentativa. | Capturar falhas, preservar o preenchimento e informar claramente o que não foi salvo. |
 | WEB-18 | Média | Criar treino: lista de alunos | `workout/create/page.tsx` mostra alunos do cache, mas `missingStudent` bloqueia o salvamento até `studentsVerified` receber uma nova resposta do Firebase. O `catch` só mostra erro para `permission-denied`; outras falhas deixam a verificação pendente sem orientação. | Mostrar dados locais de imediato, indicar a sincronização em segundo plano e tratar todas as falhas. Validar o vínculo no momento de salvar sem deixar a tela travada. |
+| WEB-19 | Alta | Treinos: séries individuais | A criação de treino para aluno grava `seriesValues` com repetições, carga e descanso de cada série. `fetchUserWorkoutsFromServer` e `fetchUserWorkoutById` não retornam esse campo, e a tela `workout/[id]/ClientPage.tsx` mostra e edita apenas métricas agregadas por exercício. Ao reabrir o treino, a distinção entre Série 1, 2 e 3 não aparece; uma edição posterior pode deixar os dados individuais gravados e os agregados divergentes. | Ler e apresentar `seriesValues` no detalhe e na edição, manter as duas representações sincronizadas ou migrar para uma estrutura única por série. Conferir o mesmo resultado no aluno e no personal. |
 
 ## Riscos ainda sem prova suficiente
 
@@ -49,7 +50,7 @@ O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 p
 ## Ordem de trabalho sugerida
 
 1. **Integridade e acesso:** validar as regras implantadas e o isolamento entre alunos; corrigir destino da avaliação e leitura de documentos; unificar status e impedir indicadores inválidos.
-2. **Fluxos principais:** revisar com conta de personal Alunos, criação/edição de Treinos, Avaliações, Agenda, Documentos e Financeiro; concluir controles sem ação e estados de erro/carregamento.
+2. **Fluxos principais:** revisar com conta de personal Alunos, criação/edição de Treinos, Avaliações, Agenda, Documentos e Financeiro; preservar as séries individuais ao reabrir e editar treinos; concluir controles sem ação e estados de erro/carregamento.
 3. **Experiência por tamanho e papel:** corrigir menu entre 641 e 999 px, agenda, financeiro, conteúdo dirigido ao papel, Assinatura e apresentação de Treinos; verificar claro/escuro em celular e desktop.
 4. **Cobertura restante:** percorrer as telas de academia e administrador, inclusive dados vazios e populados, registrar achados por rota e repetir a revisão no site publicado após qualquer correção.
 
