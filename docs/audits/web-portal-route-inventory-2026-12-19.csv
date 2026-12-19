@@ -36,12 +36,12 @@ route,group,structural_scan,visual_review,source
 /beneficios,marketing,yes,public_initial_mobile,web-next/app/(marketing)/beneficios/page.tsx
 /cadastro,auth,yes,auth_initial_mobile,web-next/app/(auth)/cadastro/page.tsx
 /chat,app,yes,student_initial_768px,web-next/app/(app)/chat/page.tsx
-/chat/[id],app,yes,pending_visual,web-next/app/(app)/chat/[id]/page.tsx
+/chat/[id],app,yes,student_initial_edge_zoom125,web-next/app/(app)/chat/[id]/page.tsx
 /chat/ai,app,yes,student_initial_edge_zoom125,web-next/app/(app)/chat/ai/page.tsx
 /documents,app,yes,student_initial_edge_zoom125,web-next/app/(app)/documents/page.tsx
 /documents/aluno,app,yes,student_initial_768px,web-next/app/(app)/documents/aluno/page.tsx
 /documents/upload,app,yes,student_initial_768px,web-next/app/(app)/documents/upload/page.tsx
-/documents/view/[id],app,yes,pending_visual,web-next/app/(app)/documents/view/[id]/page.tsx
+/documents/view/[id],app,yes,student_initial_edge_zoom125,web-next/app/(app)/documents/view/[id]/page.tsx
 /equipe,marketing,yes,public_initial_mobile,web-next/app/(marketing)/equipe/page.tsx
 /evaluations,app,yes,student_initial_768px,web-next/app/(app)/evaluations/page.tsx
 /evaluations/[id],app,yes,student_initial_768px,web-next/app/(app)/evaluations/[id]/page.tsx
