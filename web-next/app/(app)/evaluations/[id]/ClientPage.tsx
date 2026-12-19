@@ -90,7 +90,9 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   const typeParam = searchParams.get('type');
   const requestedType = isEvaluationType(typeParam) ? typeParam : null;
   const requestedUserId = searchParams.get('studentId') || searchParams.get('userId');
-  const scopedUserId = role === 'admin' ? requestedUserId || userId : userId;
+  const scopedUserId = role === 'admin' || role === 'personal' || role === 'professor'
+    ? requestedUserId || userId
+    : userId;
   const cacheScope = user?.uid && scopedUserId && evaluationId
     ? `evaluation-detail:${user.uid}:${scopedUserId}:${requestedType || 'any'}:${evaluationId}`
     : '';

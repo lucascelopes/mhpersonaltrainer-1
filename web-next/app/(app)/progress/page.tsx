@@ -1,593 +1,222 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
-import AiInsightsPanel from '@/components/AiInsightsPanel';
 import UserScopePicker from '@/components/data/UserScopePicker';
-import {
-  firestoreHelpers,
-  formatDate,
-  useCollectionData,
-  useDocumentData,
-  useUserScope,
-} from '@/lib/firestoreHooks';
+import { useAuth } from '@/lib/auth';
+import { formatDate, useUserScope } from '@/lib/firestoreHooks';
+import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { fetchEvaluations, getEvaluationStatusLabel, getEvaluationTypeLabel } from '@/lib/services/evaluations';
 import { fetchUserWorkouts } from '@/lib/services/workouts';
-import { useAuth } from '@/lib/auth';
-import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import { getCachedUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
-import type { PhysicalEvaluation } from '@/lib/types/evaluation';
+import type { PhysicalEvaluation, OnlineEvaluation, PhysicalTestEvaluation } from '@/lib/types/evaluation';
 import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
 
-const IconArrowLeft = () => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" className="student-icon">
-    <path d="M15 18l-6-6 6-6" />
-  </svg>
-);
+function useRecords(ownerUid: string, targetUid: string, includeWorkouts: boolean) {
+  const [loadedTarget, setLoadedTarget] = useState('');
+  const [workouts, setWorkouts] = useState<UserWorkout[]>([]);
+  const [evaluations, setEvaluations] = useState<PhysicalEvaluation[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-function StudentProgress() {
-  const router = useRouter();
-  const { treinos, avaliacoes, stats, loading, hasLoadedOnce, error } = useDashboardData();
-
-  const workoutsSorted = useMemo(() => {
-    const copy = [...treinos];
-    copy.sort((a, b) => {
-      const aDate = a.lastCompletedAt || a.dataCriacao;
-      const bDate = b.lastCompletedAt || b.dataCriacao;
-      return (bDate?.getTime?.() || 0) - (aDate?.getTime?.() || 0);
-    });
-    return copy;
-  }, [treinos]);
-  const recentWorkouts = useMemo(() => workoutsSorted.slice(0, 5), [workoutsSorted]);
-
-  const evaluationsSorted = useMemo(() => {
-    const copy = [...avaliacoes];
-    copy.sort((a, b) => (b.data?.getTime?.() || 0) - (a.data?.getTime?.() || 0));
-    return copy;
-  }, [avaliacoes]);
-  const recentEvaluations = useMemo(() => evaluationsSorted.slice(0, 5), [evaluationsSorted]);
-
-  const completionRate = Number.isFinite(stats.taxaConclusao) ? Math.round(stats.taxaConclusao) : 0;
-  const pendingWorkouts = Math.max(0, stats.totalTreinos - stats.treinosConcluidos);
-
-  const getEvaluationLabel = (type?: string) => {
-    if (!type) return 'Avaliação';
-    if (type === 'online' || type === 'postural' || type === 'personalizada' || type === 'fisica') {
-      return getEvaluationTypeLabel(type);
+  useEffect(() => {
+    if (!ownerUid || !targetUid) {
+      setLoadedTarget('');
+      setWorkouts([]);
+      setEvaluations([]);
+      setLoading(false);
+      setError('');
+      return;
     }
-    return type;
-  };
+    let active = true;
+    const cachedWorkouts = includeWorkouts ? getCachedUserWorkouts(ownerUid, targetUid, false) : null;
+    const cachedEvaluations = getCachedMemoryList<PhysicalEvaluation>(ownerUid, `evaluations:${targetUid}`);
+    setLoadedTarget(targetUid);
+    setWorkouts(cachedWorkouts?.items || []);
+    setEvaluations(cachedEvaluations || []);
+    setLoading((includeWorkouts && !cachedWorkouts) || !cachedEvaluations);
+    setError('');
+    const unsubscribe = includeWorkouts
+      ? subscribeUserWorkouts(ownerUid, targetUid, false, (items) => { if (active) setWorkouts(items); })
+      : () => {};
+    const requests = includeWorkouts
+      ? Promise.all([fetchUserWorkouts(targetUid, false), fetchEvaluations(targetUid)])
+      : Promise.all([Promise.resolve(null), fetchEvaluations(targetUid)]);
+    void requests.then(([workoutResult, evaluationResult]) => {
+      if (!active) return;
+      if (workoutResult?.data) setWorkouts(workoutResult.data);
+      if (evaluationResult.data) {
+        setEvaluations(evaluationResult.data);
+        rememberMemoryList(ownerUid, `evaluations:${targetUid}`, evaluationResult.data);
+      }
+      setError([workoutResult?.error, evaluationResult.error].filter(Boolean).join(' '));
+    }).catch(() => {
+      if (active) setError('Não foi possível atualizar o progresso agora.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; unsubscribe(); };
+  }, [ownerUid, targetUid, includeWorkouts]);
 
-  if (loading && !hasLoadedOnce) {
-    return (
-      <section className={`student-progress ${styles.progress}`}>
-        <div className="student-loading">
-          <p className="student-home-kicker">Carregando progresso</p>
-          <p className="student-home-sub">Buscando seus dados.</p>
-        </div>
-      </section>
-    );
-  }
+  return loadedTarget === targetUid
+    ? { workouts, evaluations, loading, error }
+    : { workouts: [] as UserWorkout[], evaluations: [] as PhysicalEvaluation[], loading: Boolean(targetUid), error: '' };
+}
 
+function measurement(evaluation: PhysicalEvaluation): number | null {
+  if (evaluation.status !== 'concluida') return null;
+  const value = evaluation.type === 'online'
+    ? (evaluation as OnlineEvaluation).peso
+    : evaluation.type === 'fisica'
+      ? (evaluation as PhysicalTestEvaluation).composicaoCorporal?.peso
+      : undefined;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function WeightHistory({ evaluations }: { evaluations: PhysicalEvaluation[] }) {
+  const points = evaluations
+    .map((item) => ({ date: item.date, value: measurement(item) }))
+    .filter((item): item is { date: Date; value: number } => item.value !== null)
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+  if (!points.length) return null;
+  const first = points[0];
+  const last = points[points.length - 1];
   return (
-    <section className={`student-progress ${styles.progress}`}>
-      <header className="student-workout-detail-header">
-        <button type="button" className="student-workout-back" onClick={() => router.back()} aria-label="Voltar">
-          <IconArrowLeft />
-        </button>
-        <div className="student-workout-title">
-          <strong>Meu progresso</strong>
-          <span>Resumo dos treinos e avaliações recentes</span>
-        </div>
-        <div className="student-workout-header-spacer" />
-      </header>
-
-      {error && (
-        <div className="student-banner">
-          <p>{error}</p>
-        </div>
-      )}
-
-      <div className="student-progress-card">
-        <div className="student-progress-row">
-          <div className="student-progress-metric">
-            <strong>{stats.totalTreinos}</strong>
-            <span>Treinos</span>
-          </div>
-          <div className="student-progress-metric">
-            <strong>{stats.treinosConcluidos}</strong>
-            <span>Concluídos</span>
-          </div>
-        </div>
-        <div className="student-progress-row">
-          <div className="student-progress-metric">
-            <strong>{pendingWorkouts}</strong>
-            <span>Não concluídos</span>
-          </div>
-          <div className="student-progress-metric">
-            <strong>{completionRate}%</strong>
-            <span>Conclusão</span>
-          </div>
-        </div>
+    <section className={styles.card} aria-labelledby="weight-title">
+      <div className={styles.sectionHeading}>
+        <div><h2 id="weight-title">Peso registrado</h2><p>Medidas de avaliações concluídas</p></div>
       </div>
-
-      <section className="student-section">
-        <div className="student-section-header">
-          <h2>Últimos treinos</h2>
-          <Link href="/workouts" className="student-link">
-            Ver todos
-          </Link>
-        </div>
-        {recentWorkouts.length ? (
-          <div className="student-list">
-            {recentWorkouts.map((treino) => {
-              const workoutDate = treino.lastCompletedAt || treino.dataCriacao;
-              const statusLabel = treino.concluido ? 'Concluído' : 'Não concluído';
-              const exerciseLabel = typeof treino.exercicios === 'number'
-                ? treino.exercicios === 0
-                  ? 'Sem exercícios cadastrados'
-                  : `${treino.exercicios} ${treino.exercicios === 1 ? 'exercício' : 'exercícios'}`
-                : treino.tipo || 'Treino';
-              return (
-                <Link key={treino.id} href={`/workout/${treino.id}`} className="student-list-item">
-                  <div>
-                    <strong>{treino.nome || 'Treino'}</strong>
-                    <span>{exerciseLabel}</span>
-                  </div>
-                  <div className="student-list-meta">
-                    <span>{statusLabel}</span>
-                    <strong>{workoutDate ? formatDate(workoutDate) : '-'}</strong>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="student-empty-state">
-            <p>Nenhum treino encontrado.</p>
-            <Link href="/chat" className="student-inline-button">
-              Falar com personal
-            </Link>
-          </div>
-        )}
-      </section>
-
-      <section className="student-section">
-        <div className="student-section-header">
-          <h2>Avaliações recentes</h2>
-          <Link href="/evaluations" className="student-link">
-            Ver todas
-          </Link>
-        </div>
-        {recentEvaluations.length ? (
-          <div className="student-list">
-            {recentEvaluations.map((avaliacao) => (
-              <Link
-                key={avaliacao.id}
-                href={`/evaluations/${avaliacao.id}?type=${avaliacao.tipo}`}
-                className="student-list-item"
-              >
-                <div>
-                  <strong>Avaliação {getEvaluationLabel(avaliacao.tipo)}</strong>
-                  <span>Registro recente</span>
-                </div>
-                <div className="student-list-meta">
-                  <span>Data</span>
-                  <strong>{avaliacao.data ? formatDate(avaliacao.data) : '-'}</strong>
-                </div>
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <div className="student-empty-state">
-            <p>Nenhuma avaliação encontrada.</p>
-            <Link href="/chat" className="student-inline-button">
-              Falar com personal
-            </Link>
-          </div>
-        )}
-      </section>
+      <div className={styles.weightValue}>{last.value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kg</div>
+      <p className={styles.detail}>Último registro em {formatDate(last.date)}</p>
+      {points.length > 1 ? (
+        <p className={styles.detail}>Primeiro registro: {first.value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kg em {formatDate(first.date)}. Variação: {(last.value - first.value) > 0 ? '+' : ''}{(last.value - first.value).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kg.</p>
+      ) : <p className={styles.detail}>Uma medida registrada; outra avaliação permitirá comparar a evolução.</p>}
     </section>
   );
 }
 
-interface ProgressRow {
-  id: string;
-  date?: any;
-  completed?: boolean;
-  workoutId?: string;
+function EvaluationList({ evaluations, targetUid, student, loading }: { evaluations: PhysicalEvaluation[]; targetUid: string; student: boolean; loading: boolean }) {
+  const [showAll, setShowAll] = useState(false);
+  const sorted = [...evaluations].sort((a, b) => b.date.getTime() - a.date.getTime());
+  const visible = showAll ? sorted : sorted.slice(0, 4);
+  return (
+    <section className={styles.card} aria-labelledby="evaluations-title">
+      <div className={styles.sectionHeading}>
+        <div><h2 id="evaluations-title">Avaliações</h2><p>Datas e situação de cada avaliação</p></div>
+        {sorted.length > 4 && <button type="button" className={styles.textButton} onClick={() => setShowAll(!showAll)}>{showAll ? 'Ver menos' : `Ver todas (${sorted.length})`}</button>}
+      </div>
+      {visible.length ? <div className={styles.list}>{visible.map((item) => (
+        <Link key={`${item.type}-${item.id}`} className={styles.listItem} href={`/evaluations/${item.id}?type=${item.type}${student ? '' : `&studentId=${encodeURIComponent(targetUid)}`}`}>
+          <span><strong>{getEvaluationTypeLabel(item.type)}</strong><small>{formatDate(item.date)}</small></span>
+          <span className={styles.status}>{getEvaluationStatusLabel(item.status)}</span>
+        </Link>
+      ))}</div> : <p className={styles.empty}>{loading ? 'Buscando avaliações…' : 'Ainda não há avaliações registradas.'}</p>}
+    </section>
+  );
 }
 
-interface StudentDoc {
-  display_name?: string;
-  email?: string;
-  photo_url?: string;
+function StudentProgress() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const { treinos, loading: dashboardLoading, hasLoadedOnce, error: dashboardError } = useDashboardData();
+  const { evaluations, loading, error } = useRecords(user?.uid || '', user?.uid || '', false);
+  const practiced = treinos.filter((item) => item.lastCompletedAt);
+  const lastSession = practiced.reduce<Date | null>((latest, item) => {
+    const date = item.lastCompletedAt;
+    return date && (!latest || date > latest) ? date : latest;
+  }, null);
+  const sorted = [...treinos].sort((a, b) => {
+    const aDate = a.lastCompletedAt || a.dataCriacao;
+    const bDate = b.lastCompletedAt || b.dataCriacao;
+    return (bDate?.getTime() || 0) - (aDate?.getTime() || 0);
+  });
+  return <section className={`${styles.progress} student-progress`}>
+    <header className={styles.studentHeader}>
+      <button type="button" className={styles.back} onClick={() => router.back()} aria-label="Voltar">‹</button>
+      <div><h1>Meu progresso</h1><p>Treinos praticados e avaliações</p></div>
+    </header>
+    {(error || dashboardError) && <p role="alert" className={styles.error}>{error || dashboardError}</p>}
+    <div className={styles.summary}>
+      <div><strong>{treinos.length}</strong><span>rotinas disponíveis</span></div>
+      <div><strong>{practiced.length}</strong><span>rotinas já praticadas</span></div>
+      <div><strong>{lastSession ? formatDate(lastSession) : '—'}</strong><span>última execução registrada</span></div>
+    </div>
+    <div className={styles.grid}>
+      <section className={styles.card} aria-labelledby="workouts-title">
+        <div className={styles.sectionHeading}><div><h2 id="workouts-title">Meus treinos</h2><p>Abra uma rotina para ver os exercícios</p></div><Link className={styles.textButton} href="/workouts">Ver todos</Link></div>
+        {sorted.length ? <div className={styles.list}>{sorted.slice(0, 5).map((item) => <Link className={styles.listItem} key={item.id} href={`/workout/${item.id}`}>
+          <span><strong>{item.nome || 'Treino'}</strong><small>{item.exercicios || 0} exercícios</small></span>
+          <span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span>
+        </Link>)}</div> : <div className={styles.empty}><p>{dashboardLoading && !hasLoadedOnce ? 'Buscando treinos…' : 'Ainda não há treinos disponíveis.'}</p>{!dashboardLoading && <Link href="/chat" className={styles.textButton}>Falar com personal</Link>}</div>}
+      </section>
+      <EvaluationList evaluations={evaluations} targetUid={user?.uid || ''} student loading={loading} />
+      <WeightHistory evaluations={evaluations} />
+    </div>
+  </section>;
 }
 
 function PersonalProgress() {
-  const { userId } = useUserScope();
-  const { user } = useAuth();
-  const router = useRouter();
-  const { data: student } = useDocumentData<StudentDoc>(['users', userId]);
-  const query = useMemo(
-    () => (userId ? [firestoreHelpers.where('userId', '==', userId), firestoreHelpers.orderBy('date', 'desc')] : []),
-    [userId]
-  );
-  const { data: logs, loading: logsLoading } = useCollectionData<ProgressRow>(['workout_logs'], query);
-  const [workouts, setWorkouts] = useState<UserWorkout[]>([]);
-  const [evaluations, setEvaluations] = useState<PhysicalEvaluation[]>([]);
-  const [workoutLoading, setWorkoutLoading] = useState(false);
-  const [evaluationLoading, setEvaluationLoading] = useState(false);
-  const [workoutError, setWorkoutError] = useState('');
-  const [evaluationError, setEvaluationError] = useState('');
-
-  const assistantPrompts = [
-    'Resuma o progresso do aluno nos ultimos 30 dias.',
-    'Sugira ajustes de treinos com base nas avaliacoes recentes.',
-    'Crie metas semanais de acordo com o desempenho atual.',
-  ];
-
+  const { user, role } = useAuth();
+  const { userId: adminUserId } = useUserScope();
+  const { alunos, loading: rosterLoading, hasLoadedOnce, error: rosterError } = useDashboardData();
+  const [requestedId, setRequestedId] = useState('');
+  const [urlReady, setUrlReady] = useState(false);
   useEffect(() => {
-    let active = true;
-    let unsubscribe = () => {};
-    if (!userId) {
-      setWorkouts([]);
-      setEvaluations([]);
-      setWorkoutError('');
-      setEvaluationError('');
-      return () => {
-        active = false;
-      };
-    }
-
-    const cachedWorkouts = user?.uid ? getCachedUserWorkouts(user.uid, userId, false) : null;
-    const cachedEvaluations = user?.uid ? getCachedMemoryList<PhysicalEvaluation>(user.uid, `evaluations:${userId}`) : null;
-    setWorkouts(cachedWorkouts?.items || []);
-    setEvaluations(cachedEvaluations || []);
-    setWorkoutLoading(!cachedWorkouts);
-    setEvaluationLoading(!cachedEvaluations);
-    setWorkoutError('');
-    setEvaluationError('');
-    if (user?.uid) unsubscribe = subscribeUserWorkouts(user.uid, userId, false, (items) => {
-      if (active) setWorkouts(items);
-    });
-
-    Promise.all([fetchUserWorkouts(userId, false), fetchEvaluations(userId)])
-      .then(([workoutResult, evaluationResult]) => {
-        if (!active) return;
-        if (workoutResult.error) {
-          setWorkoutError(workoutResult.error);
-        }
-        if (evaluationResult.error) {
-          setEvaluationError(evaluationResult.error);
-        }
-        setWorkouts(workoutResult.data || cachedWorkouts?.items || []);
-        setWorkoutLoading(false);
-        if (evaluationResult.data) {
-          setEvaluations(evaluationResult.data);
-          if (user?.uid) rememberMemoryList(user.uid, `evaluations:${userId}`, evaluationResult.data);
-        }
-        setEvaluationLoading(false);
-      })
-      .finally(() => {
-        if (active) {
-          setWorkoutLoading(false);
-          setEvaluationLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [userId, user?.uid]);
-
-  const studentLabel = student?.display_name || student?.email || 'Aluno';
-  const workoutsSorted = useMemo(() => {
-    const copy = [...workouts];
-    copy.sort((a, b) => {
-      const aDate = a.lastCompletedAt || a.updatedAt || a.createdAt;
-      const bDate = b.lastCompletedAt || b.updatedAt || b.createdAt;
-      return (bDate?.getTime?.() || 0) - (aDate?.getTime?.() || 0);
-    });
-    return copy;
-  }, [workouts]);
-  const recentWorkouts = useMemo(() => workoutsSorted.slice(0, 4), [workoutsSorted]);
-  const totalExercises = useMemo(
-    () => workouts.reduce((total, workout) => total + (workout.treino?.length || 0), 0),
-    [workouts]
-  );
-  const workoutMap = useMemo(() => {
-    const map = new Map<string, string>();
-    workouts.forEach((workout) => {
-      map.set(workout.id, workout.nomeDoTreino || 'Treino');
-    });
-    return map;
-  }, [workouts]);
-
-  const evaluationItems = useMemo(() => {
-    const items = evaluations.map((evaluation) => {
-      const status = evaluation.status || 'concluida';
-      return {
-        id: `${evaluation.type}-${evaluation.id}`,
-        type: evaluation.type,
-        typeLabel: getEvaluationTypeLabel(evaluation.type),
-        status,
-        statusLabel: getEvaluationStatusLabel(status),
-        date: evaluation.date,
-        href: `/evaluations/${evaluation.id}?type=${evaluation.type}`,
-      };
-    });
-    items.sort((a, b) => (b.date?.getTime?.() || 0) - (a.date?.getTime?.() || 0));
-    return items;
-  }, [evaluations]);
-  const recentEvaluations = useMemo(() => evaluationItems.slice(0, 4), [evaluationItems]);
-
-  const completedLogs = useMemo(
-    () => logs.filter((log) => log.completed).length,
-    [logs]
-  );
-  const completionRate = logs.length ? Math.round((completedLogs / logs.length) * 100) : 0;
-  const lastCheckin = logs[0]?.date;
-  const lastEvaluation = evaluationItems[0]?.date;
-  const recentLogs = useMemo(() => logs.slice(0, 6), [logs]);
-
-  const handleAssistantPrompt = (prompt: string) => {
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem('mh-assistant-prompt', prompt);
-    }
-    router.push('/ai/assistant');
-  };
-
-  return (
-    <PageShell
-      title="Progresso"
-      description="Evolucao de cargas, medidas e metas do aluno."
-      breadcrumbs={[{ label: 'Avaliacoes', href: '/evaluations' }]}
-    >
-      <UserScopePicker />
-      <div className="progress-layout">
-        <section className="portal-card portal-card--highlight progress-hero">
-          <div className="progress-hero-main">
-            <div className="progress-hero-copy">
-              <p className="portal-pill">Visao completa</p>
-              <h2>Progresso do aluno em um painel unico.</h2>
-              <p className="subtle">
-                Treinos, avaliacoes, check-ins e recomendacoes do assistente em um so lugar.
-              </p>
-              <div className="progress-hero-profile">
-                <div className="progress-avatar">
-                  {student?.photo_url ? (
-                    <img src={student.photo_url} alt={studentLabel} />
-                  ) : (
-                    <span>{studentLabel.charAt(0).toUpperCase()}</span>
-                  )}
-                </div>
-                <div>
-                  <strong>{studentLabel}</strong>
-                  <span className="subtle">{userId ? `UID ${userId}` : 'Selecione um aluno'}</span>
-                </div>
-              </div>
-              <div className="progress-hero-actions">
-                <Link href="/workouts" className="button">
-                  Ver treinos
-                </Link>
-                <Link href="/evaluations" className="button secondary">
-                  Ver avaliacoes
-                </Link>
-                <Link href="/ai/assistant" className="button secondary">
-                  Abrir assistente
-                </Link>
-              </div>
-            </div>
-            <div className="portal-metrics progress-hero-metrics">
-              <div className="portal-metric-card">
-                <strong>{workouts.length}</strong>
-                <span>Treinos ativos</span>
-              </div>
-              <div className="portal-metric-card">
-                <strong>{totalExercises}</strong>
-                <span>Exercicios cadastrados</span>
-              </div>
-              <div className="portal-metric-card">
-                <strong>{evaluationItems.length}</strong>
-                <span>Avaliacoes</span>
-              </div>
-              <div className="portal-metric-card">
-                <strong>{logs.length}</strong>
-                <span>Check-ins</span>
-              </div>
-              <div className="portal-metric-card">
-                <strong>{completionRate}%</strong>
-                <span>Taxa de conclusao</span>
-              </div>
-              <div className="portal-metric-card">
-                <strong>{lastCheckin ? formatDate(lastCheckin) : '-'}</strong>
-                <span>Ultimo check-in</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <div className="progress-grid">
-          <div className="progress-main">
-            <div className="portal-card progress-card progress-card--workouts">
-              <div className="progress-card-header">
-                <div>
-                  <h3>Treinos recentes</h3>
-                  <p className="subtle">Planos ativos e ultimas atualizacoes.</p>
-                </div>
-                <Link href="/workouts" className="button secondary sm">
-                  Ver todos
-                </Link>
-              </div>
-              {workoutLoading && userId && <p className="subtle">Carregando treinos...</p>}
-              {workoutError && <p className="subtle">{workoutError}</p>}
-              {!userId && <p className="subtle">Informe um UID para carregar treinos.</p>}
-              {userId && !workoutLoading && !recentWorkouts.length && !workoutError && (
-                <p className="subtle">Nenhum treino encontrado.</p>
-              )}
-              {recentWorkouts.length > 0 && (
-                <div className="progress-list">
-                  {recentWorkouts.map((workout) => {
-                    const workoutDate = workout.lastCompletedAt || workout.updatedAt || workout.createdAt;
-                    return (
-                      <Link
-                        key={workout.id}
-                        href={`/workout/${workout.id}?studentId=${userId}`}
-                        className="progress-list-item"
-                      >
-                        <div>
-                          <strong>{workout.nomeDoTreino || 'Treino'}</strong>
-                          <p className="subtle">
-                            {workout.treino?.length || 0} exercicios -{' '}
-                            {workout.diasDaSemana?.length ? workout.diasDaSemana.join(', ') : 'Sem agenda'}
-                          </p>
-                        </div>
-                        <div className="progress-meta">
-                          <span>Atualizado</span>
-                          <strong>{workoutDate ? formatDate(workoutDate) : '-'}</strong>
-                        </div>
-                      </Link>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="portal-card progress-card progress-card--evaluations">
-              <div className="progress-card-header">
-                <div>
-                  <h3>Avaliacoes recentes</h3>
-                  <p className="subtle">Historico de avaliacoes e status atual.</p>
-                </div>
-                <Link href="/evaluations" className="button secondary sm">
-                  Ver todas
-                </Link>
-              </div>
-              {evaluationLoading && userId && <p className="subtle">Carregando avaliacoes...</p>}
-              {evaluationError && <p className="subtle">{evaluationError}</p>}
-              {!userId && <p className="subtle">Informe um UID para carregar avaliacoes.</p>}
-              {userId && !evaluationLoading && !recentEvaluations.length && !evaluationError && (
-                <p className="subtle">Nenhuma avaliacao encontrada.</p>
-              )}
-              {recentEvaluations.length > 0 && (
-                <div className="progress-list">
-                  {recentEvaluations.map((evaluation) => (
-                    <Link key={evaluation.id} href={evaluation.href} className="progress-list-item">
-                      <div>
-                        <strong>{evaluation.typeLabel}</strong>
-                        <p className="subtle">Registro: {formatDate(evaluation.date)}</p>
-                      </div>
-                      <div className="progress-meta">
-                        <span className={`progress-status is-${evaluation.status}`}>
-                          {evaluation.statusLabel}
-                        </span>
-                        <strong>{formatDate(evaluation.date)}</strong>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="portal-card progress-card progress-card--logs">
-              <div className="progress-card-header">
-                <div>
-                  <h3>Logs de treino</h3>
-                  <p className="subtle">Check-ins e presenca nas rotinas.</p>
-                </div>
-                <div className="progress-inline-metrics">
-                  <div>
-                    <span>Concluidos</span>
-                    <strong>{completedLogs}</strong>
-                  </div>
-                  <div>
-                    <span>Ultima avaliacao</span>
-                    <strong>{lastEvaluation ? formatDate(lastEvaluation) : '-'}</strong>
-                  </div>
-                </div>
-              </div>
-              {logsLoading && userId && <p className="subtle">Carregando logs...</p>}
-              {!userId && <p className="subtle">Informe um UID para listar o progresso.</p>}
-              {userId && !logsLoading && !recentLogs.length && (
-                <p className="subtle">Nenhum log encontrado.</p>
-              )}
-              {recentLogs.length > 0 && (
-                <div className="progress-log-list">
-                  {recentLogs.map((log) => (
-                    <div
-                      key={log.id}
-                      className={`progress-log-item ${log.completed ? 'is-done' : 'is-pending'}`}
-                    >
-                      <div>
-                        <strong>{workoutMap.get(log.workoutId || '') || 'Treino'}</strong>
-                        <p className="subtle">
-                          {log.completed ? 'Concluido' : 'Em andamento'} -{' '}
-                          {log.date ? formatDate(log.date) : '-'}
-                        </p>
-                      </div>
-                      <div className="progress-meta">
-                        <span>{log.completed ? 'Concluido' : 'Pendente'}</span>
-                        <strong>{log.date ? formatDate(log.date) : '-'}</strong>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="progress-side">
-            <AiInsightsPanel
-              className="progress-assistant"
-              initialStudentId={userId}
-              studentLabel={studentLabel}
-              lockStudent
-            />
-            <div className="portal-card progress-card progress-card--assistant">
-              <div className="progress-card-header">
-                <div>
-                  <p className="portal-pill">Assistente</p>
-                  <h3>Planos e orientacoes automaticas</h3>
-                  <p className="subtle">
-                    Gere resumos, metas e proximos passos com base no historico do aluno.
-                  </p>
-                </div>
-                <Link href="/ai/assistant" className="button secondary sm">
-                  Abrir
-                </Link>
-              </div>
-              <div className="progress-assistant-prompts">
-                {assistantPrompts.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="progress-assistant-chip"
-                    onClick={() => handleAssistantPrompt(prompt)}
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
+    setRequestedId(new URLSearchParams(window.location.search).get('studentId') || '');
+    setUrlReady(true);
+  }, []);
+  const selected = role === 'admin' || !urlReady ? null : alunos.find((item) => item.uid === requestedId || item.id === requestedId) || alunos[0];
+  const targetUid = role === 'admin' ? adminUserId : selected?.uid || '';
+  const { workouts, evaluations, loading, error } = useRecords(user?.uid || '', targetUid, true);
+  const practiced = workouts.filter((item) => item.lastCompletedAt);
+  const lastSession = practiced.reduce<Date | null>((latest, item) => {
+    const date = item.lastCompletedAt;
+    return date && (!latest || date > latest) ? date : latest;
+  }, null);
+  const sorted = [...workouts].sort((a, b) => {
+    const aDate = a.lastCompletedAt || a.updatedAt || a.createdAt;
+    const bDate = b.lastCompletedAt || b.updatedAt || b.createdAt;
+    return (bDate?.getTime() || 0) - (aDate?.getTime() || 0);
+  });
+  const [showAll, setShowAll] = useState(false);
+  return <PageShell title="Progresso" description="Treinos praticados, avaliações e medidas do aluno.">
+    <div className={styles.progress}>
+      <section className={styles.selectorCard}>
+        <div><h2>Aluno acompanhado</h2><p>Escolha um aluno para ver os dados dele.</p></div>
+        {role === 'admin' ? <UserScopePicker /> : <label className={styles.selectLabel}>Aluno
+          <select value={selected?.uid || ''} onChange={(event) => {
+            setRequestedId(event.target.value);
+            window.history.replaceState(null, '', `/progress?studentId=${encodeURIComponent(event.target.value)}`);
+          }} disabled={!alunos.length}>
+            {!alunos.length && <option value="">{rosterLoading && !hasLoadedOnce ? 'Buscando alunos…' : 'Nenhum aluno vinculado'}</option>}
+            {alunos.map((item) => <option key={item.uid} value={item.uid}>{item.nome || item.email || 'Aluno'}</option>)}
+          </select>
+        </label>}
+      </section>
+      {rosterError && <p role="alert" className={styles.error}>{rosterError}</p>}
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+      {!targetUid ? <div className={styles.emptyCard}>{!urlReady || (rosterLoading && !hasLoadedOnce) ? 'Buscando alunos vinculados…' : 'Nenhum aluno selecionado. Vincule ou selecione um aluno para acompanhar o progresso.'}</div> : <>
+        <div className={styles.summary}>
+          <div><strong>{workouts.length}</strong><span>rotinas ativas</span></div>
+          <div><strong>{practiced.length}</strong><span>rotinas com execução registrada</span></div>
+          <div><strong>{lastSession ? formatDate(lastSession) : '—'}</strong><span>última execução registrada</span></div>
         </div>
-      </div>
-    </PageShell>
-  );
+        <div className={styles.grid}>
+          <section className={styles.card} aria-labelledby="workouts-title">
+            <div className={styles.sectionHeading}><div><h2 id="workouts-title">Treinos de {selected?.nome || 'aluno'}</h2><p>Rotinas ativas e último uso registrado</p></div><div className={styles.actions}><Link href={`/workouts?studentId=${encodeURIComponent(targetUid)}`} className={styles.textButton}>Gerenciar</Link>{sorted.length > 4 && <button type="button" className={styles.textButton} onClick={() => setShowAll(!showAll)}>{showAll ? 'Ver menos' : 'Ver todos'}</button>}</div></div>
+            {sorted.length ? <div className={styles.list}>{(showAll ? sorted : sorted.slice(0, 4)).map((item) => <Link className={styles.listItem} key={item.id} href={`/workout/${item.id}?studentId=${encodeURIComponent(targetUid)}`}><span><strong>{item.nomeDoTreino || 'Treino'}</strong><small>{item.treino?.length || 0} exercícios</small></span><span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span></Link>)}</div> : <p className={styles.empty}>{loading ? 'Buscando treinos…' : 'Nenhum treino ativo para este aluno.'}</p>}
+          </section>
+          <EvaluationList evaluations={evaluations} targetUid={targetUid} student={false} loading={loading} />
+          <WeightHistory evaluations={evaluations} />
+        </div>
+      </>}
+    </div>
+  </PageShell>;
 }
 
 export default function ProgressPage() {
   const { role } = useAuth();
-
-  if (role === 'aluno') {
-    return <StudentProgress />;
-  }
-
-  return <PersonalProgress />;
+  return role === 'aluno' ? <StudentProgress /> : <PersonalProgress />;
 }

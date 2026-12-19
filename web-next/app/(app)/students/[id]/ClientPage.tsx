@@ -350,9 +350,9 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
                     Documentos
                     <span>Arquivos, laudos e anexos.</span>
                   </Link>
-                  <Link href="/progress" className="student-profile-action">
+                  <Link href={`/progress?studentId=${encodeURIComponent(studentId)}`} className="student-profile-action">
                     Progresso
-                    <span>Graficos de evolucao do aluno.</span>
+                    <span>Treinos praticados, avaliações e medidas.</span>
                   </Link>
                   <Link
                     href={`/ai/assistant?prompt=${encodeURIComponent(
