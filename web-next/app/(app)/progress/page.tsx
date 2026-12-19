@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
@@ -112,7 +112,12 @@ function EvaluationList({ evaluations, targetUid, student, loading }: { evaluati
           <span><strong>{getEvaluationTypeLabel(item.type)}</strong><small>{formatDate(item.date)}</small></span>
           <span className={styles.status}>{getEvaluationStatusLabel(item.status)}</span>
         </Link>
-      ))}</div> : <p className={styles.empty}>{loading ? 'Buscando avaliações…' : 'Ainda não há avaliações registradas.'}</p>}
+      ))}</div> : <div className={styles.empty}>
+        <p>{loading ? 'Buscando avaliações…' : 'Ainda não há avaliações registradas.'}</p>
+        {!loading && (student
+          ? <Link href="/chat" className={styles.textButton}>Conversar com personal</Link>
+          : <Link href={`/students/${encodeURIComponent(targetUid)}`} className={styles.textButton}>Abrir ficha do aluno</Link>)}
+      </div>}
     </section>
   );
 }
@@ -121,6 +126,7 @@ function StudentProgress() {
   const router = useRouter();
   const { user } = useAuth();
   const { treinos, loading: dashboardLoading, hasLoadedOnce, error: dashboardError } = useDashboardData();
+  const waitingForDashboard = dashboardLoading && !hasLoadedOnce;
   const { evaluations, loading, error } = useRecords(user?.uid || '', user?.uid || '', false);
   const practiced = treinos.filter((item) => item.lastCompletedAt);
   const lastSession = practiced.reduce<Date | null>((latest, item) => {
@@ -139,8 +145,8 @@ function StudentProgress() {
     </header>
     {(error || dashboardError) && <p role="alert" className={styles.error}>{error || dashboardError}</p>}
     <div className={styles.summary}>
-      <div><strong>{treinos.length}</strong><span>rotinas disponíveis</span></div>
-      <div><strong>{practiced.length}</strong><span>rotinas já praticadas</span></div>
+      <div><strong>{waitingForDashboard ? '—' : treinos.length}</strong><span>rotinas disponíveis</span></div>
+      <div><strong>{waitingForDashboard ? '—' : practiced.length}</strong><span>rotinas já praticadas</span></div>
       <div><strong>{lastSession ? formatDate(lastSession) : '—'}</strong><span>última execução registrada</span></div>
     </div>
     <div className={styles.grid}>
@@ -170,6 +176,7 @@ function PersonalProgress() {
   const selected = role === 'admin' || !urlReady ? null : alunos.find((item) => item.uid === requestedId || item.id === requestedId) || alunos[0];
   const targetUid = role === 'admin' ? adminUserId : selected?.uid || '';
   const { workouts, evaluations, loading, error } = useRecords(user?.uid || '', targetUid, true);
+  const waitingForRecords = loading && !workouts.length && !evaluations.length;
   const practiced = workouts.filter((item) => item.lastCompletedAt);
   const lastSession = practiced.reduce<Date | null>((latest, item) => {
     const date = item.lastCompletedAt;
@@ -199,14 +206,14 @@ function PersonalProgress() {
       {error && <p role="alert" className={styles.error}>{error}</p>}
       {!targetUid ? <div className={styles.emptyCard}>{!urlReady || (rosterLoading && !hasLoadedOnce) ? 'Buscando alunos vinculados…' : 'Nenhum aluno selecionado. Vincule ou selecione um aluno para acompanhar o progresso.'}</div> : <>
         <div className={styles.summary}>
-          <div><strong>{workouts.length}</strong><span>rotinas ativas</span></div>
-          <div><strong>{practiced.length}</strong><span>rotinas com execução registrada</span></div>
+          <div><strong>{waitingForRecords ? '—' : workouts.length}</strong><span>rotinas ativas</span></div>
+          <div><strong>{waitingForRecords ? '—' : practiced.length}</strong><span>rotinas com execução registrada</span></div>
           <div><strong>{lastSession ? formatDate(lastSession) : '—'}</strong><span>última execução registrada</span></div>
         </div>
         <div className={styles.grid}>
           <section className={styles.card} aria-labelledby="workouts-title">
             <div className={styles.sectionHeading}><div><h2 id="workouts-title">Treinos de {selected?.nome || 'aluno'}</h2><p>Rotinas ativas e último uso registrado</p></div><div className={styles.actions}><Link href={`/workouts?studentId=${encodeURIComponent(targetUid)}`} className={styles.textButton}>Gerenciar</Link>{sorted.length > 4 && <button type="button" className={styles.textButton} onClick={() => setShowAll(!showAll)}>{showAll ? 'Ver menos' : 'Ver todos'}</button>}</div></div>
-            {sorted.length ? <div className={styles.list}>{(showAll ? sorted : sorted.slice(0, 4)).map((item) => <Link className={styles.listItem} key={item.id} href={`/workout/${item.id}?studentId=${encodeURIComponent(targetUid)}`}><span><strong>{item.nomeDoTreino || 'Treino'}</strong><small>{item.treino?.length || 0} exercícios</small></span><span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span></Link>)}</div> : <p className={styles.empty}>{loading ? 'Buscando treinos…' : 'Nenhum treino ativo para este aluno.'}</p>}
+            {sorted.length ? <div className={styles.list}>{(showAll ? sorted : sorted.slice(0, 4)).map((item) => <Link className={styles.listItem} key={item.id} href={`/workout/${item.id}?studentId=${encodeURIComponent(targetUid)}`}><span><strong>{item.nomeDoTreino || 'Treino'}</strong><small>{item.treino?.length || 0} exercícios</small></span><span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span></Link>)}</div> : <div className={styles.empty}><p>{loading ? 'Buscando treinos…' : 'Nenhum treino ativo para este aluno.'}</p>{!loading && <Link href={`/workout/create?studentId=${encodeURIComponent(targetUid)}`} className={styles.textButton}>Criar treino</Link>}</div>}
           </section>
           <EvaluationList evaluations={evaluations} targetUid={targetUid} student={false} loading={loading} />
           <WeightHistory evaluations={evaluations} />
