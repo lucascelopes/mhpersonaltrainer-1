@@ -9,12 +9,15 @@ import { useAuth } from '@/lib/auth';
 import { formatDate, useUserScope } from '@/lib/firestoreHooks';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { fetchEvaluations, getEvaluationStatusLabel, getEvaluationTypeLabel } from '@/lib/services/evaluations';
-import { fetchUserWorkouts } from '@/lib/services/workouts';
-import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
-import { getCachedUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
+import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
+import { getCachedUserWorkouts, invalidateUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { PhysicalEvaluation, OnlineEvaluation, PhysicalTestEvaluation } from '@/lib/types/evaluation';
 import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
+
+const accessDenied = (message?: string | null) =>
+  Boolean(message && /permission|permissão|insufficient|acesso negado/i.test(message));
 
 function useRecords(ownerUid: string, targetUid: string, includeWorkouts: boolean) {
   const [loadedTarget, setLoadedTarget] = useState('');
@@ -48,10 +51,16 @@ function useRecords(ownerUid: string, targetUid: string, includeWorkouts: boolea
       : () => {};
     const addError = (message: string) => setError((previous) => previous ? `${previous} ${message}` : message);
     if (includeWorkouts) {
-      void fetchUserWorkouts(targetUid, false).then((result) => {
+      void refreshUserWorkoutsNow(targetUid, false).then((result) => {
         if (!active) return;
         if (result.data) setWorkouts(result.data);
-        if (result.error) addError(result.error);
+        if (result.error) {
+          if (accessDenied(result.error)) {
+            invalidateUserWorkouts(ownerUid, targetUid);
+            setWorkouts([]);
+          }
+          addError(result.error);
+        }
       }).catch(() => {
         if (active) addError('Não foi possível atualizar os treinos.');
       }).finally(() => { if (active) setWorkoutLoading(false); });
@@ -62,7 +71,13 @@ function useRecords(ownerUid: string, targetUid: string, includeWorkouts: boolea
         setEvaluations(result.data);
         rememberMemoryList(ownerUid, `evaluations:${targetUid}`, result.data);
       }
-      if (result.error) addError(result.error);
+      if (result.error) {
+        if (accessDenied(result.error)) {
+          forgetMemoryList(ownerUid, `evaluations:${targetUid}`);
+          setEvaluations([]);
+        }
+        addError(result.error);
+      }
     }).catch(() => {
       if (active) addError('Não foi possível atualizar as avaliações.');
     }).finally(() => { if (active) setEvaluationLoading(false); });

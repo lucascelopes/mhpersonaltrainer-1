@@ -630,6 +630,15 @@ export async function fetchUserWorkouts(userId: string, archived = false): Promi
   return refreshUserWorkouts(ownerUid, userId, archived);
 }
 
+// Pages that show another person's records can render the local list immediately,
+// then use this request to recheck current access and reconcile online changes.
+export function refreshUserWorkoutsNow(userId: string, archived = false): Promise<QueryResult<UserWorkout[]>> {
+  const ownerUid = auth.currentUser?.uid;
+  return ownerUid
+    ? refreshUserWorkouts(ownerUid, userId, archived)
+    : fetchUserWorkoutsFromServer(userId, archived);
+}
+
 export async function fetchUserWorkoutById(
   userId: string,
   workoutId: string

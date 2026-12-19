@@ -42,7 +42,7 @@ import {
   type StoredWorkoutInsights,
 } from '@/lib/services/insights';
 import { useAuth } from '@/lib/auth';
-import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedUserWorkouts, invalidateUserWorkouts } from '@/lib/userWorkoutsCache';
 import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 
 type WorkoutSource = 'public' | 'user';
@@ -271,7 +271,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
 
       if (authLoading || !role) return;
 
-      if (isStudent) {
+      if (isStudent || requestedStudentId) {
         if (!targetUserId) {
           setError('Treino nao encontrado.');
           setLoading(false);
@@ -284,7 +284,10 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
             setWorkout(userResult.data);
             setSource('user');
           }
-        } else if (!cachedWorkout || userResult.error === 'Treino não encontrado') {
+        } else if (!cachedWorkout || userResult.error === 'Treino não encontrado' || /permission|permissão|insufficient/i.test(userResult.error || '')) {
+          if (/permission|permissão|insufficient/i.test(userResult.error || '')) {
+            invalidateUserWorkouts(user?.uid || '', targetUserId);
+          }
           setWorkout(null);
           setError(userResult.error || 'Treino nao encontrado.');
         }
@@ -309,7 +312,10 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
             setWorkout(userResult.data);
             setSource('user');
           }
-        } else if (!cachedWorkout || userResult.error === 'Treino não encontrado') {
+        } else if (!cachedWorkout || userResult.error === 'Treino não encontrado' || /permission|permissão|insufficient/i.test(userResult.error || '')) {
+          if (/permission|permissão|insufficient/i.test(userResult.error || '')) {
+            invalidateUserWorkouts(user?.uid || '', scopedUserId);
+          }
           setWorkout(null);
           setError(userResult.error || 'Treino nao encontrado.');
         }
@@ -324,7 +330,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     return () => {
       active = false;
     };
-  }, [authLoading, isStudent, role, user?.uid, workoutId, scopedUserId, targetUserId]);
+  }, [authLoading, isStudent, requestedStudentId, role, user?.uid, workoutId, scopedUserId, targetUserId]);
 
   const syncFromWorkout = (nextWorkout: WorkoutDetail | null) => {
     if (!nextWorkout?.treino?.length) {
