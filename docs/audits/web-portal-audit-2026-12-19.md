@@ -72,6 +72,20 @@ O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 p
 
 O chat e o documento foram abertos por links de registros existentes na própria conta de aluno. Isso confirma apenas a renderização desses dois detalhes; não testa isolamento entre contas, envio de mensagens nem abertura do arquivo externo.
 
+## Rastreio dos nove consertos do documento recebido
+
+| Nº | Pedido original | Situação nesta auditoria |
+| --- | --- | --- |
+| 1 | Mais séries por exercício, inclusive séries iguais | A criação contém linhas numeradas por série, mas o detalhe perde `seriesValues` ao reabrir; ver WEB-19. Falta conferir personal e aluno após salvar. |
+| 2 | Treino de cárdio na web | `/workout/aerobico` existe; na conta de aluno mostrou lista vazia. O editor aparece no código para papéis diferentes de aluno, mas não foi testado como personal. Não há prova de fluxo completo. |
+| 3 | Avaliação física: calcular gordura e mostrar dados | `/evaluations/fisica` mostrou histórico com valores ausentes e detalhes sob IDs técnicos; ver WEB-01, WEB-02 e WEB-34. O cálculo e o resultado após salvar não foram testados. |
+| 4 | Recuperar alunos inativos | Há ação “Ativar” em `students/page.tsx` que chama `updateStudentStatus`. Sem sessão de personal e aluno inativo de teste, o resultado ainda não foi verificado. |
+| 5 | Retirar cartão e parar de pagar | `profile/subscription/page.tsx` oferece “Gerenciar cartão e cobrança” e “Cancelar Assinatura”, mas o resultado depende da conta e do Stripe. A outra tela de status da assinatura exibiu erro de configuração; ver WEB-36. Nenhum cancelamento foi realizado. |
+| 6 | Sincronizar alterações entre web e app | Não verificado: requer a mesma conta nos dois clientes e uma alteração reversível observada em ambos. |
+| 7 | Impedir que aluno vire personal e veja dados de outros alunos | Não verificado com duas contas. WEB-16 e WEB-33 mostram telas profissionais abertas ao aluno, mas não demonstram mudança de papel nem vazamento de dados de terceiros. Prioridade máxima de teste. |
+| 8 | Conta de personal inativa impede alunos e planos | Não verificado sem a sessão da conta afetada; precisa reproduzir o estado da assinatura e o cadastro de aluno. |
+| 9 | Atualizar todas as abas na Play Store, web celular/PC e Apple | O escopo desta etapa é o portal web. A consistência com os aplicativos e as publicações nas lojas permanece fora da evidência coletada. |
+
 ## Pontos de design nos prints enviados, a confirmar na sessão atual
 
 - Na captura da ficha do aluno em desktop estreito, a barra lateral ocupa muito espaço, o nome do aluno quebra em várias linhas, o texto de status fica em coluna estreita e os botões disputam a mesma faixa. A conta e o nome no cabeçalho também aparecem cortados. O CSS atual contém uma mudança de layout até 900 px; portanto a captura não prova que o defeito ainda existe na publicação atual.
