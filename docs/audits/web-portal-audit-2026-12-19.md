@@ -32,6 +32,7 @@ O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 p
 | WEB-15 | Baixa | Treinos e início do aluno | Em 768 px, cartões de treino ficaram altos com espaço pouco aproveitado; as funções do início ficaram parcialmente fora da área visível, sem indicação clara de continuação. | Compactar cartões e usar distribuição responsiva das funções. |
 | WEB-16 | Média | Tela de avaliação por papel | Uma conta de aluno conseguiu abrir diretamente `/evaluations/personalizada`, que exibe um editor voltado ao personal e IDs brutos das avaliações. Não foi testada nenhuma gravação nessa tela. | Restringir ou adaptar rotas de edição ao papel e mostrar identificadores úteis ao usuário. |
 | WEB-17 | Média | Erros ao salvar | `documents/upload/page.tsx` e `evaluations/create/page.tsx` usam `try/finally` ao gravar, mas não apresentam uma mensagem quando o Firebase rejeita a operação. No upload, a mensagem de erro anterior é limpa antes da tentativa. | Capturar falhas, preservar o preenchimento e informar claramente o que não foi salvo. |
+| WEB-18 | Média | Criar treino: lista de alunos | `workout/create/page.tsx` mostra alunos do cache, mas `missingStudent` bloqueia o salvamento até `studentsVerified` receber uma nova resposta do Firebase. O `catch` só mostra erro para `permission-denied`; outras falhas deixam a verificação pendente sem orientação. | Mostrar dados locais de imediato, indicar a sincronização em segundo plano e tratar todas as falhas. Validar o vínculo no momento de salvar sem deixar a tela travada. |
 
 ## Riscos ainda sem prova suficiente
 
@@ -43,6 +44,7 @@ O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 p
 
 - Na captura da ficha do aluno em desktop estreito, a barra lateral ocupa muito espaço, o nome do aluno quebra em várias linhas, o texto de status fica em coluna estreita e os botões disputam a mesma faixa. A conta e o nome no cabeçalho também aparecem cortados. O CSS atual contém uma mudança de layout até 900 px; portanto a captura não prova que o defeito ainda existe na publicação atual.
 - Na captura da página inicial do personal no celular, o cartão de apresentação consome grande parte da primeira tela, repete acesso a notificações e perfil e deixa pouco espaço para o resumo. O chat flutuante e a barra inferior competem com o conteúdo. A tela precisa ser revista ao vivo no tamanho do aparelho antes de fechar a prioridade de correção.
+- Na captura da criação de treino, há um vão entre exercícios e não fica claro a qual exercício pertencem as séries. O código atual de `WorkoutComposer.tsx` coloca uma linha numerada para cada série dentro do cartão do exercício; falta confirmar no portal publicado, em celular real, se o espaçamento, os campos e a barra inferior ficaram legíveis.
 
 ## Ordem de trabalho sugerida
 
