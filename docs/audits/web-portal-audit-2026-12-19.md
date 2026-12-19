@@ -9,6 +9,8 @@ Base examinada: `841bf5bb6bf4e7a9d483ec9d891143de3f061cfc` (`codex/progress-rede
 - Verificação visual no site publicado: navegação principal do aluno, páginas públicas e telas de acesso em largura móvel; portal do aluno também em largura intermediária e desktop. Nenhum formulário foi enviado e nenhum pagamento foi iniciado.
 - Pendente: inspeção renderizada com conta de personal, academia e administrador; testes de gravação, sincronização web/app, permissões com dois usuários e comportamento real de cobrança. A inspeção de código não prova esses fluxos.
 
+O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 páginas públicas, 10 de acesso e 16 internas tiveram a primeira dobra vista em largura móvel/intermediária; 1 tela de acesso foi conferida apenas pelo conteúdo do navegador; 70 rotas ainda não tiveram revisão visual. A análise estrutural automatizada foi aplicada a todas as 104 rotas. A inspeção da primeira dobra não equivale à revisão completa de cada página.
+
 ## Achados confirmados
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |
