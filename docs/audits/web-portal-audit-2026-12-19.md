@@ -60,6 +60,18 @@ O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 p
 - As páginas internas de personal, academia e administrador passaram apenas pela inspeção de código. É preciso abrir cada área com o papel correspondente para avaliar hierarquia visual, vazios, erros e ações no navegador.
 - O inventário de rotas e o `tsc` aprovado não comprovam qualidade visual, gravação no Firebase ou pagamento real.
 
+### Detalhes dinâmicos sem sessão ou registro adequado
+
+| Rota | Evidência necessária para revisar o conteúdo |
+| --- | --- |
+| `/admin/student/[id]` | Conta de administrador e um aluno da base administrativa. |
+| `/admin/treinors/[id]` | Conta de administrador e um exercício cadastrado na coleção. |
+| `/schedule/[id]` | Agendamento existente; a conta de aluno examinada mostrou agenda vazia na semana acessada. |
+| `/students/[id]` | Conta de personal ou academia com aluno vinculado. |
+| `/workout/exercise/[id]` | ID real de exercício da biblioteca. A busca no código não encontrou link para essa rota nas telas do portal, então o detalhe pode estar fora da navegação comum. |
+
+O chat e o documento foram abertos por links de registros existentes na própria conta de aluno. Isso confirma apenas a renderização desses dois detalhes; não testa isolamento entre contas, envio de mensagens nem abertura do arquivo externo.
+
 ## Pontos de design nos prints enviados, a confirmar na sessão atual
 
 - Na captura da ficha do aluno em desktop estreito, a barra lateral ocupa muito espaço, o nome do aluno quebra em várias linhas, o texto de status fica em coluna estreita e os botões disputam a mesma faixa. A conta e o nome no cabeçalho também aparecem cortados. O CSS atual contém uma mudança de layout até 900 px; portanto a captura não prova que o defeito ainda existe na publicação atual.
