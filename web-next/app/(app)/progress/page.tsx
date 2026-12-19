@@ -20,7 +20,8 @@ function useRecords(ownerUid: string, targetUid: string, includeWorkouts: boolea
   const [loadedTarget, setLoadedTarget] = useState('');
   const [workouts, setWorkouts] = useState<UserWorkout[]>([]);
   const [evaluations, setEvaluations] = useState<PhysicalEvaluation[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [workoutLoading, setWorkoutLoading] = useState(false);
+  const [evaluationLoading, setEvaluationLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -28,7 +29,8 @@ function useRecords(ownerUid: string, targetUid: string, includeWorkouts: boolea
       setLoadedTarget('');
       setWorkouts([]);
       setEvaluations([]);
-      setLoading(false);
+      setWorkoutLoading(false);
+      setEvaluationLoading(false);
       setError('');
       return;
     }
@@ -38,31 +40,38 @@ function useRecords(ownerUid: string, targetUid: string, includeWorkouts: boolea
     setLoadedTarget(targetUid);
     setWorkouts(cachedWorkouts?.items || []);
     setEvaluations(cachedEvaluations || []);
-    setLoading((includeWorkouts && !cachedWorkouts) || !cachedEvaluations);
+    setWorkoutLoading(includeWorkouts && !cachedWorkouts);
+    setEvaluationLoading(!cachedEvaluations);
     setError('');
     const unsubscribe = includeWorkouts
       ? subscribeUserWorkouts(ownerUid, targetUid, false, (items) => { if (active) setWorkouts(items); })
       : () => {};
-    const requests = includeWorkouts
-      ? Promise.all([fetchUserWorkouts(targetUid, false), fetchEvaluations(targetUid)])
-      : Promise.all([Promise.resolve(null), fetchEvaluations(targetUid)]);
-    void requests.then(([workoutResult, evaluationResult]) => {
+    const addError = (message: string) => setError((previous) => previous ? `${previous} ${message}` : message);
+    if (includeWorkouts) {
+      void fetchUserWorkouts(targetUid, false).then((result) => {
+        if (!active) return;
+        if (result.data) setWorkouts(result.data);
+        if (result.error) addError(result.error);
+      }).catch(() => {
+        if (active) addError('Não foi possível atualizar os treinos.');
+      }).finally(() => { if (active) setWorkoutLoading(false); });
+    }
+    void fetchEvaluations(targetUid).then((result) => {
       if (!active) return;
-      if (workoutResult?.data) setWorkouts(workoutResult.data);
-      if (evaluationResult.data) {
-        setEvaluations(evaluationResult.data);
-        rememberMemoryList(ownerUid, `evaluations:${targetUid}`, evaluationResult.data);
+      if (result.data) {
+        setEvaluations(result.data);
+        rememberMemoryList(ownerUid, `evaluations:${targetUid}`, result.data);
       }
-      setError([workoutResult?.error, evaluationResult.error].filter(Boolean).join(' '));
+      if (result.error) addError(result.error);
     }).catch(() => {
-      if (active) setError('Não foi possível atualizar o progresso agora.');
-    }).finally(() => { if (active) setLoading(false); });
+      if (active) addError('Não foi possível atualizar as avaliações.');
+    }).finally(() => { if (active) setEvaluationLoading(false); });
     return () => { active = false; unsubscribe(); };
   }, [ownerUid, targetUid, includeWorkouts]);
 
   return loadedTarget === targetUid
-    ? { workouts, evaluations, loading, error }
-    : { workouts: [] as UserWorkout[], evaluations: [] as PhysicalEvaluation[], loading: Boolean(targetUid), error: '' };
+    ? { workouts, evaluations, workoutLoading, evaluationLoading, error }
+    : { workouts: [] as UserWorkout[], evaluations: [] as PhysicalEvaluation[], workoutLoading: Boolean(targetUid && includeWorkouts), evaluationLoading: Boolean(targetUid), error: '' };
 }
 
 function measurement(evaluation: PhysicalEvaluation): number | null {
@@ -127,7 +136,7 @@ function StudentProgress() {
   const { user } = useAuth();
   const { treinos, loading: dashboardLoading, hasLoadedOnce, error: dashboardError } = useDashboardData();
   const waitingForDashboard = dashboardLoading && !hasLoadedOnce;
-  const { evaluations, loading, error } = useRecords(user?.uid || '', user?.uid || '', false);
+  const { evaluations, evaluationLoading, error } = useRecords(user?.uid || '', user?.uid || '', false);
   const practiced = treinos.filter((item) => item.lastCompletedAt);
   const lastSession = practiced.reduce<Date | null>((latest, item) => {
     const date = item.lastCompletedAt;
@@ -157,7 +166,7 @@ function StudentProgress() {
           <span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span>
         </Link>)}</div> : <div className={styles.empty}><p>{dashboardLoading && !hasLoadedOnce ? 'Buscando treinos…' : 'Ainda não há treinos disponíveis.'}</p>{!dashboardLoading && <Link href="/chat" className={styles.textButton}>Falar com personal</Link>}</div>}
       </section>
-      <EvaluationList evaluations={evaluations} targetUid={user?.uid || ''} student loading={loading} />
+      <EvaluationList evaluations={evaluations} targetUid={user?.uid || ''} student loading={evaluationLoading} />
       <WeightHistory evaluations={evaluations} />
     </div>
   </section>;
@@ -175,8 +184,8 @@ function PersonalProgress() {
   }, []);
   const selected = role === 'admin' || !urlReady ? null : alunos.find((item) => item.uid === requestedId || item.id === requestedId) || alunos[0];
   const targetUid = role === 'admin' ? adminUserId : selected?.uid || '';
-  const { workouts, evaluations, loading, error } = useRecords(user?.uid || '', targetUid, true);
-  const waitingForRecords = loading && !workouts.length && !evaluations.length;
+  const { workouts, evaluations, workoutLoading, evaluationLoading, error } = useRecords(user?.uid || '', targetUid, true);
+  const waitingForRecords = workoutLoading && !workouts.length;
   const practiced = workouts.filter((item) => item.lastCompletedAt);
   const lastSession = practiced.reduce<Date | null>((latest, item) => {
     const date = item.lastCompletedAt;
@@ -213,9 +222,9 @@ function PersonalProgress() {
         <div className={styles.grid}>
           <section className={styles.card} aria-labelledby="workouts-title">
             <div className={styles.sectionHeading}><div><h2 id="workouts-title">Treinos de {selected?.nome || 'aluno'}</h2><p>Rotinas ativas e último uso registrado</p></div><div className={styles.actions}><Link href={`/workouts?studentId=${encodeURIComponent(targetUid)}`} className={styles.textButton}>Gerenciar</Link>{sorted.length > 4 && <button type="button" className={styles.textButton} onClick={() => setShowAll(!showAll)}>{showAll ? 'Ver menos' : 'Ver todos'}</button>}</div></div>
-            {sorted.length ? <div className={styles.list}>{(showAll ? sorted : sorted.slice(0, 4)).map((item) => <Link className={styles.listItem} key={item.id} href={`/workout/${item.id}?studentId=${encodeURIComponent(targetUid)}`}><span><strong>{item.nomeDoTreino || 'Treino'}</strong><small>{item.treino?.length || 0} exercícios</small></span><span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span></Link>)}</div> : <div className={styles.empty}><p>{loading ? 'Buscando treinos…' : 'Nenhum treino ativo para este aluno.'}</p>{!loading && <Link href={`/workout/create?studentId=${encodeURIComponent(targetUid)}`} className={styles.textButton}>Criar treino</Link>}</div>}
+            {sorted.length ? <div className={styles.list}>{(showAll ? sorted : sorted.slice(0, 4)).map((item) => <Link className={styles.listItem} key={item.id} href={`/workout/${item.id}?studentId=${encodeURIComponent(targetUid)}`}><span><strong>{item.nomeDoTreino || 'Treino'}</strong><small>{item.treino?.length || 0} exercícios</small></span><span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span></Link>)}</div> : <div className={styles.empty}><p>{workoutLoading ? 'Buscando treinos…' : 'Nenhum treino ativo para este aluno.'}</p>{!workoutLoading && <Link href={`/workout/create?studentId=${encodeURIComponent(targetUid)}`} className={styles.textButton}>Criar treino</Link>}</div>}
           </section>
-          <EvaluationList evaluations={evaluations} targetUid={targetUid} student={false} loading={loading} />
+          <EvaluationList evaluations={evaluations} targetUid={targetUid} student={false} loading={evaluationLoading} />
           <WeightHistory evaluations={evaluations} />
         </div>
       </>}

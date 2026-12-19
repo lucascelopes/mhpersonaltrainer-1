@@ -649,24 +649,24 @@ export async function fetchEvaluations(
   type?: EvaluationType
 ): Promise<QueryResult<PhysicalEvaluation[]>> {
   try {
-    const evaluations: PhysicalEvaluation[] = [];
     const typesToFetch = type
       ? [type]
       : (['online', 'personalizada', 'postural', 'fisica'] as EvaluationType[]);
 
-    for (const evalType of typesToFetch) {
+    const groups = await Promise.all(typesToFetch.map(async (evalType) => {
       const current = await fetchCollectionByUser(userId, evalType);
-      evaluations.push(...current);
 
       // Legacy root collections are optional. A denied legacy query must not
       // hide evaluations stored in the user's current subcollections.
       try {
         const legacy = await fetchLegacyCollectionByUser(userId, evalType);
-        evaluations.push(...legacy);
+        return [...current, ...legacy];
       } catch (error: any) {
         if (error?.code !== 'permission-denied') throw error;
+        return current;
       }
-    }
+    }));
+    const evaluations = groups.flat();
 
     const unique = new Map<string, PhysicalEvaluation>();
     evaluations.forEach((item) => {
