@@ -6,6 +6,8 @@ Base examinada: `841bf5bb6bf4e7a9d483ec9d891143de3f061cfc` (`codex/progress-rede
 
 Revalidação em 20/12/2026: o Firebase CLI autenticado informou que o canal `live` do site `profissions-2746d` teve sua última publicação em 19/12/2026 às 11:39:16. A base examinada foi registrada às 11:38:58 do mesmo dia. A proximidade dos horários é consistente com a publicação, mas o canal não informa o hash Git do artefato; por isso os achados de código continuam referidos à base acima e os visuais à sessão publicada observada.
 
+Na mesma revalidação, a release `cloud.firestore` do projeto `profissions-2746d` apontou para um conjunto de regras cujo conteúdo tem o mesmo SHA-256 de `firestore.rules` nesta base (`bd8912cc66f617a874aea47368a472836d0bb83189dcf5e6985ce17f16f64ebf`). A comparação confirma as regras publicadas naquele momento, mas não substitui testes de permissão entre contas distintas.
+
 - Inventário estático: 104 páginas Next.js, sendo 86 internas, 11 de acesso e 7 públicas. A checagem de links internos literais não encontrou destinos sem rota. URLs dinâmicas e ações em tempo de execução não são cobertas por essa checagem.
 - Verificação estática: formulários e botões sem ação, escopo das consultas, estados de carregamento, tratamento de avaliações, navegação responsiva e `tsc --noEmit` (aprovado).
 - Verificação visual no site publicado: navegação principal do aluno, páginas públicas e telas de acesso em largura móvel; portal do aluno também em largura intermediária e desktop. As rotas secundárias do aluno foram abertas em uma janela Edge de 1105 px com zoom de 125% (largura CSS aproximada de 884 px). Nenhum formulário foi enviado e nenhum pagamento foi iniciado.
@@ -58,7 +60,9 @@ O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 p
 
 ## Riscos ainda sem prova suficiente
 
-- A reclamação de acesso a dados de outros alunos é prioritária. As regras locais em `firestore.rules` restringem acesso por UID e vínculo, mas não foi verificado que são as regras implantadas nem testado o caso com duas contas independentes. Não afirmar que o vazamento está corrigido.
+- A reclamação de acesso a dados de outros alunos é prioritária. As regras implantadas em 20/12/2026 coincidem com `firestore.rules` e restringem `users/{uid}` por UID e vínculo; o caso com duas contas independentes ainda não foi testado. Não afirmar que o vazamento está corrigido.
+- Em `firestore.rules`, `canAccessOwnerData` autoriza documentos com `uid` **ou** `userId` acessível (linhas 152–159), e a atualização de `treinos` confere apenas o proprietário do documento anterior (linhas 341–349). Testar registros com ambos os campos divergentes e a mudança dos campos de proprietário; não há prova de exploração ou vazamento no site.
+- Em `firestore.rules`, um participante pode atualizar o documento da conversa sem limitar a alteração da lista `participants` (linhas 420–435). Testar se adicionar um participante dá acesso a mensagens anteriores e definir quem pode alterar a lista. Nenhuma conversa de outra conta foi acessada nesta auditoria.
 - As páginas internas de personal, academia e administrador passaram apenas pela inspeção de código. É preciso abrir cada área com o papel correspondente para avaliar hierarquia visual, vazios, erros e ações no navegador.
 - O inventário de rotas e o `tsc` aprovado não comprovam qualidade visual, gravação no Firebase ou pagamento real.
 
@@ -96,7 +100,7 @@ O chat e o documento foram abertos por links de registros existentes na própria
 
 ## Ordem de trabalho sugerida
 
-1. **Integridade e acesso:** validar as regras implantadas e o isolamento entre alunos; corrigir destino da avaliação e leitura de documentos; unificar status e impedir indicadores inválidos.
+1. **Integridade e acesso:** testar o isolamento entre alunos nas regras implantadas, inclusive registros com `uid`/`userId` divergentes e participantes de conversas; corrigir destino da avaliação e leitura de documentos; unificar status e impedir indicadores inválidos.
 2. **Fluxos principais:** revisar com conta de personal Alunos, criação/edição de Treinos, Avaliações, Agenda, Documentos e Financeiro; preservar as séries individuais ao reabrir e editar treinos; concluir controles sem ação e estados de erro/carregamento.
 3. **Experiência por tamanho e papel:** corrigir menu entre 641 e 999 px, agenda, financeiro, conteúdo dirigido ao papel, Assinatura e apresentação de Treinos; verificar claro/escuro em celular e desktop.
 4. **Cobertura restante:** percorrer as telas de academia e administrador, inclusive dados vazios e populados, verificar totais além dos limites atuais de consulta, registrar achados por rota e repetir a revisão no site publicado após qualquer correção.
