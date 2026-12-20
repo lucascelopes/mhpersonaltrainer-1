@@ -4,6 +4,8 @@
 
 Base examinada: `841bf5bb6bf4e7a9d483ec9d891143de3f061cfc` (`codex/progress-redesign-20261218`). Este documento registra achados, não alterações no produto.
 
+Revalidação em 20/12/2026: o Firebase CLI autenticado informou que o canal `live` do site `profissions-2746d` teve sua última publicação em 19/12/2026 às 11:39:16. A base examinada foi registrada às 11:38:58 do mesmo dia. A proximidade dos horários é consistente com a publicação, mas o canal não informa o hash Git do artefato; por isso os achados de código continuam referidos à base acima e os visuais à sessão publicada observada.
+
 - Inventário estático: 104 páginas Next.js, sendo 86 internas, 11 de acesso e 7 públicas. A checagem de links internos literais não encontrou destinos sem rota. URLs dinâmicas e ações em tempo de execução não são cobertas por essa checagem.
 - Verificação estática: formulários e botões sem ação, escopo das consultas, estados de carregamento, tratamento de avaliações, navegação responsiva e `tsc --noEmit` (aprovado).
 - Verificação visual no site publicado: navegação principal do aluno, páginas públicas e telas de acesso em largura móvel; portal do aluno também em largura intermediária e desktop. As rotas secundárias do aluno foram abertas em uma janela Edge de 1105 px com zoom de 125% (largura CSS aproximada de 884 px). Nenhum formulário foi enviado e nenhum pagamento foi iniciado.
