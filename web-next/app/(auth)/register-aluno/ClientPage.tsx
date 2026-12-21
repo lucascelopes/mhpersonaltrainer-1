@@ -5,16 +5,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import type { User } from '@/lib/types/user';
+import { parsePersonalInviteCode } from '@/lib/services/personalInvite';
 import styles from '../responsive-auth.module.css';
-
-const parsePersonalCode = (value: string) => {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (!/^\d+$/.test(trimmed)) return null;
-  const numeric = Number(trimmed);
-  if (!Number.isSafeInteger(numeric) || numeric <= 0) return null;
-  return numeric;
-};
 
 export default function RegisterAlunoPage() {
   const { register, isAuthenticated } = useAuth();
@@ -60,7 +52,7 @@ export default function RegisterAlunoPage() {
       setError('As senhas não coincidem.');
       return false;
     }
-    if (personalCode.trim() && parsePersonalCode(personalCode) === null) {
+    if (personalCode.trim() && parsePersonalInviteCode(personalCode) === null) {
       setError('Código do personal inválido.');
       return false;
     }
@@ -72,7 +64,7 @@ export default function RegisterAlunoPage() {
     event.preventDefault();
     if (!validate()) return;
     setLoading(true);
-    const codigoPersonal = parsePersonalCode(personalCode);
+    const codigoPersonal = parsePersonalInviteCode(personalCode);
     const extraData: Partial<User> = {
       alunoDesde: new Date(),
     };

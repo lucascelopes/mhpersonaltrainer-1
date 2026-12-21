@@ -1788,7 +1788,10 @@ export default function StudentsPage() {
       setInviteLink('');
       return;
     }
-    setInviteLink(buildInviteLink(appInviteBase, personalCode));
+    const base = process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true'
+      ? `${window.location.origin}/invite`
+      : appInviteBase;
+    setInviteLink(buildInviteLink(base, personalCode));
   }, [appInviteBase, isAdminInstagramMode, isPersonal, personalCode]);
 
   useEffect(() => {

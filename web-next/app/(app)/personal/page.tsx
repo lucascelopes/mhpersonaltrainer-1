@@ -20,8 +20,8 @@ export default function PersonalPage() {
           <p className="subtle" style={{ marginTop: 8 }}>Como alunos veem voce.</p>
         </Link>
         <Link href="/personal/change-code" className="card">
-          <h3>Codigo do personal</h3>
-          <p className="subtle" style={{ marginTop: 8 }}>Atualize seu codigo.</p>
+          <h3>Código de convite</h3>
+          <p className="subtle" style={{ marginTop: 8 }}>Consulte o código para convidar alunos.</p>
         </Link>
       </div>
     </PageShell>

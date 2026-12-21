@@ -63,20 +63,27 @@ async function findPersonal(db, code) {
   return null;
 }
 
-async function linkedStudentCount(read, db, code, personalId) {
+async function linkedStudentCount(read, db, code, personalId, excludeStudentId) {
   const query = db.collection('users').where('codigoPersonal', 'in', code.variants);
   const snapshot = await read(query);
   return snapshot.docs.filter((snap) => {
-    if (snap.id === personalId) return false;
+    if (snap.id === personalId || snap.id === excludeStudentId) return false;
     const data = snap.data() || {};
     return !enabled(data.admin) && !enabled(data.academyAccount) && !enabled(data.professorAccount);
   }).length;
 }
 
+function requireInviteAvailable(personal) {
+  if (!personal) throw new functions.https.HttpsError('not-found', 'Personal não encontrado.');
+  if (enabled(personal.data.acessoSuspenso)) {
+    throw new functions.https.HttpsError('failed-precondition', 'Este personal está com o acesso suspenso e o convite está indisponível.');
+  }
+}
+
 async function previewPersonalInvite(data) {
   const code = parseCode(data?.code);
   const personal = await findPersonal(getFirestore(), code);
-  if (!personal) throw new functions.https.HttpsError('not-found', 'Personal não encontrado.');
+  requireInviteAvailable(personal);
   return {
     displayName: cleanText(personal.data.display_name || personal.data.displayName, 'Personal'),
     specialization: cleanText(personal.data.especializacao, 'Personal trainer', 60),
@@ -99,8 +106,7 @@ async function registerStudentWithInvite(data) {
 
   const db = getFirestore();
   const personal = await findPersonal(db, code);
-  if (!personal) throw new functions.https.HttpsError('not-found', 'Personal não encontrado.');
-  const personalName = cleanText(personal.data.display_name || personal.data.displayName, 'Personal');
+  requireInviteAvailable(personal);
   if (!isPremium(personal.data)) {
     const current = await linkedStudentCount((query) => query.get(), db, code, personal.userRef.id);
     if (current >= FREE_STUDENT_LIMIT) {
@@ -139,6 +145,7 @@ async function registerStudentWithInvite(data) {
         display_name: name,
         created_time: FieldValue.serverTimestamp(),
         last_active_time: FieldValue.serverTimestamp(),
+        accountType: 'aluno',
         professorAccount: false,
         academyAccount: false,
         admin: false,
@@ -147,14 +154,15 @@ async function registerStudentWithInvite(data) {
         acessoSuspenso: false,
         codigoPersonal: code.numeric,
         personalAccountId: personal.userRef.id,
-        nameDoSeuPersonal: personalName,
+        nameDoSeuPersonal: cleanText(personalData.display_name || personalData.displayName, 'Personal'),
       });
       transaction.update(personal.userRef, { inviteRosterVersion: FieldValue.increment(1) });
     });
     return { created: true };
   } catch (error) {
     const linked = await db.collection('users').doc(account.uid).get().catch(() => null);
-    if (linked?.exists && linked.data()?.email === email && linked.data()?.codigoPersonal === code.numeric) {
+    if (linked?.exists && linked.data()?.email === email && linked.data()?.codigoPersonal === code.numeric &&
+        linked.data()?.personalAccountId === personal.userRef.id) {
       return { created: true };
     }
     try {
@@ -172,7 +180,7 @@ async function claimPersonalInvite(data, context) {
   const code = parseCode(data?.code);
   const db = getFirestore();
   const personal = await findPersonal(db, code);
-  if (!personal) throw new functions.https.HttpsError('not-found', 'Personal não encontrado.');
+  requireInviteAvailable(personal);
   const studentRef = db.collection('users').doc(uid);
 
   await db.runTransaction(async (transaction) => {
@@ -183,12 +191,15 @@ async function claimPersonalInvite(data, context) {
     }
     if (!studentSnap.exists) throw new functions.https.HttpsError('failed-precondition', 'Cadastro do aluno não encontrado.');
     const student = studentSnap.data() || {};
-    if (enabled(student.admin) || enabled(student.academyAccount) || enabled(student.professorAccount)) {
+    if (enabled(student.admin) || enabled(student.academyAccount) || student.accountType === 'academy' || isPersonalRole(student)) {
       throw new functions.https.HttpsError('permission-denied', 'Este convite é exclusivo para alunos.');
     }
-    if (code.variants.includes(student.codigoPersonal) && student.personalAccountId === personal.userRef.id && !enabled(student.acessoSuspenso)) return;
+    if (enabled(student.acessoSuspenso)) {
+      throw new functions.https.HttpsError('failed-precondition', 'Seu acesso está suspenso. Fale com o suporte para verificar sua conta.');
+    }
+    if (code.variants.includes(student.codigoPersonal) && student.personalAccountId === personal.userRef.id) return;
     if (!isPremium(personalData)) {
-      const current = await linkedStudentCount((query) => transaction.get(query), db, code, personal.userRef.id);
+      const current = await linkedStudentCount((query) => transaction.get(query), db, code, personal.userRef.id, uid);
       if (current >= FREE_STUDENT_LIMIT) {
         throw new functions.https.HttpsError('resource-exhausted', 'Este personal atingiu o limite de alunos do plano gratuito.');
       }
@@ -197,7 +208,6 @@ async function claimPersonalInvite(data, context) {
       codigoPersonal: code.numeric,
       personalAccountId: personal.userRef.id,
       nameDoSeuPersonal: cleanText(personalData.display_name || personalData.displayName, 'Personal'),
-      acessoSuspenso: false,
     });
     transaction.update(personal.userRef, { inviteRosterVersion: FieldValue.increment(1) });
   });
@@ -332,7 +342,7 @@ async function verifyInviteOwner(transaction, personal, code) {
   const ownerSnap = await transaction.get(personal.userRef);
   if (!ownerSnap.exists) return null;
   const owner = ownerSnap.data() || {};
-  if (enabled(owner.admin) || hasOwnStudentLink(owner)) return null;
+  if (enabled(owner.admin) || enabled(owner.acessoSuspenso) || hasOwnStudentLink(owner)) return null;
   if (personal.sourceRef.path === personal.userRef.path) {
     return isPersonalRole(owner) && code.variants.includes(owner.codigoPersonal) ? owner : null;
   }
