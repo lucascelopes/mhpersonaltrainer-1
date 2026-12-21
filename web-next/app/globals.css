@@ -5539,6 +5539,23 @@
     margin-block: 4px;
   }
 
+  .student-eval-questions {
+    display: grid;
+    gap: 12px;
+    padding-inline-start: 1.4rem;
+  }
+
+  .student-eval-questions li {
+    padding-block: 8px;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+    overflow-wrap: anywhere;
+  }
+
+  .student-eval-questions p {
+    margin: 4px 0 0;
+    white-space: pre-wrap;
+  }
+
   .workout-set-list {
     display: grid;
     gap: 6px;

@@ -12,7 +12,8 @@ import {
   getEvaluationStatusLabel,
   getEvaluationTypeLabel,
 } from '@/lib/services/evaluations';
-import type { EvaluationStatus, EvaluationType } from '@/lib/types/evaluation';
+import { getEvaluationDate, resolveEvaluationStatus } from '@/lib/evaluationStatus';
+import type { EvaluationType } from '@/lib/types/evaluation';
 
 interface EvaluationRow {
   id: string;
@@ -67,29 +68,6 @@ const evaluationAreas = [
   },
 ];
 
-const toDateValue = (value?: any) => {
-  if (!value) return null;
-  if (typeof value?.toDate === 'function') return value.toDate();
-  if (value instanceof Date) return value;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
-
-const normalizeStatus = (status?: string): EvaluationStatus => {
-  const options: EvaluationStatus[] = [
-    'pendente',
-    'agendada',
-    'em_andamento',
-    'concluida',
-    'cancelada',
-    'nao_realizada',
-  ];
-  if (status && options.includes(status as EvaluationStatus)) {
-    return status as EvaluationStatus;
-  }
-  return 'pendente';
-};
-
 export default function EvaluationsPage() {
   const { userId } = useUserScope();
   const router = useRouter();
@@ -120,7 +98,7 @@ export default function EvaluationsPage() {
           const dateValue = row.prazoResposta ?? row.date ?? row.createdAt ?? row.data;
           const dateLabel = dateValue ? formatDate(dateValue) : '-';
           const detail = row.prazoResposta ? `Prazo: ${dateLabel}` : `Criada em ${dateLabel}`;
-          const status = normalizeStatus(row.status);
+          const status = resolveEvaluationStatus(collection.type, row);
           return {
             id: `${collection.type}-${row.id}`,
             type: collection.type,
@@ -129,7 +107,7 @@ export default function EvaluationsPage() {
             statusLabel: getEvaluationStatusLabel(status),
             statusColor: getEvaluationStatusColor(status),
             detail,
-            date: toDateValue(dateValue),
+            date: getEvaluationDate(dateValue),
             dateLabel,
             href: `/evaluations/${row.id}?type=${collection.type}`,
           };
@@ -143,6 +121,10 @@ export default function EvaluationsPage() {
     return evaluationItems.filter((item) => item.type === selectedFilter);
   }, [evaluationItems, selectedFilter]);
 
+  const queried = { online, postural, personalizada, fisica };
+  const relevant = selectedFilter === 'all' ? Object.values(queried) : [queried[selectedFilter]];
+  const loading = relevant.some((query) => query.loading);
+  const error = relevant.some((query) => query.error);
   const totalCount = evaluationItems.length;
   const latestEvaluation = evaluationItems[0];
   const handleAssistantPrompt = (prompt: string) => {
@@ -178,7 +160,8 @@ export default function EvaluationsPage() {
           ))}
         </div>
 
-        <div className="student-eval-list">
+        <div className="student-eval-list" aria-busy={loading}>
+          {error && <p className="student-empty-state" role="status">Não foi possível atualizar todas as avaliações. Atualize a página para tentar novamente.</p>}
           {!userId ? (
             <div className="student-empty-state">
               <p>Entre na sua conta para ver as avaliacoes.</p>
@@ -206,9 +189,11 @@ export default function EvaluationsPage() {
                 <span className="student-eval-arrow">›</span>
               </Link>
             ))
-          ) : (
+          ) : loading ? (
+            <p className="student-empty-state" role="status">Buscando avaliações…</p>
+          ) : error ? null : (
             <div className="student-empty-state">
-              <p>Nenhuma avaliacao encontrada.</p>
+              <p>Nenhuma avaliação encontrada.</p>
               <Link href="/chat" className="student-inline-button">
                 Falar com personal
               </Link>
@@ -387,6 +372,10 @@ export default function EvaluationsPage() {
                 </li>
               ))}
             </ul>
+          ) : loading ? (
+            <p className="subtle" role="status">Buscando avaliações…</p>
+          ) : error ? (
+            <p className="subtle" role="alert">Não foi possível carregar as avaliações.</p>
           ) : (
             <div className="portal-empty">
               <strong>Nenhuma avaliacao encontrada.</strong>

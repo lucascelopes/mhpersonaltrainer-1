@@ -6,7 +6,9 @@ import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { useAuth } from '@/lib/auth';
 import { useCollectionData, useUserScope } from '@/lib/firestoreHooks';
-import type { EvaluationStatus, EvaluationType } from '@/lib/types/evaluation';
+import { resolveEvaluationStatus } from '@/lib/evaluationStatus';
+import { getEvaluationStatusColor, getEvaluationStatusLabel } from '@/lib/services/evaluations';
+import type { EvaluationType } from '@/lib/types/evaluation';
 import mobileStyles from '../evaluationMobile.module.css';
 
 interface EvaluationRow {
@@ -43,26 +45,6 @@ const typeLabels: Record<EvaluationType, string> = {
   postural: 'Postural',
   fisica: 'Física',
 };
-
-const statusLabels: Record<EvaluationStatus, string> = {
-  pendente: 'Pendente',
-  agendada: 'Agendada',
-  em_andamento: 'Em andamento',
-  concluida: 'Concluída',
-  cancelada: 'Cancelada',
-  nao_realizada: 'Não realizada',
-};
-
-const statusColors: Record<EvaluationStatus, string> = {
-  pendente: '#6c757d',
-  agendada: '#5bc0de',
-  em_andamento: '#4361ee',
-  concluida: '#2f855a',
-  cancelada: '#d9534f',
-  nao_realizada: '#b7791f',
-};
-
-const evaluationStatuses = Object.keys(statusLabels) as EvaluationStatus[];
 
 function toDate(value: unknown): Date | null {
   if (value && typeof (value as { toDate?: unknown }).toDate === 'function') {
@@ -127,9 +109,7 @@ export default function UltimaAvaliacaoPage() {
   const latest = evaluations[0];
   const loading = online.loading || postural.loading || personalizada.loading || fisica.loading;
   const error = online.error || postural.error || personalizada.error || fisica.error;
-  const status = latest && evaluationStatuses.includes(latest.status as EvaluationStatus)
-    ? latest.status as EvaluationStatus
-    : null;
+  const status = latest ? resolveEvaluationStatus(latest.type, latest) : null;
   const bodyComposition = latest?.composicaoCorporal;
   const metrics = latest ? [
     { label: 'Peso', value: metricValue(latest.peso, bodyComposition?.peso), unit: 'kg' },
@@ -163,9 +143,9 @@ export default function UltimaAvaliacaoPage() {
             {status && latest && (
               <span
                 className="student-eval-status"
-                style={{ backgroundColor: `${statusColors[status]}1F`, color: statusColors[status] }}
+                style={{ backgroundColor: `${getEvaluationStatusColor(status)}1F`, color: getEvaluationStatusColor(status) }}
               >
-                {statusLabels[status]}
+                {getEvaluationStatusLabel(status)}
               </span>
             )}
           </div>

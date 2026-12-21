@@ -1,3 +1,4 @@
+import { resolveEvaluationStatus } from '@/lib/evaluationStatus';
 import {
   collection,
   collectionGroup,
@@ -200,29 +201,6 @@ const resolveDate = (data: DocumentData): Date =>
   coerceDate(data.dateForAvaliacaoPostural) ||
   coerceDate(data.dataAvaliacao) ||
   new Date();
-
-const resolveStatus = (data: DocumentData): EvaluationStatus => {
-  if (data.status) {
-    const normalized = String(data.status).toLowerCase().replace(/\s+/g, '_');
-    if (
-      normalized === 'pendente' ||
-      normalized === 'agendada' ||
-      normalized === 'em_andamento' ||
-      normalized === 'concluida' ||
-      normalized === 'cancelada' ||
-      normalized === 'nao_realizada'
-    ) {
-      return normalized as EvaluationStatus;
-    }
-  }
-  if (data.naoRealizada === true || data.nao_realizada === true) {
-    return 'nao_realizada';
-  }
-  if (data.terminou === true || data.feita === true || data.concluida === true) {
-    return 'concluida';
-  }
-  return 'concluida';
-};
 
 const resolveUserId = (data: DocumentData, fallback?: string): string =>
   String(data.uid || data.userId || fallback || '');
@@ -458,7 +436,7 @@ const mapEvaluationDoc = (
     userId: resolveUserId(data, fallbackUserId),
     personalId: resolvePersonalId(data),
     date: resolveDate(data),
-    status: resolveStatus(data),
+    status: resolveEvaluationStatus(type, { ...data, respostas: respostas ?? data.respostas }),
     createdAt: resolveDate(data),
     updatedAt: coerceDate(data.updatedAt) || undefined,
   };
@@ -598,31 +576,6 @@ async function fetchCollectionByUser(
   return evaluations;
 }
 
-const isPersonalizedOverdue = (evaluation: PhysicalEvaluation): boolean => {
-  if (evaluation.type !== 'personalizada') return false;
-  const personalized = evaluation as PersonalizedEvaluation;
-  if (!personalized.prazoResposta) return false;
-  if (personalized.status === 'concluida' || personalized.status === 'nao_realizada') return false;
-  const answeredCount =
-    personalized.respostas?.filter((resposta) => {
-      if (resposta.resposta === undefined || resposta.resposta === null) return false;
-      if (typeof resposta.resposta === 'string') {
-        return resposta.resposta.trim().length > 0;
-      }
-      return true;
-    }).length || 0;
-  if (answeredCount > 0) return false;
-  return personalized.prazoResposta.getTime() < Date.now();
-};
-
-const applyPersonalizedOverdueStatus = (evaluation: PhysicalEvaluation): PhysicalEvaluation => {
-  if (!isPersonalizedOverdue(evaluation)) return evaluation;
-  return {
-    ...evaluation,
-    status: 'nao_realizada',
-  };
-};
-
 async function fetchLegacyCollectionByUser(
   userId: string,
   type: EvaluationType
@@ -673,7 +626,7 @@ export async function fetchEvaluations(
       unique.set(`${item.type}-${item.id}`, item);
     });
 
-    const merged = Array.from(unique.values()).map(applyPersonalizedOverdueStatus);
+    const merged = Array.from(unique.values());
     merged.sort((a, b) => b.date.getTime() - a.date.getTime());
 
     return { data: merged, error: null };
@@ -714,23 +667,19 @@ export async function fetchEvaluationById(
           const { perguntas, respostas } = await fetchPersonalizedQuestions(snapshot.id);
           const inline = buildInlinePersonalizedQuestions(snapshot.id, snapshot.data());
           return {
-            data: applyPersonalizedOverdueStatus(
-              mapEvaluationDoc(
-                type,
-                snapshot.id,
-                snapshot.data(),
-                userId,
-                perguntas.length ? perguntas : inline.perguntas,
-                respostas.length ? respostas : inline.respostas
-              )
+            data: mapEvaluationDoc(
+              type,
+              snapshot.id,
+              snapshot.data(),
+              userId,
+              perguntas.length ? perguntas : inline.perguntas,
+              respostas.length ? respostas : inline.respostas
             ),
             error: null,
           };
         }
         return {
-          data: applyPersonalizedOverdueStatus(
-            mapEvaluationDoc(type, snapshot.id, snapshot.data(), userId)
-          ),
+          data: mapEvaluationDoc(type, snapshot.id, snapshot.data(), userId),
           error: null,
         };
       }
@@ -748,9 +697,7 @@ export async function fetchEvaluationById(
     }
 
     return {
-      data: applyPersonalizedOverdueStatus(
-        mapEvaluationDoc(type, legacySnapshot.id, legacySnapshot.data(), userId)
-      ),
+      data: mapEvaluationDoc(type, legacySnapshot.id, legacySnapshot.data(), userId),
       error: null,
     };
   } catch (error: any) {

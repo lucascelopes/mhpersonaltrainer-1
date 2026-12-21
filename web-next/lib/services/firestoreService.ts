@@ -64,6 +64,7 @@ export interface Avaliacao {
   gorduraCorporal?: number;
   imc?: number;
   observacoes?: string;
+  status?: import('@/lib/types/evaluation').EvaluationStatus;
 }
 
 export interface PersonalAccount {
@@ -576,6 +577,7 @@ async function getAvaliacoesDoAluno(uid: string, fallback: Avaliacao[] = []): Pr
       id: evaluation.id,
       tipo: evaluation.type,
       data: evaluation.date,
+      status: evaluation.status,
       peso: 'peso' in evaluation ? getNumber((evaluation as { peso?: unknown }).peso) : undefined,
       altura: 'altura' in evaluation ? getNumber((evaluation as { altura?: unknown }).altura) : undefined,
       gorduraCorporal:

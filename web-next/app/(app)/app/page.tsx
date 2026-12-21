@@ -9,10 +9,10 @@ import { formatDate } from '@/lib/firestoreHooks';
 import { useAdminDashboardData } from '@/lib/hooks/useAdminDashboardData';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from '@/lib/services/ai';
-import { fetchEvaluationsForStudents, getEvaluationTypeLabel } from '@/lib/services/evaluations';
+import { fetchEvaluationsForStudents, getEvaluationStatusLabel, getEvaluationTypeLabel } from '@/lib/services/evaluations';
 import { firestoreService, type PersonalAccount, type Treino } from '@/lib/services/firestoreService';
 import { fetchUserWorkouts } from '@/lib/services/workouts';
-import type { PhysicalEvaluation, PersonalizedEvaluation } from '@/lib/types/evaluation';
+import type { EvaluationType, PhysicalEvaluation, PersonalizedEvaluation } from '@/lib/types/evaluation';
 import { getCachedDashboard, rememberDashboard, type RecentWorkoutSummary, type UpcomingEvaluationSummary } from '@/lib/dashboardCache';
 
 const normalizeWeekday = (value: string) =>
@@ -943,7 +943,7 @@ export default function DashboardPage() {
     const ultimaAvaliacao = sortedEvaluations[0] || null;
     const ultimaAvaliacaoData = ultimaAvaliacao ? toDate(ultimaAvaliacao.data) : null;
     const ultimaAvaliacaoLabel = ultimaAvaliacao
-      ? getEvaluationTypeLabel(ultimaAvaliacao.tipo as any)
+      ? getEvaluationTypeLabel(ultimaAvaliacao.tipo as EvaluationType)
       : '';
 
     return (
@@ -1170,7 +1170,7 @@ export default function DashboardPage() {
 
         <section className="student-section">
           <div className="student-section-header">
-            <h2>Ultima avaliacao fisica</h2>
+            <h2>Última avaliação</h2>
             <Link href="/evaluations" className="student-link">
               Ver todas
             </Link>
@@ -1184,7 +1184,8 @@ export default function DashboardPage() {
                 <div className="student-eval-info">
                   <strong>{ultimaAvaliacaoLabel}</strong>
                   <span>
-                    Realizada em {ultimaAvaliacaoData ? formatDate(ultimaAvaliacaoData) : '-'}
+                    {ultimaAvaliacao.status ? getEvaluationStatusLabel(ultimaAvaliacao.status) : 'Registrada'}
+                    {ultimaAvaliacaoData ? ` · ${formatDate(ultimaAvaliacaoData)}` : ''}
                   </span>
                 </div>
               </div>
@@ -1211,9 +1212,9 @@ export default function DashboardPage() {
             </Link>
           ) : (
             <div className="student-empty-state">
-              <p>Nenhuma avaliacao registrada ainda.</p>
-              <Link href="/evaluations/create" className="student-inline-button">
-                Fazer avaliacao
+              <p>Nenhuma avaliação disponível ainda.</p>
+              <Link href="/chat" className="student-inline-button">
+                Falar com personal
               </Link>
             </div>
           )}

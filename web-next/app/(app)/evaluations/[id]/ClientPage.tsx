@@ -6,6 +6,7 @@ import mobileStyles from '../evaluationMobile.module.css';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { formatDate, useUserScope } from '@/lib/firestoreHooks';
+import { hasEvaluationAnswer } from '@/lib/evaluationStatus';
 import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import {
   fetchEvaluationById,
@@ -34,10 +35,10 @@ const formatMetric = (value?: number, suffix?: string) =>
     ? `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(value)}${suffix ? ` ${suffix}` : ''}`
     : '-';
 
-const hasAnswerValue = (value: EvaluationAnswer['resposta']) => {
-  if (value === null || value === undefined) return false;
-  if (typeof value === 'string') return value.trim().length > 0;
-  return true;
+const formatAnswer = (value: EvaluationAnswer['resposta'] | undefined) => {
+  if (!hasEvaluationAnswer(value)) return 'Sem resposta';
+  if (typeof value === 'boolean') return value ? 'Sim' : 'Não';
+  return String(value);
 };
 
 const mapCircumferenceEntries = (circunferencias?: Circumferences) => {
@@ -187,7 +188,7 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   );
 
   const personalizedAnswered = personalizedData
-    ? personalizedData.respostas?.filter((item) => hasAnswerValue(item.resposta)).length || 0
+    ? personalizedData.respostas?.filter((item) => hasEvaluationAnswer(item.resposta)).length || 0
     : 0;
   const personalizedQuestions = personalizedData?.perguntas?.length || 0;
 
@@ -313,6 +314,23 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
           {personalizedData.resultado && (
             <p className="student-eval-detail-note">{personalizedData.resultado}</p>
           )}
+          {personalizedQuestions > 0 && (
+            <ol className="student-eval-questions">
+              {personalizedData.perguntas.map((question) => {
+                const answer = personalizedData.respostas?.find((item) => item.questionId === question.id);
+                return (
+                  <li key={question.id}>
+                    <strong>{question.pergunta}</strong>
+                    <p>{formatAnswer(answer?.resposta)}</p>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {personalizedData.status === 'nao_realizada' && personalizedData.prazoResposta
+            && personalizedData.prazoResposta.getTime() < Date.now() && (
+              <p className="student-eval-detail-note">O prazo para responder foi encerrado.</p>
+            )}
           {!!personalizedData.recomendacoes?.length && (
             <div className="student-eval-detail-tags">
               {personalizedData.recomendacoes.slice(0, 8).map((item, index) => (

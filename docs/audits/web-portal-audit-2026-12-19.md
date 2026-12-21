@@ -29,6 +29,8 @@ Para WEB-19, a gravação de treinos atribuídos agora usa um objeto por exercí
 
 Na tela de Treinos, as listas já disponíveis são exibidas durante a atualização em segundo plano. A lista do aluno não informa que está vazia enquanto aguarda a resposta, e cada cartão usa a duração cadastrada. No painel do personal, o plano semanal e os treinos recentes usam a lista já disponível enquanto consultam o Firebase. Em Criar treino, o seletor permite usar as opções locais e confirma o vínculo ao salvar se a lista ainda estiver sendo verificada. A sessão de aluno no Edge local apresentou a lista e os cartões com a duração corrigida. Falta verificar a recuperação de falhas no navegador e o fluxo com uma sessão de personal.
 
+Em Avaliações, lista, resumo e detalhe passaram a compartilhar a interpretação do estado e do prazo. O início do aluno apresenta o estado da avaliação em vez de assumir que ela foi realizada. O detalhe personalizado lista perguntas e respostas existentes e informa quando o prazo passou. O envio de respostas em avaliações abertas e a comparação de registros antigos que guardam respostas somente em subcoleções ainda precisam de revisão.
+
 ## Achados confirmados
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |
