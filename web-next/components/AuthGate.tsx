@@ -6,6 +6,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '@/lib/auth';
 import { db } from '@/lib/firebaseClient';
 import PortalLoading from '@/components/PortalLoading';
+import styles from './AuthGate.module.css';
 
 export default function AuthGate({ children }: { children: ReactNode }) {
   const { user, isAuthenticated, isLoading, role, logout } = useAuth();
@@ -57,10 +58,15 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const suspended = accessRecord?.uid === uid ? accessRecord?.suspended : user?.acessoSuspenso;
   if (suspended) {
     return (
-      <main className="container" style={{ maxWidth: '36rem', padding: '64px 16px' }}>
-        <section className="card" aria-labelledby="suspended-account-heading">
+      <main className={styles.accessNotice}>
+        <section className={`card ${styles.accessCard}`} aria-labelledby="suspended-account-heading">
           <h1 id="suspended-account-heading">Acesso suspenso</h1>
-          <p>Seu acesso ao portal está suspenso. Entre em contato com o responsável pela sua conta para pedir a reativação.</p>
+          <p>
+            {role === 'aluno'
+              ? 'Entre em contato com seu personal ou com a academia responsável pela sua conta para pedir a reativação.'
+              : 'Entre em contato com o responsável pela sua conta para pedir a reativação.'}
+          </p>
+          <p className="subtle">Se o acesso for reativado, o portal volta a abrir nesta tela.</p>
           <button type="button" className="button secondary" onClick={() => void logout()}>Sair da conta</button>
         </section>
       </main>

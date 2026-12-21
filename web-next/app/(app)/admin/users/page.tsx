@@ -55,6 +55,7 @@ function AdminUsersContent() {
   const { data, loading, error } = useCollectionData<RawUserRow>(['users']);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | UserRow['role']>('all');
+  const [accessFilter, setAccessFilter] = useState<'all' | UserRow['status']>('all');
   const { savingId, feedback, canChangeStatus, changeStatus } = useAdminAccountStatus();
   const [sheetUser, setSheetUser] = useState<AdminUserSheetSeed | null>(null);
 
@@ -87,6 +88,7 @@ function AdminUsersContent() {
     const term = search.trim().toLowerCase();
     return rows.filter((row) => {
       if (roleFilter !== 'all' && row.role !== roleFilter) return false;
+      if (accessFilter !== 'all' && row.status !== accessFilter) return false;
       if (!term) return true;
       return (
         row.displayName.toLowerCase().includes(term) ||
@@ -94,7 +96,7 @@ function AdminUsersContent() {
         row.id.toLowerCase().includes(term)
       );
     });
-  }, [rows, search, roleFilter]);
+  }, [rows, search, roleFilter, accessFilter]);
 
   const counts = useMemo(() => {
     const base = { total: rows.length, admins: 0, academias: 0, personals: 0, alunos: 0, suspensos: 0 };
@@ -176,14 +178,12 @@ function AdminUsersContent() {
                 onChange={(event) => setSearch(event.target.value)}
                 aria-label="Buscar usuário por nome, e-mail ou UID"
                 placeholder="Buscar usuário"
-                style={{ padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
               />
               <select
                 className={styles.roleSelect}
                 aria-label="Filtrar por perfil"
                 value={roleFilter}
                 onChange={(event) => setRoleFilter(event.target.value as typeof roleFilter)}
-                style={{ padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
               >
                 <option value="all">Todos os perfis</option>
                 <option value="admin">Admin</option>
@@ -191,10 +191,20 @@ function AdminUsersContent() {
                 <option value="personal">Personal</option>
                 <option value="aluno">Aluno</option>
               </select>
+              <select
+                className={styles.roleSelect}
+                aria-label="Filtrar por acesso"
+                value={accessFilter}
+                onChange={(event) => setAccessFilter(event.target.value as typeof accessFilter)}
+              >
+                <option value="all">Todos os acessos</option>
+                <option value="ativo">Ativos</option>
+                <option value="suspenso">Suspensos</option>
+              </select>
             </div>
           </div>
           <p className="subtle" style={{ marginTop: 12 }}>
-            Mostrando {filteredRows.length} de {rows.length} usuários.
+            Mostrando {filteredRows.length} de {rows.length} {rows.length === 1 ? 'usuário' : 'usuários'}.
           </p>
           {feedback && (
             <p className="subtle" role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>

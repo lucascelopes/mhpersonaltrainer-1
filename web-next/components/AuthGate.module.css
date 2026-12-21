@@ -1,0 +1,24 @@
+.accessNotice {
+  width: min(100%, 36rem);
+  margin-inline: auto;
+  padding: clamp(24px, 8vw, 64px) 16px;
+}
+
+.accessCard {
+  display: grid;
+  gap: 14px;
+}
+
+.accessCard > :is(h1, p) {
+  margin: 0;
+}
+
+.accessCard > p {
+  line-height: 1.5;
+}
+
+.accessCard > button {
+  min-height: 48px;
+  margin-top: 4px;
+  justify-self: start;
+}
