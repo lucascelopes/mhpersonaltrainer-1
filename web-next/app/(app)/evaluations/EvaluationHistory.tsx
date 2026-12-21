@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { formatDate, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
@@ -36,46 +36,24 @@ const filterOptions: Array<{ id: FilterId; label: string }> = [
   { id: 'online', label: 'Online' },
   { id: 'postural', label: 'Postural' },
   { id: 'personalizada', label: 'Personalizada' },
-  { id: 'fisica', label: 'Fisica' },
+  { id: 'fisica', label: 'Física' },
 ];
 
 const evaluationAreas = [
-  {
-    title: 'Avaliacao online',
-    text: 'Medidas, fotos e observacoes para evolucao.',
-    href: '/evaluations/online',
-    type: 'online' as EvaluationType,
-  },
-  {
-    title: 'Avaliacao postural',
-    text: 'Fotos, observacoes e analise tecnica do aluno.',
-    href: '/evaluations/postural',
-    type: 'postural' as EvaluationType,
-  },
-  {
-    title: 'Avaliacao personalizada',
-    text: 'Questionarios, metas e feedback com o aluno.',
-    href: '/evaluations/personalizada',
-    type: 'personalizada' as EvaluationType,
-  },
-  {
-    title: 'Avaliacao fisica',
-    text: 'Medidas, composicao corporal e performance.',
-    href: '/evaluations/fisica',
-    type: 'fisica' as EvaluationType,
-  },
-  {
-    title: 'Ultima avaliacao',
-    text: 'Resumo rapido do ultimo registro.',
-    href: '/evaluations/ultima',
-    type: 'personalizada' as EvaluationType,
-    tag: 'Resumo',
-  },
+  { title: 'Avaliação online', text: 'Medidas e observações', href: '/evaluations/online' },
+  { title: 'Avaliação postural', text: 'Fotos e recomendações', href: '/evaluations/postural' },
+  { title: 'Avaliação personalizada', text: 'Questionários e devolutivas', href: '/evaluations/personalizada' },
+  { title: 'Avaliação física', text: 'Medidas e composição corporal', href: '/evaluations/fisica' },
+];
+
+const assistantPrompts = [
+  { label: 'Rascunho de avaliação postural', prompt: 'Ajude a organizar uma avaliação postural para aluno iniciante.' },
+  { label: 'Rascunho de avaliação física', prompt: 'Ajude a montar uma avaliação física com foco em força.' },
+  { label: 'Perguntas para questionário', prompt: 'Prepare perguntas para uma avaliação personalizada.' },
 ];
 
 export default function EvaluationHistory({ focus, tools }: { focus?: EvaluationType; tools?: ReactNode }) {
   const { userId: defaultUserId } = useUserScope();
-  const router = useRouter();
   const params = useSearchParams();
   const { role, user } = useAuth();
   const isStudent = role === 'aluno';
@@ -119,11 +97,6 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
   const [pickedFilter, setSelectedFilter] = useState<FilterId>('all');
   const selectedFilter = focus ?? pickedFilter;
   const title = focus ? `Avaliação ${getEvaluationTypeLabel(focus).toLowerCase()}` : 'Avaliações';
-  const assistantPrompts = [
-    'Crie uma avaliacao postural para aluno iniciante.',
-    'Monte uma avaliacao fisica com foco em forca.',
-    'Prepare perguntas para avaliacao personalizada.',
-  ];
 
   const evaluationItems = useMemo(() => {
     const collections: Array<{ type: EvaluationType; rows: EvaluationRow[] }> = [
@@ -164,24 +137,17 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
   }, [evaluationItems, selectedFilter]);
 
   const queried = { online, postural, personalizada, fisica };
-  const relevant = selectedFilter === 'all' ? Object.values(queried) : [queried[selectedFilter]];
+  const allQueries = Object.values(queried);
+  const relevant = selectedFilter === 'all' ? allQueries : [queried[selectedFilter]];
   const loading = relevant.some((query) => query.loading);
   const error = relevant.some((query) => query.error);
-  const totalCount = evaluationItems.length;
-  const latestEvaluation = evaluationItems[0];
-  const handleAssistantPrompt = (prompt: string) => {
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem('mh-assistant-prompt', prompt);
-    }
-    router.push('/ai/assistant');
-  };
+  const allLoaded = Boolean(userId) && allQueries.every((query) => !query.loading && !query.error);
 
   if (isStudent) {
     return (
       <section className="student-evaluations">
         <div className="student-eval-hero">
           <div>
-            {!focus && <p className="student-eval-kicker">Avaliações</p>}
             <h1>{focus ? title : 'Seu histórico de avaliações'}</h1>
             <p className="student-eval-sub">
               Acompanhe sua evolução e os registros enviados pelo personal.
@@ -195,6 +161,7 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
               <button
                 key={option.id}
                 type="button"
+                aria-pressed={selectedFilter === option.id}
                 className={`student-eval-chip${selectedFilter === option.id ? ' is-active' : ''}`}
                 onClick={() => setSelectedFilter(option.id)}
               >
@@ -208,7 +175,7 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
           {error && <p className="student-empty-state" role="status">Não foi possível atualizar todas as avaliações. Atualize a página para tentar novamente.</p>}
           {!userId ? (
             <div className="student-empty-state">
-              <p>Entre na sua conta para ver as avaliacoes.</p>
+              <p>Entre na sua conta para ver as avaliações.</p>
             </div>
           ) : filteredEvaluations.length ? (
             filteredEvaluations.map((item) => (
@@ -279,143 +246,46 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
               {roster.error && <p role="status">{roster.error} <button type="button" className="button secondary sm" onClick={roster.retry}>Atualizar lista</button></p>}
             </div>
           )}
-          {focus && <Link className="button" href={newEvaluationUrl}>Nova avaliação</Link>}
+          <div className={styles.historyActions}>
+            <Link className="button" href={newEvaluationUrl}>Nova avaliação</Link>
+            {userId && <Link className="button secondary" href={scopedUrl('/progress')}>Ver progresso</Link>}
+          </div>
         </div>
       )}
 
       <div className="evaluations-layout">
-        {!focus && (
-          <>
-            <div className="portal-card portal-card--highlight evaluations-hero">
-              <div className="evaluations-hero-copy">
-                <p className="portal-pill">Monitoramento completo</p>
-                <h2>Controle a evolucao do aluno com avaliacoes bem organizadas.</h2>
-                <p className="subtle">
-                  Centralize avaliacoes, acompanhe status e gere insights para orientar cada aluno.
-                </p>
-                <div className="evaluations-hero-actions">
-                  {canCreate && <Link href={newEvaluationUrl} className="button">Nova avaliação</Link>}
-                  <Link href="/progress" className="button secondary">
-                    Abrir progresso
-                  </Link>
-                </div>
-              </div>
-              <div className="portal-metrics evaluations-metrics">
-                <div className="portal-metric-card">
-                  <strong>{totalCount}</strong>
-                  <span>Total de avaliacoes</span>
-                </div>
-                <div className="portal-metric-card">
-                  <strong>{online.data.length}</strong>
-                  <span>Avaliacao online</span>
-                </div>
-                <div className="portal-metric-card">
-                  <strong>{postural.data.length}</strong>
-                  <span>Avaliacao postural</span>
-                </div>
-                <div className="portal-metric-card">
-                  <strong>{personalizada.data.length}</strong>
-                  <span>Avaliacao personalizada</span>
-                </div>
-                <div className="portal-metric-card">
-                  <strong>{fisica.data.length}</strong>
-                  <span>Avaliacao fisica</span>
-                </div>
-                <div className="portal-metric-card">
-                  <strong>{latestEvaluation ? formatDate(latestEvaluation.date) : '-'}</strong>
-                  <span>Ultima atualizacao</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="portal-grid portal-grid--2 evaluations-top-grid">
-              <div className="portal-card evaluations-filter-card">
-                <div className="evaluations-filter-header">
-                  <div>
-                    <h3>Filtrar avaliacoes</h3>
-                    <p className="subtle">Escolha o tipo para focar no que importa.</p>
-                  </div>
-                  {canCreate && <Link href={newEvaluationUrl} className="button secondary sm">Nova</Link>}
-                </div>
-                <div className="evaluations-filter-chips">
-                  {filterOptions.map((option) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className={`evaluation-chip${selectedFilter === option.id ? ' is-active' : ''}`}
-                      onClick={() => setSelectedFilter(option.id)}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="portal-card evaluations-assistant-card">
-                <div>
-                  <p className="pill">MH Assistente</p>
-                  <h3>Gere avaliacoes com IA</h3>
-                  <p className="subtle" style={{ marginTop: 6 }}>
-                    Descreva o objetivo e monte avaliacao personalizada em segundos.
-                  </p>
-                </div>
-                <div className="evaluations-assistant-actions">
-                  <button type="button" className="button" onClick={() => router.push('/ai/assistant')}>
-                    Abrir assistente
-                  </button>
-                  {canCreate && <Link href={newEvaluationUrl} className="button secondary">Criar manualmente</Link>}
-                </div>
-                <div className="evaluations-assistant-prompts">
-                  {assistantPrompts.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      className="evaluations-assistant-chip"
-                      onClick={() => handleAssistantPrompt(prompt)}
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="portal-card evaluations-areas">
-              <div className="evaluations-card-header">
-                <div>
-                  <h3>Tipos de avaliacao</h3>
-                  <p className="subtle">Acesse rapidamente cada fluxo de avaliacao.</p>
-                </div>
-              </div>
-              <div className="portal-grid portal-grid--2 evaluations-areas-grid">
-                {evaluationAreas.map((area) => (
-                  <Link key={area.title} href={scopedUrl(area.href)} className="evaluations-area-card">
-                    <span className="portal-pill">{area.tag || getEvaluationTypeLabel(area.type)}</span>
-                    <strong>{area.title}</strong>
-                    <span className="evaluations-area-text">{area.text}</span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-          </>
-        )}
-
-        <div className="portal-card evaluations-list-card">
+        <section className={`portal-card evaluations-list-card ${styles.historyList}`} aria-labelledby="evaluation-history-title" aria-busy={loading}>
           <div className="evaluations-card-header">
             <div>
-              <h3>{focus === 'personalizada' ? 'Questionários e respostas' : 'Histórico recente'}</h3>
-              <p className="subtle">
-                {selectedFilter === 'all'
-                  ? 'Últimas avaliações registradas.'
-                  : `Avaliações do tipo ${getEvaluationTypeLabel(selectedFilter).toLowerCase()}.`}
-              </p>
+              <h2 id="evaluation-history-title">{focus === 'personalizada' ? 'Questionários e respostas' : 'Histórico de avaliações'}</h2>
             </div>
             {userId && !focus && <Link href={scopedUrl('/evaluations/ultima')} className="button secondary sm">
               Ver resumo
             </Link>}
           </div>
 
+          {!focus && userId && (
+            <div className={styles.historyFilters} role="group" aria-label="Filtrar por tipo de avaliação">
+              {filterOptions.map((option) => {
+                const query = option.id === 'all' ? null : queried[option.id];
+                const count = query
+                  ? !query.loading && !query.error ? query.data.length : null
+                  : allLoaded ? evaluationItems.length : null;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={`evaluation-chip${selectedFilter === option.id ? ' is-active' : ''}`}
+                    aria-pressed={selectedFilter === option.id}
+                    onClick={() => setSelectedFilter(option.id)}
+                  >
+                    {option.label}
+                    {count !== null && <span className={styles.filterCount}>{count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {error && filteredEvaluations.length > 0 && <p role="status">Não foi possível atualizar todos os registros.</p>}
           {!userId ? (
             <div className="portal-empty">
@@ -450,10 +320,34 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
           ) : (
             <div className="portal-empty">
               <strong>Nenhuma avaliação encontrada.</strong>
-              <span>Crie uma avaliação para acompanhar o progresso do aluno.</span>
+              {canCreate && <Link href={scopedUrl('/evaluations/create', selectedFilter === 'all' ? undefined : selectedFilter)}>Criar avaliação</Link>}
             </div>
           )}
-        </div>
+        </section>
+        {!focus && canCreate && (
+          <div className={styles.historyTools}>
+            <details className="portal-card">
+              <summary>Páginas por tipo de avaliação</summary>
+              <div className={styles.shortcutList}>
+                {evaluationAreas.map((area) => (
+                  <Link key={area.href} href={scopedUrl(area.href)}>
+                    <strong>{area.title}</strong>
+                    <span>{area.text}</span>
+                  </Link>
+                ))}
+              </div>
+            </details>
+            <details className="portal-card">
+              <summary>Preparar rascunho com IA</summary>
+              <div className={styles.shortcutList}>
+                {assistantPrompts.map(({ label, prompt }) => (
+                  <Link key={label} href={`/ai/assistant?prompt=${encodeURIComponent(prompt)}`}>{label}</Link>
+                ))}
+                <Link href="/ai/assistant">Abrir assistente</Link>
+              </div>
+            </details>
+          </div>
+        )}
         {canCreate && tools}
       </div>
     </PageShell>
