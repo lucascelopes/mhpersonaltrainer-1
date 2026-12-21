@@ -39,6 +39,8 @@ Para WEB-01 e WEB-17, o personal seleciona um aluno vinculado e o administrador 
 
 Para WEB-05, WEB-09, WEB-17 e WEB-38, os documentos do portal usam a mesma biblioteca em duas rotas, com seleção de aluno no personal, consulta própria no aluno e escolha de destinatário no admin. O detalhe usa o título real e oferece a abertura do arquivo. O envio só confirma sucesso depois do registro na biblioteca. Uma nova tentativa na mesma tela reaproveita o arquivo já carregado quando o registro falha. Um teste simulado confirmou o destino, a falha do registro e a recuperação sem segundo upload. Faltam testes autenticados de envio e leitura em contas de personal, aluno e administrador. O arquivo local `storage.rules` exige autenticação, mas não delimita as gravações de documentos por vínculo. As regras do Storage publicado não foram verificadas nesta etapa.
 
+O início do personal passou a abrir com a ação de criar treino, a agenda de atendimentos do dia e o resumo dos alunos. Os atalhos permanecem acessíveis enquanto as consultas carregam. Avaliações passadas foram retiradas da lista de próximas avaliações e o último acesso do aluno é identificado como atividade. A primeira seção foi renderizada em 390 px e 1280 px com o componente real e dados sintéticos. A rota local respondeu com HTTP 200. A consulta autenticada da agenda e a integração do visual no portal com a conta de personal ainda precisam de verificação.
+
 ## Achados confirmados
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |

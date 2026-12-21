@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Barbell, CalendarDots, ClipboardText, CurrencyDollar, FileText, UsersThree } from '@phosphor-icons/react';
+import PersonalHomeOverview from '@/components/personal/PersonalHomeOverview';
 import DataTable from '@/components/data/DataTable';
 import { useAuth } from '@/lib/auth';
 import { formatDate } from '@/lib/firestoreHooks';
@@ -81,11 +81,14 @@ const formatUpcomingDate = (date: Date) => {
   return date.toLocaleDateString('pt-BR');
 };
 
-const restoredUpcoming = (items?: UpcomingEvaluationSummary[]) =>
-  (items || []).map((item) => {
+const restoredUpcoming = (items?: UpcomingEvaluationSummary[]) => {
+  const startToday = new Date();
+  startToday.setHours(0, 0, 0, 0);
+  return (items || []).flatMap((item) => {
     const date = toDate(item.scheduledAt);
-    return date ? { ...item, scheduledAt: date, horario: formatUpcomingDate(date) } : item;
+    return date && date >= startToday ? [{ ...item, scheduledAt: date, horario: formatUpcomingDate(date) }] : [];
   });
+};
 
 const getUltimoTreinoText = (ultimoTreino?: Date) => {
   if (!ultimoTreino) return 'Nunca';
@@ -221,7 +224,7 @@ export default function DashboardPage() {
       const studentMap = new Map(dashboard.alunos.map((aluno) => [aluno.id, aluno]));
 
       const items = (result.data as PhysicalEvaluation[])
-        .filter((evaluation) => evaluation.status !== 'cancelada')
+        .filter((evaluation) => ['pendente', 'agendada', 'em_andamento'].includes(evaluation.status))
         .map((evaluation) => {
           const student = studentMap.get(evaluation.userId);
           const date =
@@ -251,8 +254,7 @@ export default function DashboardPage() {
         .sort((a, b) => a.date.getTime() - b.date.getTime());
 
       const upcoming = items.filter((item) => item.date >= startToday).slice(0, 4);
-      const fallback = items.slice(-4).reverse();
-      const finalItems = (upcoming.length ? upcoming : fallback).map(({ date, ...rest }) => ({ ...rest, scheduledAt: date }));
+      const finalItems = upcoming.map(({ date, ...rest }) => ({ ...rest, scheduledAt: date }));
       setUpcomingEvaluations(finalItems);
       const current = getCachedDashboard(user.uid, role);
       if (current) rememberDashboard(user.uid, role, { ...current, upcomingEvaluations: finalItems });
@@ -495,38 +497,13 @@ export default function DashboardPage() {
     );
   }
 
-  if (dashboard.loading && !dashboard.hasLoadedOnce) {
+  if (dashboard.loading && !dashboard.hasLoadedOnce && role !== 'personal' && role !== 'professor') {
     if (role === 'aluno') {
       return (
         <section className="student-home">
           <div className="student-loading">
             <p className="student-home-kicker">Carregando painel</p>
             <h2>Buscando seus dados...</h2>
-          </div>
-        </section>
-      );
-    }
-    if (role === 'personal' || role === 'professor') {
-      return (
-        <section className="personal-panel personal-home-skeleton" role="status" aria-label="Carregando painel do personal">
-          <div className="personal-home-intro">
-            <div className="personal-home-skeleton-copy">
-              <span className="personal-home-skeleton-line is-short" />
-              <span className="personal-home-skeleton-line is-title" />
-              <span className="personal-home-skeleton-line is-description" />
-            </div>
-          </div>
-          <div className="personal-home-stats">
-            <span className="personal-home-skeleton-card" />
-            <span className="personal-home-skeleton-card" />
-            <span className="personal-home-skeleton-card" />
-          </div>
-          <span className="personal-home-skeleton-line is-section" />
-          <div className="personal-home-skeleton-grid">
-            <span className="personal-home-skeleton-card" />
-            <span className="personal-home-skeleton-card" />
-            <span className="personal-home-skeleton-card" />
-            <span className="personal-home-skeleton-card" />
           </div>
         </section>
       );
@@ -552,116 +529,32 @@ export default function DashboardPage() {
       (aluno) => aluno.alunoDesde && aluno.alunoDesde >= startOfMonth
     ).length;
     const personalCode = String(personalAccount?.codigoPersonal || user?.codigoPersonal || '--');
-    const planName = user?.tipoDeAssinatura || 'Plano basico';
     const stripeActive = !!user?.stripeAtivo;
     const hasSubscription = !!user?.assinatura;
-    const firstName = user?.displayName?.split(' ')[0] || 'Personal';
+    const firstName = user?.displayName?.trim().split(/\s+/)[0] || 'Personal';
     const inviteMessage = `E ai, tudo certo? Quero te convidar a usar o MH Personal Trainer para treinar comigo. Use meu codigo ${personalCode} ao criar sua conta.`;
 
     return (
       <section className="personal-panel">
-        <div className="personal-home-intro fade-in">
-          <div className="personal-home-intro-copy">
-            <p className="personal-eyebrow">Seu espaço profissional</p>
-            <h1>Olá, {firstName}!</h1>
-            <p>Acompanhe seus alunos e organize os próximos treinos.</p>
-            <div className="personal-home-meta">
-              <button
-                type="button"
-                className="personal-home-code-button"
-                onClick={() => handleCopy(personalCode)}
-                disabled={personalCode === '--'}
-                aria-label={`Copiar código de personal ${personalCode}`}
-              >
-                Código <strong>{personalCode}</strong> <span>Copiar</span>
-              </button>
-              <Link href="/profile/subscription" className="personal-home-plan">{planName}</Link>
-              {copyMessage && <span className="personal-home-copy-feedback" role="status">{copyMessage}</span>}
-            </div>
-          </div>
-          <div className="personal-home-intro-actions">
-            <Link className="button" href="/workout/create">Criar treino</Link>
-            <Link className="button secondary" href="/students">Ver alunos</Link>
-          </div>
-        </div>
-
-        {dashboard.error && !dashboard.hasLoadedOnce && (
-          <div className="personal-banner">
-            <p>{dashboard.error}</p>
-          </div>
-        )}
-
-        <div className="personal-home-stats" aria-label="Resumo dos alunos">
-          <Link href="/students" className="personal-home-stat fade-in">
-            <span>Alunos</span>
-            <strong>{totalAlunos}</strong>
-            <small>Total na sua carteira</small>
-          </Link>
-          <Link href="/students" className="personal-home-stat fade-in">
-            <span>Ativos</span>
-            <strong>{alunosAtivos}</strong>
-            <small>Em acompanhamento</small>
-          </Link>
-          <Link href="/personal/summary" className="personal-home-stat fade-in">
-            <span>Novos</span>
-            <strong>{novosEsteMes}</strong>
-            <small>Neste mês</small>
-          </Link>
-        </div>
-
-        <div className="personal-quick-card personal-home-quick-card fade-in">
-          <div className="personal-section-header">
-            <div>
-              <h2>O que você quer fazer?</h2>
-              <p className="subtle">Acesse as tarefas mais usadas.</p>
-            </div>
-          </div>
-          <div className="personal-quick-grid">
-            <Link href="/workout/create" className="personal-quick-item">
-              <Barbell size={22} aria-hidden="true" />
-              <strong>Criar treino</strong>
-              <span>Montar um plano</span>
-            </Link>
-            <Link href="/evaluations/create" className="personal-quick-item">
-              <ClipboardText size={22} aria-hidden="true" />
-              <strong>Nova avaliação</strong>
-              <span>Registrar resultado</span>
-            </Link>
-            <Link href="/schedule" className="personal-quick-item">
-              <CalendarDots size={22} aria-hidden="true" />
-              <strong>Agenda</strong>
-              <span>Ver compromissos</span>
-            </Link>
-            <Link href="/financeiro" className="personal-quick-item">
-              <CurrencyDollar size={22} aria-hidden="true" />
-              <strong>Financeiro</strong>
-              <span>Faturas e pagamentos</span>
-            </Link>
-            <Link href="/students" className="personal-quick-item">
-              <UsersThree size={22} aria-hidden="true" />
-              <strong>Alunos</strong>
-              <span>Ver sua carteira</span>
-            </Link>
-            <Link href="/documents" className="personal-quick-item">
-              <FileText size={22} aria-hidden="true" />
-              <strong>Documentos</strong>
-              <span>Arquivos e laudos</span>
-            </Link>
-          </div>
-        </div>
+        <PersonalHomeOverview
+          uid={user?.uid || ''}
+          role={role}
+          firstName={firstName}
+          stats={dashboard.hasLoadedOnce && !(dashboard.error && dashboard.alunos.length === 0)
+            ? { total: totalAlunos, active: alunosAtivos, newThisMonth: novosEsteMes } : null}
+          loadingStudents={dashboard.loading}
+          studentsError={Boolean(dashboard.error)}
+        />
 
         <div className="personal-section fade-in">
           <div className="personal-section-header">
             <div>
               <h2>Treinos dos alunos</h2>
-              <p className="subtle">Ultimos treinos criados ou atualizados.</p>
+              <p className="subtle">Treinos criados ou atualizados recentemente.</p>
             </div>
             <div className="personal-section-actions">
               <Link href="/workouts" className="personal-link">
                 Ver treinos
-              </Link>
-              <Link href="/students" className="button secondary sm">
-                Ver alunos
               </Link>
             </div>
           </div>
@@ -670,10 +563,9 @@ export default function DashboardPage() {
               {recentWorkouts.map((workout) => (
                 <Link
                   key={workout.id}
-                  href={`/workout/${workout.workoutId}?studentId=${workout.alunoId}`}
+                  href={`/workout/${encodeURIComponent(workout.workoutId)}?studentId=${encodeURIComponent(workout.alunoId)}`}
                   className="personal-workout-card"
                 >
-                  <span className="personal-workout-tag">Atualizado</span>
                   <strong>{workout.treino}</strong>
                   <div className="personal-workout-meta">
                     <span>{workout.alunoNome}</span>
@@ -706,8 +598,8 @@ export default function DashboardPage() {
             <div className="card personal-activity-card">
               <div className="personal-card-header">
                 <div>
-                  <h3>Ultimos treinos feitos</h3>
-                  <p className="subtle">Concluidos recentemente.</p>
+                  <h3>Atividade recente</h3>
+                  <p className="subtle">Últimos registros de atividade.</p>
                 </div>
                 <Link href="/workouts" className="personal-link">
                   Ver todos
@@ -735,7 +627,7 @@ export default function DashboardPage() {
                       </div>
                       <div className="personal-activity-info">
                         <strong>{aluno.nome}</strong>
-                        <span>Ultimo treino concluido</span>
+                        <span>Última atividade</span>
                       </div>
                       <span className="personal-activity-pill">
                         {getUltimoTreinoText(aluno.ultimoTreino)}
@@ -744,7 +636,7 @@ export default function DashboardPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="subtle">Nenhum treino concluido recentemente.</p>
+                <p className="subtle">Nenhuma atividade registrada recentemente.</p>
               )}
             </div>
 
@@ -764,7 +656,7 @@ export default function DashboardPage() {
                 </button>
               </div>
               {!hasOpenRouter && (
-                <p className="personal-ai-error">OpenRouter nao configurado.</p>
+                <p className="subtle">O resumo por IA está indisponível no momento.</p>
               )}
               {evolutionError && <p className="personal-ai-error">{evolutionError}</p>}
               {evolutionInsights ? (
@@ -810,8 +702,8 @@ export default function DashboardPage() {
             <div className="card personal-activity-card">
               <div className="personal-card-header">
                 <div>
-                  <h3>Proximas avaliacoes</h3>
-                  <p className="subtle">Organize a agenda de avaliacoes.</p>
+                  <h3>Avaliações a acompanhar</h3>
+                  <p className="subtle">Avaliações e prazos a partir de hoje.</p>
                 </div>
                 <Link href="/evaluations" className="personal-link">
                   Ver todas
@@ -831,7 +723,7 @@ export default function DashboardPage() {
                 </ul>
               ) : (
                 <div className="personal-empty">
-                  <p>Nenhuma avaliacao agendada no momento.</p>
+                  <p>Nenhuma avaliação futura na lista.</p>
                   <Link href="/evaluations/create" className="personal-link">
                     Criar avaliacao
                   </Link>
