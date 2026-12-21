@@ -13,11 +13,13 @@ import {
   limit,
   Timestamp,
   writeBatch,
+  runTransaction,
+  setDoc,
   type DocumentData,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { auth } from '@/lib/firebaseClient';
-import { readWorkoutSets, serializeWorkoutSets } from '@/lib/workoutSets';
+import { readAssignedWorkoutSets, readWorkoutSets, serializeNativeWorkoutExercises, serializeWorkoutSets } from '@/lib/workoutSets';
 import { clearExerciseCatalog, getCachedExerciseCatalog, rememberExerciseCatalog, shouldRefreshExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, rememberAerobicWorkouts, rememberUserWorkouts, shouldRefreshUserWorkouts } from '@/lib/userWorkoutsCache';
 import {
@@ -535,6 +537,30 @@ export async function fetchExerciseById(exerciseId: string): Promise<QueryResult
   }
 }
 
+function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout {
+  const workout: UserWorkout = {
+    id,
+    nomeDoTreino: data.nomeDoTreino || 'Treino',
+    obsInstrucao: data.obsInstrucao,
+    duracao: data.duracao,
+    treino: normalizeWorkoutExerciseNames(data.treino),
+    seriesRep: data.seriesRep || [],
+    repeticoes: data.repeticoes || [],
+    carga: data.carga || [],
+    intervalo: data.intervalo || [],
+    videoUrls: data.videoUrls || [],
+    fotoUrls: data.fotoUrls || [],
+    arquivos: data.arquivos === true || data.arquivos === 'true',
+    diasDaSemana: data.diasDaSemana || [],
+    data: coerceDate(data.data),
+    lastCompletedAt: coerceDate(data.lastCompletedAt),
+    createdAt: coerceDate(data.createdAt),
+    updatedAt: coerceDate(data.updatedAt),
+  };
+  workout.seriesValues = readAssignedWorkoutSets(workout, data.seriesValues, data.exerciseConfigs);
+  return workout;
+}
+
 async function fetchUserWorkoutsFromServer(
   userId: string,
   archived = false
@@ -543,26 +569,7 @@ async function fetchUserWorkoutsFromServer(
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
     const q = query(workoutsRef, orderBy('nomeDoTreino', 'desc'));
     const snapshot = await getDocs(q);
-    const workouts: UserWorkout[] = snapshot.docs.map(doc => ({
-      id: doc.id,
-      nomeDoTreino: doc.data().nomeDoTreino || 'Treino',
-      obsInstrucao: doc.data().obsInstrucao,
-      duracao: doc.data().duracao,
-      treino: normalizeWorkoutExerciseNames(doc.data().treino),
-      seriesRep: doc.data().seriesRep || [],
-      repeticoes: doc.data().repeticoes || [],
-      carga: doc.data().carga || [],
-      intervalo: doc.data().intervalo || [],
-      seriesValues: readWorkoutSets(doc.data().seriesValues),
-      videoUrls: doc.data().videoUrls || [],
-      fotoUrls: doc.data().fotoUrls || [],
-      arquivos: doc.data().arquivos === true || doc.data().arquivos === 'true',
-      diasDaSemana: doc.data().diasDaSemana || [],
-      data: coerceDate(doc.data().data),
-      lastCompletedAt: doc.data().lastCompletedAt?.toDate?.() || (doc.data().lastCompletedAt ? new Date(doc.data().lastCompletedAt) : undefined),
-      createdAt: doc.data().createdAt?.toDate(),
-      updatedAt: doc.data().updatedAt?.toDate(),
-    }));
+    const workouts: UserWorkout[] = snapshot.docs.map((item) => mapAssignedWorkout(item.id, item.data()));
     const filtered = workouts.filter((workout) =>
       archived ? workout.arquivos === true : workout.arquivos !== true
     );
@@ -572,26 +579,7 @@ async function fetchUserWorkoutsFromServer(
       const workoutsRef = collection(db, 'users', userId, 'createTreinos');
       const q = query(workoutsRef);
       const snapshot = await getDocs(q);
-      const workouts: UserWorkout[] = snapshot.docs.map(doc => ({
-        id: doc.id,
-        nomeDoTreino: doc.data().nomeDoTreino || 'Treino',
-        obsInstrucao: doc.data().obsInstrucao,
-        duracao: doc.data().duracao,
-        treino: normalizeWorkoutExerciseNames(doc.data().treino),
-        seriesRep: doc.data().seriesRep || [],
-        repeticoes: doc.data().repeticoes || [],
-        carga: doc.data().carga || [],
-        intervalo: doc.data().intervalo || [],
-        seriesValues: readWorkoutSets(doc.data().seriesValues),
-        videoUrls: doc.data().videoUrls || [],
-        fotoUrls: doc.data().fotoUrls || [],
-        arquivos: doc.data().arquivos === true || doc.data().arquivos === 'true',
-        diasDaSemana: doc.data().diasDaSemana || [],
-        data: coerceDate(doc.data().data),
-        lastCompletedAt: doc.data().lastCompletedAt?.toDate?.() || (doc.data().lastCompletedAt ? new Date(doc.data().lastCompletedAt) : undefined),
-        createdAt: doc.data().createdAt?.toDate(),
-        updatedAt: doc.data().updatedAt?.toDate(),
-      }));
+      const workouts: UserWorkout[] = snapshot.docs.map((item) => mapAssignedWorkout(item.id, item.data()));
       const filtered = workouts.filter((workout) =>
         archived ? workout.arquivos === true : workout.arquivos !== true
       );
@@ -655,27 +643,7 @@ export async function fetchUserWorkoutById(
     if (!snapshot.exists()) {
       return { data: null, error: 'Treino não encontrado' };
     }
-    const data = snapshot.data();
-    const workout: UserWorkout = {
-      id: snapshot.id,
-      nomeDoTreino: data.nomeDoTreino || 'Treino',
-      obsInstrucao: data.obsInstrucao,
-      duracao: data.duracao,
-      treino: normalizeWorkoutExerciseNames(data.treino),
-      seriesRep: data.seriesRep || [],
-      repeticoes: data.repeticoes || [],
-      carga: data.carga || [],
-      intervalo: data.intervalo || [],
-      seriesValues: readWorkoutSets(data.seriesValues),
-      videoUrls: data.videoUrls || [],
-      fotoUrls: data.fotoUrls || [],
-      arquivos: data.arquivos === true || data.arquivos === 'true',
-      diasDaSemana: data.diasDaSemana || [],
-      data: coerceDate(data.data),
-      lastCompletedAt: data.lastCompletedAt?.toDate?.() || (data.lastCompletedAt ? new Date(data.lastCompletedAt) : undefined),
-      createdAt: data.createdAt?.toDate(),
-      updatedAt: data.updatedAt?.toDate(),
-    };
+    const workout = mapAssignedWorkout(snapshot.id, snapshot.data());
     return { data: workout, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
@@ -689,9 +657,13 @@ export async function createUserWorkout(
   try {
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
     const { seriesValues, ...fields } = workout;
-    const docRef = await addDoc(workoutsRef, {
+    const docRef = doc(workoutsRef);
+    await setDoc(docRef, {
       ...fields,
-      ...(seriesValues && { seriesValues: serializeWorkoutSets(seriesValues) }),
+      ...(seriesValues && {
+        seriesValues: serializeWorkoutSets(seriesValues),
+        exerciseConfigs: serializeNativeWorkoutExercises(docRef.id, workout, seriesValues),
+      }),
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
@@ -714,11 +686,22 @@ export async function updateUserWorkout(
   try {
     const ref = doc(db, 'users', userId, 'createTreinos', workoutId);
     const { seriesValues, ...fields } = updates;
-    await updateDoc(ref, {
-      ...fields,
-      ...(seriesValues && { seriesValues: serializeWorkoutSets(seriesValues) }),
-      updatedAt: Timestamp.now(),
-    });
+    const payload = { ...fields, updatedAt: Timestamp.now() };
+    if (seriesValues) {
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        const data = snapshot.data();
+        if (!data) throw new Error('Treino não encontrado.');
+        const current = mapAssignedWorkout(snapshot.id, data);
+        transaction.update(ref, {
+          ...payload,
+          seriesValues: serializeWorkoutSets(seriesValues),
+          exerciseConfigs: serializeNativeWorkoutExercises(workoutId, { ...current, ...fields }, seriesValues, data.exerciseConfigs),
+        });
+      });
+    } else {
+      await updateDoc(ref, payload);
+    }
     invalidateWorkoutLists(userId);
     return { data: undefined, error: null };
   } catch (error: any) {
