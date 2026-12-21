@@ -7,20 +7,8 @@ import type { Exercise, WorkoutSet } from '@/lib/types/workout';
 import { summarizeWorkoutSets } from '@/lib/workoutSets';
 import { getMHWorkoutPhoto } from '@/lib/workoutPhotos';
 import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
+import { workoutTemplates, type WorkoutExerciseDraft, type WorkoutTemplate } from '@/lib/workoutTemplates';
 import styles from './WorkoutComposer.module.css';
-
-export type WorkoutExerciseDraft = {
-  id: string;
-  name: string;
-  category: string;
-  photoUrl: string;
-  sets: string;
-  reps: string;
-  load: string;
-  interval: string;
-  videoUrl: string;
-  seriesValues?: WorkoutSet[];
-};
 
 type SeriesDraft = Pick<WorkoutExerciseDraft, 'name' | 'sets' | 'reps' | 'load' | 'interval' | 'seriesValues'>;
 
@@ -54,84 +42,6 @@ export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { ex
   </div>;
 }
 
-export type WorkoutTemplate = {
-  title: string;
-  description: string;
-  nome: string;
-  objetivo: string;
-  duracao: string;
-  dias: string[];
-  foto: string;
-  exercises: WorkoutExerciseDraft[];
-};
-
-const makePreset = (
-  id: string,
-  name: string,
-  category: string,
-  photoUrl: string,
-  sets = '3',
-  reps = '10–12',
-  interval = '60'
-): WorkoutExerciseDraft => ({
-  id,
-  name,
-  category,
-  photoUrl,
-  sets,
-  reps,
-  load: '',
-  interval,
-  videoUrl: '',
-});
-
-export const workoutTemplates: WorkoutTemplate[] = [
-  {
-    title: 'Hipertrofia 4x',
-    description: 'Volume moderado e progressão.',
-    nome: 'Hipertrofia 4x - Base',
-    objetivo: 'Ganho de massa com foco em exercícios básicos',
-    duracao: '55 min',
-    dias: ['Seg', 'Ter', 'Qui', 'Sex'],
-    foto: getMHWorkoutPhoto('Supino reto', 'Peito', '9yxCKNUY0azRzIJA3aFm'),
-    exercises: [
-      makePreset('hipertrofia-supino', 'Supino reto', 'Peito', getMHWorkoutPhoto('Supino reto', 'Peito', '9yxCKNUY0azRzIJA3aFm')),
-      makePreset('hipertrofia-remada', 'Remada curvada', 'Costas', getMHWorkoutPhoto('Remada curvada', 'Costas', 'S5lkcDqNKSYt6Whbtyh2')),
-      makePreset('hipertrofia-agachamento', 'Agachamento livre', 'Pernas', getMHWorkoutPhoto('Agachamento livre', 'Pernas', 'gypOye905Ro4R1DRrT7t')),
-      makePreset('hipertrofia-terra', 'Levantamento terra romeno', 'Posterior', getMHWorkoutPhoto('Levantamento terra romeno', 'Posterior', 'xO3KRITozedZpDsSxcoh')),
-    ],
-  },
-  {
-    title: 'Emagrecimento 3x',
-    description: 'Força, circuito e cardio curto.',
-    nome: 'Emagrecimento 3x - Circuito',
-    objetivo: 'Condicionamento e resistência',
-    duracao: '40 min',
-    dias: ['Seg', 'Qua', 'Sex'],
-    foto: getMHWorkoutPhoto('Agachamento goblet', 'Pernas', 'f9y5Cvqi0053iUOJy4Ab'),
-    exercises: [
-      makePreset('emagrecimento-agachamento', 'Agachamento goblet', 'Pernas', getMHWorkoutPhoto('Agachamento goblet', 'Pernas', 'f9y5Cvqi0053iUOJy4Ab'), '3', '12–15', '45'),
-      makePreset('emagrecimento-supino', 'Flexão de braço', 'Peito', getMHWorkoutPhoto('Flexão de braço', 'Peito', 'Z0kpA13IDtfIIPg00FzI'), '3', '8–12', '45'),
-      makePreset('emagrecimento-remada', 'Remada com halteres', 'Costas', getMHWorkoutPhoto('Remada com halteres', 'Costas', '9H3BOeVbYUFuTDuFzs6b'), '3', '12', '45'),
-      makePreset('emagrecimento-prancha', 'Prancha', 'Core', getMHWorkoutPhoto('Prancha', 'Core', 'cTkgx4tBGIIURCgg0IAD'), '3', '30–45 s', '30'),
-    ],
-  },
-  {
-    title: 'Funcional 2x',
-    description: 'Movimentos completos, mobilidade e core.',
-    nome: 'Funcional 2x - Mobilidade',
-    objetivo: 'Mobilidade, força e estabilidade',
-    duracao: '35 min',
-    dias: ['Ter', 'Sáb'],
-    foto: getMHWorkoutPhoto('Levantamento terra com halteres', 'Funcional', 'AlB2YaWj4xqe5LqWOfYn'),
-    exercises: [
-      makePreset('funcional-terra', 'Levantamento terra com halteres', 'Funcional', getMHWorkoutPhoto('Levantamento terra com halteres', 'Funcional', 'AlB2YaWj4xqe5LqWOfYn'), '3', '10–12', '60'),
-      makePreset('funcional-afundo', 'Afundo alternado', 'Pernas', getMHWorkoutPhoto('Afundo alternado', 'Pernas', 'inoqvJUlIqzZyN2B4hBU'), '3', '10 cada lado', '45'),
-      makePreset('funcional-remada', 'Remada com halteres', 'Costas', getMHWorkoutPhoto('Remada com halteres', 'Costas', '9H3BOeVbYUFuTDuFzs6b'), '3', '12', '45'),
-    ],
-  },
-];
-
 const normalizeText = (value: string) =>
   value
     .normalize('NFD')
@@ -153,12 +63,14 @@ type WorkoutComposerProps = {
   selectedExercises: WorkoutExerciseDraft[];
   onExercisesChange: (exercises: WorkoutExerciseDraft[]) => void;
   onApplyTemplate: (template: WorkoutTemplate) => void;
+  initialTemplateId?: string;
 };
 
 export default function WorkoutComposer({
   selectedExercises,
   onExercisesChange,
   onApplyTemplate,
+  initialTemplateId,
 }: WorkoutComposerProps) {
   const [availableExercises, setAvailableExercises] = useState<Exercise[]>(() => getCachedExerciseCatalog()?.items || []);
   const [loading, setLoading] = useState(() => !getCachedExerciseCatalog());
@@ -167,7 +79,7 @@ export default function WorkoutComposer({
   const [category, setCategory] = useState('all');
   const [visibleCount, setVisibleCount] = useState(24);
   const [customName, setCustomName] = useState('');
-  const [activeTemplate, setActiveTemplate] = useState('');
+  const [activeTemplate, setActiveTemplate] = useState(initialTemplateId || '');
   const [recentlyAddedId, setRecentlyAddedId] = useState('');
   const selectedCardRefs = useRef(new Map<string, HTMLElement>());
 
@@ -226,7 +138,7 @@ export default function WorkoutComposer({
   }, [category, search]);
 
   const applyTemplate = (template: WorkoutTemplate) => {
-    setActiveTemplate(template.title);
+    setActiveTemplate(template.id);
     onApplyTemplate(template);
     setRecentlyAddedId(template.exercises[0]?.id || '');
   };
@@ -368,11 +280,11 @@ export default function WorkoutComposer({
       <div className={styles.templateGrid}>
         {workoutTemplates.map((template) => (
           <button
-            key={template.title}
+            key={template.id}
             type="button"
-            className={`${styles.template} ${activeTemplate === template.title ? styles.templateActive : ''}`}
+            className={`${styles.template} ${activeTemplate === template.id ? styles.templateActive : ''}`}
             onClick={() => applyTemplate(template)}
-            aria-pressed={activeTemplate === template.title}
+            aria-pressed={activeTemplate === template.id}
           >
             <img
               src={template.foto}

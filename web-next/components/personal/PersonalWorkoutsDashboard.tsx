@@ -37,14 +37,17 @@ const initials = (value?: string) =>
     .join('')
     .toUpperCase();
 
+const dayKey = (name: string) => name.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim().slice(0, 3);
+
 const displayDate = (date: Date) =>
   new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' })
     .format(date)
     .replace('.', '');
 
 const workoutDuration = (workout: UserWorkout) => {
-  const intervals = Array.isArray(workout.intervalo) ? workout.intervalo.length : 0;
-  return intervals ? `${intervals * 2} min` : 'Tempo livre';
+  const duration = String(workout.duracao ?? '').trim();
+  if (!duration) return 'Duração não informada';
+  return /^\d+$/.test(duration) ? `${duration} min` : duration;
 };
 
 const workoutExercises = (workout: UserWorkout) => Array.isArray(workout.treino) ? workout.treino.length : 0;
@@ -91,8 +94,8 @@ export default function PersonalWorkoutsDashboard({
       const date = new Date(monday);
       date.setDate(monday.getDate() + index);
       const matchingWorkout = selectedStudent ? workouts.find((workout) => {
-        const assignedDays = (workout.diasDaSemana || []).join(' ').toLowerCase();
-        return assignedDays.includes(label.toLowerCase());
+        const assignedDays = workout.diasDaSemana || [];
+        return assignedDays.some((day) => dayKey(String(day)) === dayKey(label));
       }) : undefined;
       return { label, date, workout: matchingWorkout };
     });
@@ -102,6 +105,8 @@ export default function PersonalWorkoutsDashboard({
   const maxCompletedByDay = Math.max(0, ...completedByDay);
   const feedback = feedbacks[0];
   const firstName = selectedStudent?.nome?.split(' ')[0] || 'seu aluno';
+  const createQuery = selectedStudent?.vinculoDireto === true
+    ? `?studentId=${encodeURIComponent(selectedStudent.id)}` : '';
 
   return (
     <div className="personal-workouts-page">
@@ -111,7 +116,7 @@ export default function PersonalWorkoutsDashboard({
           <h1>Treinos</h1>
           <p>Organize a semana e acompanhe cada evolução.</p>
         </div>
-        <Link href="/workout/create" className="personal-workouts-primary">Criar treino</Link>
+        <Link href={`/workout/create${createQuery}`} className="personal-workouts-primary">Criar treino</Link>
       </section>
 
       <section className="personal-workouts-focus">
@@ -136,6 +141,10 @@ export default function PersonalWorkoutsDashboard({
             </select>
           </div>
 
+          <div className="personal-workouts-resources">
+            <Link href={`/workout/templates${createQuery}`} className="button secondary sm">Modelos de treino</Link>
+            <Link href="/workout/categories" className="button secondary sm">Biblioteca de exercícios</Link>
+          </div>
           <div className="personal-workouts-week-card">
             <div className="personal-workouts-week-head">
               <div>

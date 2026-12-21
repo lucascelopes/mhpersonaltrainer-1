@@ -695,3 +695,14 @@
   flex-wrap: wrap;
   gap: 8px 16px;
 }
+
+.personal-workouts-resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px 16px;
+}
+
+.personal-workouts-resources > a {
+  min-height: 44px;
+}

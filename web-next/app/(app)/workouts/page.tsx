@@ -655,6 +655,12 @@ export default function WorkoutsPage() {
           <h3>Biblioteca de exercícios</h3>
           <p className="subtle">Busque exercícios e consulte vídeos de demonstração.</p>
         </Link>
+        {role === 'admin' && (
+          <Link href="/workout/templates" className="card">
+            <h3>Modelos de treino</h3>
+            <p className="subtle">Escolha uma base editável para criar um treino.</p>
+          </Link>
+        )}
         <Link href="/workout/archived" className="card">
           <h3>Treinos arquivados</h3>
           <p className="subtle" style={{ marginTop: 8 }}>Historico completo de ciclos.</p>

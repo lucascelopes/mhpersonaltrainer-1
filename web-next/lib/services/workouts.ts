@@ -13,6 +13,7 @@ import {
   limit,
   Timestamp,
   writeBatch,
+  type DocumentData,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { auth } from '@/lib/firebaseClient';
@@ -102,6 +103,14 @@ export type TreinorExercisePayload = {
   Adicionados?: number;
 };
 
+const mapWorkout = (id: string, data: DocumentData): Workout => ({
+  ...data,
+  id,
+  seriesValues: readWorkoutSets(data.seriesValues),
+  createdAt: coerceDate(data.createdAt),
+  updatedAt: coerceDate(data.updatedAt),
+} as Workout);
+
 export async function fetchWorkouts(userId: string): Promise<QueryResult<Workout[]>> {
   try {
     const workoutsRef = collection(db, 'treinos');
@@ -112,12 +121,7 @@ export async function fetchWorkouts(userId: string): Promise<QueryResult<Workout
     );
     const snapshot = await getDocs(q);
     
-    const workouts: Workout[] = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      createdAt: doc.data().createdAt?.toDate(),
-      updatedAt: doc.data().updatedAt?.toDate(),
-    })) as Workout[];
+    const workouts: Workout[] = snapshot.docs.map((item) => mapWorkout(item.id, item.data()));
     
     return { data: workouts, error: null };
   } catch (error: any) {
@@ -125,12 +129,7 @@ export async function fetchWorkouts(userId: string): Promise<QueryResult<Workout
       const workoutsRef = collection(db, 'treinos');
       const q = query(workoutsRef, where('uid', '==', userId));
       const snapshot = await getDocs(q);
-      const workouts: Workout[] = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        createdAt: doc.data().createdAt?.toDate(),
-        updatedAt: doc.data().updatedAt?.toDate(),
-      })) as Workout[];
+      const workouts: Workout[] = snapshot.docs.map((item) => mapWorkout(item.id, item.data()));
       workouts.sort((a, b) => {
         const aTime = a.createdAt?.getTime?.() || 0;
         const bTime = b.createdAt?.getTime?.() || 0;
@@ -152,13 +151,8 @@ export async function fetchWorkoutById(workoutId: string): Promise<QueryResult<W
       return { data: null, error: 'Workout not found' };
     }
     
-    const workout: Workout = {
-      id: snapshot.id,
-      ...snapshot.data(),
-      createdAt: snapshot.data().createdAt?.toDate(),
-      updatedAt: snapshot.data().updatedAt?.toDate(),
-    } as Workout;
-    
+    const workout = mapWorkout(snapshot.id, snapshot.data());
+
     return { data: workout, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
@@ -170,8 +164,10 @@ export async function createWorkout(
 ): Promise<QueryResult<Workout>> {
   try {
     const workoutsRef = collection(db, 'treinos');
+    const { seriesValues, ...fields } = workout;
     const docRef = await addDoc(workoutsRef, {
-      ...workout,
+      ...fields,
+      ...(seriesValues && { seriesValues: serializeWorkoutSets(seriesValues) }),
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
@@ -195,8 +191,10 @@ export async function updateWorkout(
 ): Promise<QueryResult<void>> {
   try {
     const docRef = doc(db, 'treinos', workoutId);
+    const { seriesValues, ...fields } = updates;
     await updateDoc(docRef, {
-      ...updates,
+      ...fields,
+      ...(seriesValues && { seriesValues: serializeWorkoutSets(seriesValues) }),
       updatedAt: Timestamp.now(),
     });
     

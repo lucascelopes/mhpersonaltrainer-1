@@ -20,6 +20,7 @@ export interface Workout {
   colecao?: string;
   videoUrl?: string;
   exercicios?: WorkoutExercise[];
+  seriesValues?: WorkoutSet[][];
   createdAt?: Date;
   updatedAt?: Date;
 }

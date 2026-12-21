@@ -9,10 +9,8 @@ import { useUserScope } from '@/lib/firestoreHooks';
 import { firestoreService } from '@/lib/services/firestoreService';
 import { clearPersonalStudentsCache, getCachedPersonalStudentOptions, rememberPersonalStudents, type PersonalStudentOption } from '@/lib/personalStudentsCache';
 import { createUserWorkout, createWorkout } from '@/lib/services/workouts';
-import WorkoutComposer, {
-  type WorkoutExerciseDraft,
-  type WorkoutTemplate,
-} from '@/components/workout/WorkoutComposer';
+import WorkoutComposer from '@/components/workout/WorkoutComposer';
+import { workoutTemplates, type WorkoutExerciseDraft, type WorkoutTemplate } from '@/lib/workoutTemplates';
 
 const weekOptions = [
   { id: 'seg', label: 'Seg', value: 'Seg' },
@@ -38,17 +36,21 @@ export default function WorkoutCreatePage() {
   const [rosterError, setRosterError] = useState('');
   const [rosterAttempt, setRosterAttempt] = useState(0);
   const rosterRequest = useRef<ReturnType<typeof firestoreService.getAlunosDoPersonal> | null>(null);
-  const visibleStudents = rosterUid === user?.uid ? students : [];
+  const currentRoster = rosterUid === user?.uid ? students : [];
+  const visibleStudents = useMemo(() => rosterUid === user?.uid
+    ? students.filter((student) => student.vinculoDireto === true) : [], [rosterUid, students, user?.uid]);
+  const hasUnconfirmedStudents = currentRoster.some((student) => student.vinculoDireto === false);
   const studentListReady = rosterUid === user?.uid && studentsReady;
-  const [nome, setNome] = useState('');
-  const [objetivo, setObjetivo] = useState('');
-  const [duracao, setDuracao] = useState('');
-  const [dias, setDias] = useState<string[]>([]);
-  const [selectedExercises, setSelectedExercises] = useState<WorkoutExerciseDraft[]>([]);
+  const [initialTemplate] = useState(() => workoutTemplates.find((template) => template.id === searchParams.get('modelo')));
+  const [nome, setNome] = useState(initialTemplate?.nome ?? '');
+  const [objetivo, setObjetivo] = useState(initialTemplate?.objetivo ?? '');
+  const [duracao, setDuracao] = useState(initialTemplate?.duracao ?? '');
+  const [dias, setDias] = useState<string[]>(() => initialTemplate?.dias.map((day) => day === 'Sáb' ? 'Sab' : day) ?? []);
+  const [selectedExercises, setSelectedExercises] = useState<WorkoutExerciseDraft[]>(initialTemplate?.exercises ?? []);
   const [scope, setScope] = useState<'user' | 'public'>('user');
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [studentPicked, setStudentPicked] = useState(false);
-  const [targetUserId, setTargetUserId] = useState('');
+  const [targetUserId, setTargetUserId] = useState(() => searchParams.get('studentId') || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const paramStudentId = searchParams.get('studentId') || '';
@@ -72,7 +74,7 @@ export default function WorkoutCreatePage() {
     void request.then((rows) => {
       if (!active) return;
       rememberPersonalStudents(uid, rows);
-      setStudents(rows.map(({ id, nome }) => ({ id, nome })));
+      setStudents(rows.map(({ id, nome, vinculoDireto }) => ({ id, nome, vinculoDireto })));
       setStudentsReady(true);
       setStudentsVerified(true);
     }).catch((error) => {
@@ -155,6 +157,14 @@ export default function WorkoutCreatePage() {
     setError('');
 
     try {
+      const seriesValues = selectedExercises.map((exercise) => {
+        const count = Math.min(30, Math.max(1, Number.parseInt(exercise.sets, 10) || 1));
+        return exercise.seriesValues || Array.from({ length: count }, () => ({
+          reps: exercise.reps,
+          load: exercise.load,
+          interval: exercise.interval,
+        }));
+      });
       if (scope === 'public') {
         const result = await createWorkout({
           nomeDoTreino: nome,
@@ -165,6 +175,7 @@ export default function WorkoutCreatePage() {
           duracao,
           diasDaSemana: dias,
           treino: selectedExercises.map((exercise) => exercise.name),
+          seriesValues,
           seriesRep: selectedExercises.map((exercise) => exercise.sets),
           repeticoes: selectedExercises.map((exercise) => exercise.reps),
           carga: selectedExercises.map((exercise) => exercise.load),
@@ -196,7 +207,7 @@ export default function WorkoutCreatePage() {
         if (!currentStudents) {
           throw new Error('Não foi possível confirmar o vínculo do aluno. Tente salvar novamente.');
         }
-        if (!currentStudents.some((student) => student.id === selectedStudentId)) {
+        if (!currentStudents.some((student) => student.id === selectedStudentId && student.vinculoDireto === true)) {
           throw new Error('Esse aluno não está mais na sua lista. Selecione outro aluno.');
         }
       }
@@ -209,14 +220,7 @@ export default function WorkoutCreatePage() {
         repeticoes: selectedExercises.map((exercise) => exercise.reps),
         carga: selectedExercises.map((exercise) => exercise.load),
         intervalo: selectedExercises.map((exercise) => exercise.interval),
-        seriesValues: selectedExercises.map((exercise) => {
-          const count = Math.min(30, Math.max(1, Number.parseInt(exercise.sets, 10) || 1));
-          return exercise.seriesValues || Array.from({ length: count }, () => ({
-            reps: exercise.reps,
-            load: exercise.load,
-            interval: exercise.interval,
-          }));
-        }),
+        seriesValues,
         videoUrls: selectedExercises.map((exercise) => exercise.videoUrl),
         fotoUrls: selectedExercises.map((exercise) => exercise.photoUrl),
         duracao,
@@ -241,6 +245,7 @@ export default function WorkoutCreatePage() {
       breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
     >
       <div className="workout-create">
+        {initialTemplate && <p className="subtle">Base carregada: {initialTemplate.title}. Revise o treino antes de salvar.</p>}
         <div className="workout-create-flow" aria-label="Etapas para criar o treino">
           <span><b>1</b> Defina o destino</span>
           <span><b>2</b> Escolha os exercícios</span>
@@ -288,6 +293,7 @@ export default function WorkoutCreatePage() {
                       <option key={aluno.id} value={aluno.id}>{aluno.nome}</option>
                     ))}
                   </select>
+                  {hasUnconfirmedStudents && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para receber treinos.</p>}
                   {rosterError && (
                     <div className="workout-create-empty">
                       <p className="subtle" role="status">{rosterError}</p>
@@ -441,6 +447,7 @@ export default function WorkoutCreatePage() {
             selectedExercises={selectedExercises}
             onExercisesChange={setSelectedExercises}
             onApplyTemplate={applyTemplate}
+            initialTemplateId={initialTemplate?.id}
           />
         </div>
         <div className="card workout-create-finish">

@@ -937,7 +937,8 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         });
         if (result.error) throw new Error(result.error);
       } else if (source === 'public' && role === 'admin') {
-        await updateWorkout(workout.id, {
+        const result = await updateWorkout(workout.id, {
+          seriesValues: nextPayload.seriesValues,
           treino: nextPayload.treino,
           seriesRep: nextPayload.seriesRep,
           repeticoes: nextPayload.repeticoes,

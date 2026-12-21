@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { Barbell } from '@phosphor-icons/react';
+import { useAuth } from '@/lib/auth';
 import PageShell from '@/components/PageShell';
 import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import { refreshAvailableExercises } from '@/lib/services/workouts';
@@ -12,6 +14,8 @@ const pageSize = 24;
 const searchKey = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pt-BR').trim();
 
 export default function WorkoutCategoriesPage() {
+  const { role } = useAuth();
+  const canUseTemplates = role === 'personal' || role === 'professor' || role === 'admin';
   const [snapshot, setSnapshot] = useState(getCachedExerciseCatalog);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -52,6 +56,7 @@ export default function WorkoutCategoriesPage() {
       breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
     >
       <section className={styles.catalog} aria-label="Catálogo de exercícios">
+        {canUseTemplates && <Link href="/workout/templates" className={`button secondary ${styles.more}`}>Modelos de treino</Link>}
         <div className={`card ${styles.filters}`}>
           <label>Buscar exercício
             <input type="search" placeholder="Ex. supino" value={search} onChange={(event) => {
