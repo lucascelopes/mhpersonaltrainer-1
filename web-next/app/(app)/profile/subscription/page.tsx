@@ -52,7 +52,7 @@ export default function ProfileSubscriptionPage() {
   const current = result?.uid === uid ? result : null;
   const subscription = current?.data;
   const status = String(subscription?.status || '').toLowerCase();
-  const scheduled = subscription?.cancelAtPeriodEnd === true;
+  const scheduled = renewing.has(status) && subscription?.cancelAtPeriodEnd === true;
   const periodEnds = billingDate(subscription?.cancelAt || subscription?.currentPeriodEnd);
   const amount = billingAmount(subscription?.planAmount ?? subscription?.price?.unit_amount, subscription?.planCurrency ?? subscription?.price?.currency);
   const canManage = Boolean(subscription?.canManageBilling || subscription?.subscriptionId);
@@ -112,24 +112,49 @@ export default function ProfileSubscriptionPage() {
               ? <p>Nenhuma assinatura encontrada para esta conta.</p>
               : <dl className={styles.details}>
                   <div><dt>Plano</dt><dd>{subscription.planName || user?.tipoDeAssinatura || 'Premium'}</dd></div>
-                  <div><dt>Status</dt><dd>{scheduled && renewing.has(status) ? 'Cancelamento agendado' : statusNames[status] || status}</dd></div>
+                  <div><dt>Status</dt><dd>{scheduled ? 'Cancelamento agendado' : statusNames[status] || status}</dd></div>
                   {periodEnds && status !== 'canceled' && <div><dt>{scheduled ? 'Acesso até' : 'Fim do período atual'}</dt><dd>{periodEnds}</dd></div>}
                   {amount && <div><dt>Valor do plano</dt><dd>{amount}</dd></div>}
                 </dl>
           )}
-          {canManage && <p>Consulte faturas e altere a forma de pagamento no portal da Stripe.</p>}
-          <div className={styles.actions}>
-            <button className="button secondary" type="button" onClick={() => void refresh()} disabled={pending !== null}>Atualizar assinatura</button>
-            {canManage && <button type="button" className="button primary" onClick={() => void manage('portal')} disabled={pending !== null}>{pending === 'portal' ? 'Abrindo portal…' : 'Gerenciar cartão e faturas'}</button>}
-            {canCancel && !confirming && <button type="button" className="button secondary" onClick={() => { setFeedback(null); setConfirming(true); }} disabled={pending !== null}>Desativar renovação</button>}
-          </div>
-          {confirming && canCancel && (
-            <div className={styles.confirm}>
-              <p>A assinatura continuará disponível até {periodEnds || 'o fim do período atual'}. A renovação automática será desativada.</p>
-              <div className={styles.actions}>
-                <button type="button" className="button danger" disabled={pending !== null} onClick={() => void manage('cancel')}>{pending === 'cancel' ? 'Desativando…' : 'Confirmar cancelamento'}</button>
-                <button type="button" className="button secondary" disabled={pending !== null} onClick={() => setConfirming(false)}>Voltar</button>
-              </div>
+          {current?.error && (
+            <div className={styles.actions}><button className="button secondary" type="button" onClick={() => void refresh()}>Tentar novamente</button></div>
+          )}
+          {(canManage || canCancel || scheduled) && (
+            <div className={styles.management}>
+              {canManage && (
+                <section className={styles.option} aria-labelledby="billing-card-title">
+                  <h3 id="billing-card-title">Cartão e faturas</h3>
+                  <p>Veja as faturas e gerencie os cartões salvos no Stripe.</p>
+                  {renewing.has(status) && (
+                    <p className={styles.note}>O Stripe exige uma forma de pagamento até a assinatura terminar.{scheduled && periodEnds ? ` Depois de ${periodEnds}, volte ao Stripe para remover o último cartão.` : ''}</p>
+                  )}
+                  <div className={styles.actions}>
+                    <button type="button" className="button primary" onClick={() => void manage('portal')} disabled={pending !== null}>{pending === 'portal' ? 'Abrindo portal…' : 'Abrir portal do Stripe'}</button>
+                  </div>
+                </section>
+              )}
+              {(canCancel || scheduled) && (
+                <section className={styles.option} aria-labelledby="billing-renewal-title">
+                  <h3 id="billing-renewal-title">Renovação automática</h3>
+                  {scheduled ? (
+                    <p>A renovação está desativada. Seu acesso continua até {periodEnds || 'o fim do período atual'}.</p>
+                  ) : (
+                    <>
+                      <p>Desative a renovação para encerrar a assinatura no fim do período atual.</p>
+                      <div className={styles.actions}>
+                        <button type="button" className="button secondary" onClick={() => { setFeedback(null); setConfirming(!confirming); }} aria-expanded={confirming} aria-controls="billing-renewal-confirmation" disabled={pending !== null}>{confirming ? 'Voltar' : 'Desativar renovação'}</button>
+                      </div>
+                      <div id="billing-renewal-confirmation" className={styles.confirm} hidden={!confirming}>
+                        <p>Seu acesso continua até {periodEnds || 'o fim do período atual'}.</p>
+                        <div className={styles.actions}>
+                          <button type="button" className="button danger" disabled={pending !== null} onClick={() => void manage('cancel')}>{pending === 'cancel' ? 'Desativando…' : 'Confirmar cancelamento'}</button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </section>
+              )}
             </div>
           )}
           {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
