@@ -62,7 +62,7 @@ const parseDate = (value: unknown): Date | null => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
-const normalizePriority = (value?: string | null) => {
+const normalizePriority = (value?: string | null): keyof typeof PRIORITY_LABEL => {
   const normalized = normalizeText(value);
   if (normalized === 'critica') return 'critica';
   if (normalized === 'alta') return 'alta';
