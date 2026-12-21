@@ -70,6 +70,7 @@ exports.runNotificationAssistantAutoDispatch =
 
 const personalInvites = require('./personal_invites.js');
 exports.previewPersonalInvite = personalInvites.previewPersonalInvite;
+exports.listAgendaFitProfessionals = personalInvites.listAgendaFitProfessionals;
 exports.registerStudentWithInvite = personalInvites.registerStudentWithInvite;
 exports.claimPersonalInvite = personalInvites.claimPersonalInvite;
 exports.listPersonalStudents = personalInvites.listPersonalStudents;

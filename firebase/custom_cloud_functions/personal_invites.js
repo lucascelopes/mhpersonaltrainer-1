@@ -346,6 +346,48 @@ function isPersonalRole(data) {
   return enabled(data?.professorAccount) || String(data?.accountType || '').trim().toLowerCase() === 'personal';
 }
 
+async function listAgendaFitProfessionals(_data, context) {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Entre para consultar a vitrine.');
+  const users = getFirestore().collection('users');
+  const fields = [
+    'display_name', 'displayName', 'photo_url', 'bio', 'especializacao', 'cidade', 'city',
+    'cidadeAtual', 'estado', 'uf', 'state', 'servicos', 'professorAccount', 'accountType',
+    'admin', 'academyAccount', 'acessoSuspenso', 'personalAccountId', 'personalAccount', 'nameDoSeuPersonal',
+  ];
+  const snapshots = await Promise.all([
+    users.where('professorAccount', 'in', [true, 'true', 1]).select(...fields).limit(120).get(),
+    users.where('accountType', '==', 'personal').select(...fields).limit(120).get(),
+  ]);
+  const profiles = new Map();
+  for (const snapshot of snapshots) {
+    for (const doc of snapshot.docs) {
+      const data = doc.data();
+      if (!isPersonalRole(data) || hasOwnStudentLink(data) ||
+          ['admin', 'academyAccount', 'acessoSuspenso'].some((key) => enabled(data[key]))) continue;
+
+      const services = (Array.isArray(data.servicos) ? data.servicos : []).map((service) => {
+        const label = cleanText(typeof service === 'string' ? service : service?.servicos || service?.nome, '', 90);
+        return label ? { servicos: label } : null;
+      }).filter(Boolean).slice(0, 20);
+      const specializations = Array.isArray(data.especializacao) ? data.especializacao.join(', ') : data.especializacao;
+      const photoUrl = cleanText(data.photo_url, '', 2048);
+      profiles.set(doc.id, {
+        id: doc.id,
+        uid: doc.id,
+        displayName: cleanText(data.display_name || data.displayName, 'Personal'),
+        photoUrl: /^https?:\/\//i.test(photoUrl) ? photoUrl : '',
+        bio: cleanText(data.bio, '', 500),
+        especializacao: cleanText(specializations, '', 150),
+        cidade: cleanText(data.cidade || data.city || data.cidadeAtual, '', 100),
+        estado: cleanText(data.estado || data.uf || data.state, '', 70),
+        servicos: services,
+      });
+    }
+  }
+  return [...profiles.values()].sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR'));
+}
+
+exports.listAgendaFitProfessionals = functions.region(REGION).https.onCall(listAgendaFitProfessionals);
 exports.previewPersonalInvite = functions.region(REGION).https.onCall(previewPersonalInvite);
 exports.registerStudentWithInvite = functions.region(REGION).https.onCall(registerStudentWithInvite);
 exports.claimPersonalInvite = functions.region(REGION).https.onCall(claimPersonalInvite);

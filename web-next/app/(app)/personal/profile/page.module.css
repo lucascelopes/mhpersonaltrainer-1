@@ -62,3 +62,7 @@
     grid-column: 1 / -1;
   }
 }
+
+.services { padding: 0; margin: 12px 0 0; list-style: none; }
+.services li { display: grid; gap: 4px 12px; grid-template-columns: minmax(0, 1fr) auto; padding: 12px 0; border-top: 1px solid var(--portal-border); overflow-wrap: anywhere; }
+.services li p { color: var(--portal-muted); margin: 0; grid-column: 1 / -1; }

@@ -15,6 +15,8 @@ import {
   submitStripeConnectOnboarding,
   type StripeConnectStatus,
 } from '@/lib/services/payments';
+import { listAgendaFitProfessionals } from '@/lib/services/personalInvite';
+import styles from './directory.module.css';
 import { getStorageErrorMessage } from '@/lib/services/firebaseErrors';
 import { getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
 import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
@@ -166,8 +168,11 @@ const toRangeLabel = (start?: any, end?: any) => {
   return `${startTime} - ${endTime}`;
 };
 
-const normalizeText = (value?: string | null) => String(value || '').trim().toLowerCase();
-const truthy = (value: any) => value === true || value === 'true' || value === 1;
+const normalizeText = (value?: string | null) => (value || '')
+  .normalize('NFD')
+  .replace(/\p{Diacritic}/gu, '')
+  .trim()
+  .toLocaleLowerCase('pt-BR');
 
 const toDate = (value: any): Date | null => {
   if (!value) return null;
@@ -209,14 +214,7 @@ const normalizeCodeVariants = (code?: string | number | null) => {
   return Array.from(variants);
 };
 
-const chunk = <T,>(items: T[], size: number) => {
-  if (!items.length || size <= 0) return [] as T[][];
-  const groups: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    groups.push(items.slice(i, i + size));
-  }
-  return groups;
-};
+
 
 const BRAZIL_STATES = [
   'AC',
@@ -291,35 +289,15 @@ const getSpecializationLabel = (value: PersonalProfile['especializacao']) =>
 const getServiceNames = (personal: PersonalProfile) =>
   (personal.servicos || []).map((service) => service.servicos).filter(Boolean);
 
-const getMapLink = (personal: PersonalProfile) => {
-  if (personal.location?.latitude && personal.location?.longitude) {
-    return `https://www.google.com/maps?q=${personal.location.latitude},${personal.location.longitude}`;
-  }
-  const label = getPersonalLocationLabel(personal);
-  if (!label) return '';
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(label)}`;
-};
-
-const getPersonalScore = (personal: PersonalProfile) => {
-  const services = personal.servicos?.length || 0;
-  const hasLocation = getPersonalLocationLabel(personal) ? 1 : 0;
-  const hasSchedule = personal.horarioAtendimento ? 1 : 0;
-  const hasBio = personal.bio ? 1 : 0;
-  const specializationCount = getSpecializationLabel(personal.especializacao)
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean).length;
-  return services * 5 + hasLocation * 3 + hasSchedule * 2 + hasBio * 2 + specializationCount;
-};
-
 export default function MhAgendaFitPage() {
   const { user, role, refreshUser } = useAuth();
   const isPersonal = role === 'professor' || role === 'personal';
 
-  const [personals, setPersonals] = useState<PersonalProfile[]>(() => getCachedMemoryList<PersonalProfile>('public', 'agenda-fit:personals') || []);
-  const [studentCountByCode, setStudentCountByCode] = useState<Record<string, number>>(() => getCachedMemoryList<Record<string, number>>('public', 'agenda-fit:counts')?.[0] || {});
-  const [loadingPersonals, setLoadingPersonals] = useState(() => !getCachedMemoryList('public', 'agenda-fit:personals'));
+  const [personals, setPersonals] = useState<PersonalProfile[]>(() => getCachedMemoryList<PersonalProfile>('public', 'agenda-fit:directory') || []);
+  const [loadingPersonals, setLoadingPersonals] = useState(() => !getCachedMemoryList('public', 'agenda-fit:directory'));
   const [listError, setListError] = useState('');
+  const [directoryAttempt, setDirectoryAttempt] = useState(0);
+  const [visibleProfiles, setVisibleProfiles] = useState(12);
 
   const [search, setSearch] = useState('');
   const [cityFilter, setCityFilter] = useState('');
@@ -475,91 +453,19 @@ export default function MhAgendaFitPage() {
 
   useEffect(() => {
     let active = true;
-
-    const loadStudentsCountByCode = async (profiles: PersonalProfile[]) => {
-      const codeMap = new Map<string, Set<string>>();
-      const allVariants = profiles
-        .flatMap((item) => normalizeCodeVariants(item.codigoPersonal))
-        .filter((value) => String(value).trim() !== '');
-
-      const numericVariants = Array.from(
-        new Set(allVariants.filter((value) => typeof value === 'number') as number[])
-      );
-      const stringVariants = Array.from(
-        new Set(
-          allVariants
-            .filter((value) => typeof value === 'string')
-            .map((value) => String(value).trim())
-            .filter(Boolean)
-        )
-      );
-
-      if (!numericVariants.length && !stringVariants.length) {
-        return {} as Record<string, number>;
-      }
-
-      const usersRef = collection(db, 'users');
-      const snapshots = await Promise.all([
-        ...chunk(numericVariants, 10).map((group) =>
-          getDocs(query(usersRef, where('codigoPersonal', 'in', group)))
-        ),
-        ...chunk(stringVariants, 10).map((group) =>
-          getDocs(query(usersRef, where('codigoPersonal', 'in', group)))
-        ),
-      ]);
-
-      snapshots.forEach((snapshot) => {
-        snapshot.forEach((docSnap) => {
-          const data = docSnap.data();
-          if (truthy(data.professorAccount) || truthy(data.admin) || truthy(data.academyAccount)) return;
-          const code = data.codigoPersonal;
-          if (code === null || code === undefined) return;
-          const key = String(code).trim();
-          if (!key) return;
-          if (!codeMap.has(key)) {
-            codeMap.set(key, new Set<string>());
-          }
-          codeMap.get(key)!.add(docSnap.id);
-        });
-      });
-
-      const normalized: Record<string, number> = {};
-      codeMap.forEach((ids, key) => {
-        normalized[key] = ids.size;
-      });
-      return normalized;
-    };
-
-    const loadPersonals = async () => {
-      const cached = getCachedMemoryList<PersonalProfile>('public', 'agenda-fit:personals');
-      setLoadingPersonals(!cached);
-      setListError('');
-      const data = await firestoreService.fetchPersonals(120, { throwOnError: true });
+    setLoadingPersonals(!getCachedMemoryList('public', 'agenda-fit:directory'));
+    setListError('');
+    void listAgendaFitProfessionals().then((data) => {
       if (!active) return;
-      const sorted = [...data].sort((a, b) => {
-        const serviceDiff = (b.servicos?.length || 0) - (a.servicos?.length || 0);
-        if (serviceDiff !== 0) return serviceDiff;
-        return a.displayName.localeCompare(b.displayName, 'pt-BR');
-      });
-      setPersonals(sorted);
-      rememberMemoryList('public', 'agenda-fit:personals', sorted);
-      const counts = await loadStudentsCountByCode(sorted);
-      if (!active) return;
-      setStudentCountByCode(counts);
-      rememberMemoryList('public', 'agenda-fit:counts', [counts]);
-      setLoadingPersonals(false);
-    };
-
-    loadPersonals().catch((error) => {
-      if (!active) return;
-      setLoadingPersonals(false);
-      setListError(error?.message || 'Nao foi possivel carregar os personais.');
+      setPersonals(data);
+      rememberMemoryList('public', 'agenda-fit:directory', data);
+    }).catch(() => {
+      if (active) setListError('Não foi possível atualizar a lista de profissionais.');
+    }).finally(() => {
+      if (active) setLoadingPersonals(false);
     });
-
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => { active = false; };
+  }, [directoryAttempt]);
 
   useEffect(() => {
     let active = true;
@@ -737,34 +643,8 @@ export default function MhAgendaFitPage() {
     });
   }, [personals, search, cityFilter, serviceFilter]);
 
-  const getStudentsCountForPersonal = (personal: PersonalProfile) => {
-    const variants = normalizeCodeVariants(personal.codigoPersonal);
-    let count = 0;
-    variants.forEach((variant) => {
-      const key = String(variant).trim();
-      if (!key) return;
-      const current = studentCountByCode[key] || 0;
-      if (current > count) count = current;
-    });
-    return count;
-  };
-
-  const spotlightPersonals = useMemo(
-    () =>
-      [...filteredPersonals]
-        .sort((a, b) => {
-          const studentDiff = getStudentsCountForPersonal(b) - getStudentsCountForPersonal(a);
-          if (studentDiff !== 0) return studentDiff;
-          return getPersonalScore(b) - getPersonalScore(a);
-        })
-        .slice(0, 3),
-    [filteredPersonals, studentCountByCode]
-  );
-
   const myProfile = useMemo(() => {
     if (!isPersonal || !user?.uid) return null;
-    const fromList = personals.find((item) => item.uid === user.uid);
-    if (fromList) return fromList;
     return {
       id: user.uid,
       uid: user.uid,
@@ -777,14 +657,17 @@ export default function MhAgendaFitPage() {
       estado: user.estado,
       location: user.location,
       servicos:
-        user.servicos?.map((service) => ({
-          servicos: service.nome || '',
-          descricao: service.descricao,
-          valor: typeof service.preco === 'number' ? service.preco : undefined,
-        })) || [],
+        user.servicos?.map((service) => {
+          const compatible = service as typeof service & { servicos?: string; valor?: number };
+          return {
+            servicos: service.nome || compatible.servicos || '',
+            descricao: service.descricao,
+            valor: typeof service.preco === 'number' ? service.preco : compatible.valor,
+          };
+        }).filter(({ servicos }) => servicos) || [],
       horarioAtendimento: user.horarioAtendimento,
     } as PersonalProfile;
-  }, [isPersonal, personals, user]);
+  }, [isPersonal, user]);
 
   const appointmentCountByDate = useMemo(() => {
     const map: Record<string, number> = {};
@@ -991,9 +874,8 @@ export default function MhAgendaFitPage() {
 
       await updateDoc(doc(db, 'users', user.uid), payload);
       await refreshUser();
-      const list = await firestoreService.fetchPersonals(120);
-      setPersonals(list);
-      setSaveMessage('Vitrine atualizada com sucesso. Agora os alunos ja veem essas informacoes.');
+      setDirectoryAttempt((value) => value + 1);
+      setSaveMessage('Vitrine atualizada.');
       setEditOpen(false);
     } catch (error: any) {
       setSaveMessage(error?.message || 'Nao foi possivel salvar sua vitrine.');
@@ -1172,12 +1054,8 @@ export default function MhAgendaFitPage() {
     }
   };
 
-  const personalizationCount = personals.filter((personal) => (personal.servicos || []).length > 0).length;
-  const locationCount = personals.filter((personal) => Boolean(getPersonalLocationLabel(personal))).length;
-  const spotlightCount = Math.min(spotlightPersonals.length, 3);
-  const hasActiveFilters = Boolean(search || cityFilter || serviceFilter);
+  const hasActiveFilters = Boolean(search.trim() || cityFilter || serviceFilter);
   const todayAppointments = appointmentCountByDate[toDateKey(new Date())] || 0;
-  const myStudentCount = myProfile ? getStudentsCountForPersonal(myProfile) : 0;
   const connectActive =
     Boolean(connectStatus?.chargesEnabled) && Boolean(connectStatus?.payoutsEnabled);
   const connectDeadline = useMemo(() => {
@@ -1188,18 +1066,14 @@ export default function MhAgendaFitPage() {
   return (
     <PageShell
       title="MH Agenda Fit"
-      description="Marketplace interno para alunos encontrarem e agendarem com personais."
+      description={isPersonal ? "Atualize sua vitrine e acompanhe seus atendimentos." : "Encontre profissionais por nome, cidade ou serviço."}
       breadcrumbs={[{ label: 'Painel', href: '/app' }]}
     >
       <section className="agenda-fit-page">
         <div className="agenda-fit-hero card">
           <div className="agenda-fit-hero-main">
-            <p className="portal-pill">Top 3 em destaque</p>
-            <h2>Sua vitrine precisa vender atendimento, nao so aparecer</h2>
-            <p className="subtle">
-              Mostre servicos, valores e disponibilidade de forma clara para aumentar pedidos de
-              avaliacao, consulta e treino.
-            </p>
+            <h2>{isPersonal ? 'Minha vitrine profissional' : 'Encontre um personal'}</h2>
+            {isPersonal && <p className="subtle">Mantenha sua cidade, especialidades e serviços atualizados.</p>}
             <div className="agenda-fit-hero-actions">
               <Link href="/schedule" className="button sm">
                 Abrir agenda
@@ -1215,20 +1089,7 @@ export default function MhAgendaFitPage() {
               )}
             </div>
           </div>
-          <div className="agenda-fit-hero-stats">
-            <div>
-              <span>Destaque atual</span>
-              <strong>{spotlightCount}</strong>
-            </div>
-            <div>
-              <span>Com servicos</span>
-              <strong>{personalizationCount}</strong>
-            </div>
-            <div>
-              <span>Com localizacao</span>
-              <strong>{locationCount}</strong>
-            </div>
-          </div>
+
         </div>
 
         {isPersonal && (
@@ -1252,7 +1113,6 @@ export default function MhAgendaFitPage() {
                 <div className="agenda-fit-profile-meta">
                   <span>Codigo {myProfile?.codigoPersonal ? String(myProfile.codigoPersonal) : '--'}</span>
                   <span>{getPersonalLocationLabel(myProfile || ({} as PersonalProfile)) || 'Localizacao nao informada'}</span>
-                  <span>{myStudentCount} alunos vinculados</span>
                 </div>
                 <div className="agenda-fit-service-tags">
                   {(myProfile?.servicos || []).length ? (
@@ -1984,39 +1844,27 @@ export default function MhAgendaFitPage() {
           </>
         )}
 
-        <section className="agenda-fit-discovery">
-          <div className="agenda-fit-discovery-head">
-            <div>
-              <h3>Top 3 por quantidade de alunos</h3>
-              <p className="subtle">
-                Ranking principal baseado em alunos vinculados e, em caso de empate, perfil mais
-                completo.
-              </p>
-            </div>
-            <Link href="/schedule" className="button secondary sm">
-              Abrir agenda
-            </Link>
-          </div>
-
-          <div className="agenda-fit-summary-bar">
-            <span>{filteredPersonals.length} personais encontrados pelos filtros</span>
-            <strong>{spotlightCount} no top agora</strong>
-            {hasActiveFilters ? <span>Filtros ativos</span> : <span>Sem filtros aplicados</span>}
-          </div>
-
+        <section className={`agenda-fit-discovery ${styles.discovery}`} aria-labelledby="agenda-fit-directory-heading">
+          <h3 id="agenda-fit-directory-heading">Profissionais</h3>
           <div className="agenda-fit-filters card">
             <label>
-              Buscar por nome, especialidade ou servico
+              Buscar por nome, especialidade ou serviço
               <input
-                type="text"
+                type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Ex: hipertrofia, avaliacao fisica, Sao Paulo"
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setVisibleProfiles(12);
+                }}
+                placeholder="Ex. hipertrofia, avaliação física ou São Paulo"
               />
             </label>
             <label>
               Cidade
-              <select value={cityFilter} onChange={(event) => setCityFilter(event.target.value)}>
+              <select value={cityFilter} onChange={(event) => {
+                setCityFilter(event.target.value);
+                setVisibleProfiles(12);
+              }}>
                 <option value="">Todas</option>
                 {cityOptions.map((city) => (
                   <option key={city} value={city}>
@@ -2026,8 +1874,11 @@ export default function MhAgendaFitPage() {
               </select>
             </label>
             <label>
-              Servico
-              <select value={serviceFilter} onChange={(event) => setServiceFilter(event.target.value)}>
+              Serviço
+              <select value={serviceFilter} onChange={(event) => {
+                setServiceFilter(event.target.value);
+                setVisibleProfiles(12);
+              }}>
                 <option value="">Todos</option>
                 {serviceOptions.map((service) => (
                   <option key={service} value={service}>
@@ -2038,52 +1889,59 @@ export default function MhAgendaFitPage() {
             </label>
           </div>
 
-          {listError && <p className="subscription-alert is-error">{listError}</p>}
-          {loadingPersonals ? (
-            <div className="card">
-              <p className="subtle">Carregando personais...</p>
+          {listError && (
+            <div className={`card ${styles.state}`}>
+              <p role="alert">{listError}</p>
+              <button className="button secondary" type="button" onClick={() => setDirectoryAttempt((value) => value + 1)}>
+                Tentar novamente
+              </button>
             </div>
-          ) : spotlightPersonals.length ? (
-            <div className="agenda-fit-ranking-list">
-              {spotlightPersonals.map((personal, index) => {
-                const studentsCount = getStudentsCountForPersonal(personal);
-                const profileHref = `/personal/profile?id=${encodeURIComponent(personal.uid)}`;
-                const locationLabel = getPersonalLocationLabel(personal);
-                const firstService = personal.servicos?.[0]?.servicos || '';
-                return (
-                  <Link
-                    key={personal.id}
-                    href={profileHref}
-                    className={`agenda-fit-ranking-item rank-${index + 1}`}
-                  >
-                    <span className={`agenda-fit-rank rank-${index + 1}`}>Top {index + 1}</span>
-                    <div className="agenda-fit-avatar sm">
-                      {personal.photoUrl ? (
-                        <img src={personal.photoUrl} alt={personal.displayName} />
-                      ) : (
-                        <span>{personal.displayName.trim().charAt(0).toUpperCase()}</span>
-                      )}
-                    </div>
-                    <div className="agenda-fit-ranking-info">
-                      <strong>{personal.displayName}</strong>
-                      <span>
-                        {locationLabel || 'Localizacao nao informada'}
-                        {firstService ? ` | ${firstService}` : ''}
-                      </span>
-                    </div>
-                    <div className="agenda-fit-ranking-meta">
-                      <span className="agenda-fit-ranking-count">{studentsCount} alunos</span>
-                    </div>
-                  </Link>
-                );
-              })}
+          )}
+          {loadingPersonals && <p className="subtle" role="status">Buscando profissionais…</p>}
+          {!loadingPersonals && !listError && filteredPersonals.length === 0 && (
+            <div className={`card ${styles.state}`}>
+              <p>{hasActiveFilters ? 'Nenhum profissional corresponde aos filtros.' : 'Nenhum profissional disponível na vitrine.'}</p>
+              {hasActiveFilters && (
+                <button className="button secondary" type="button" onClick={() => {
+                  setSearch('');
+                  setCityFilter('');
+                  setServiceFilter('');
+                  setVisibleProfiles(12);
+                }}>Limpar filtros</button>
+              )}
             </div>
-          ) : (
-            <div className="card">
-              <p className="subtle">
-                Nenhum personal encontrado com esses filtros. Ajuste os campos para montar o top 3.
-              </p>
-            </div>
+          )}
+          {filteredPersonals.length > 0 && (
+            <>
+              <p className="subtle" role="status">{filteredPersonals.length} {filteredPersonals.length === 1 ? 'profissional' : 'profissionais'}</p>
+              <ul className={styles.profiles}>
+                {filteredPersonals.slice(0, visibleProfiles).map((personal) => {
+                  const locationLabel = getPersonalLocationLabel(personal);
+                  const services = getServiceNames(personal).slice(0, 2).join(' · ');
+                  return (
+                    <li key={personal.id}>
+                      <Link href={`/personal/profile?id=${encodeURIComponent(personal.uid)}`} className={`card ${styles.profile}`}>
+                        <div className="agenda-fit-avatar sm">
+                          {personal.photoUrl ? <img src={personal.photoUrl} alt="" loading="lazy" /> : (
+                            <span aria-hidden="true">{personal.displayName.trim().charAt(0).toUpperCase()}</span>
+                          )}
+                        </div>
+                        <div className={styles.info}>
+                          <strong>{personal.displayName}</strong>
+                          {locationLabel && <span>{locationLabel}</span>}
+                          {services && <small>{services}</small>}
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+              {filteredPersonals.length > visibleProfiles && (
+                <button className="button secondary" type="button" onClick={() => setVisibleProfiles((value) => value + 12)}>
+                  Mostrar mais profissionais
+                </button>
+              )}
+            </>
           )}
         </section>
       </section>

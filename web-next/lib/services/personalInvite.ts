@@ -1,5 +1,6 @@
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebaseApp } from './firebase';
+import type { PersonalProfile } from './firestoreService';
 
 type InvitePreview = {
   displayName: string;
@@ -82,4 +83,9 @@ export async function ensurePersonalIdentity(): Promise<{ code: number }> {
   const result = await call();
   if (!result.data?.isPersonal || !result.data.code) throw new Error('Conta profissional não encontrada.');
   return { code: result.data.code };
+}
+
+export async function listAgendaFitProfessionals(): Promise<PersonalProfile[]> {
+  const call = httpsCallable<void, PersonalProfile[]>(inviteFunctions(), 'listAgendaFitProfessionals');
+  return (await call()).data;
 }

@@ -95,6 +95,7 @@ export default function PersonalProfilePage() {
   const instagram = socialLink(profile?.instagram, 'instagram');
   const linkedin = socialLink(profile?.linkedin, 'linkedin');
   const profileCode = normalizeCode(profile?.codigoPersonal) || code;
+  const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
   return (
     <PageShell
@@ -140,10 +141,32 @@ export default function PersonalProfilePage() {
               {city && <p>{city}</p>}
               {profileCode && <p className="subtle">Código {profileCode}</p>}
             </div>
-            {isLinkedProfile && <Link className="button primary" href="/chat">Abrir conversas</Link>}
+            {isLinkedProfile && (
+              <div className={styles.links}>
+                <Link className="button primary" href="/chat">Abrir conversas</Link>
+                {user?.personalAccountId && <Link className="button secondary" href="/schedule/create">Solicitar horário</Link>}
+              </div>
+            )}
             {ownProfile && <Link className="button secondary" href="/profile/edit">Editar perfil</Link>}
           </section>
           {profile.bio && <section className="card"><h3>Sobre</h3><p className={styles.bio}>{profile.bio}</p></section>}
+          {Boolean(profile.servicos?.length) && (
+            <section className="card">
+              <h3>Serviços</h3>
+              <ul className={styles.services}>
+                {profile.servicos?.map((service, index) => (
+                  <li key={`${service.servicos}-${index}`}>
+                    <strong>{service.servicos}</strong>
+                    {typeof service.valor === 'number' && Number.isFinite(service.valor) && <span>{currency.format(service.valor)}</span>}
+                    {service.descricao && <p>{service.descricao}</p>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {!isLinkedProfile && !ownProfile && (
+            <Link className="button secondary" href="/mh-agenda-fit">Voltar à lista de profissionais</Link>
+          )}
           {(instagram || linkedin) && (
             <section className="card">
               <h3>Redes sociais</h3>
