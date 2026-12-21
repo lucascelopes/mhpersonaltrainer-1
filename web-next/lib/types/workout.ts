@@ -26,6 +26,12 @@ export interface Workout {
 
 export type WorkoutMetricValue = number | string;
 
+export interface WorkoutSet {
+  reps: string;
+  load: string;
+  interval: string;
+}
+
 export interface UserWorkout {
   id: string;
   nomeDoTreino: string;
@@ -36,7 +42,7 @@ export interface UserWorkout {
   repeticoes?: WorkoutMetricValue[];
   carga?: WorkoutMetricValue[];
   intervalo?: WorkoutMetricValue[];
-  seriesValues?: { reps: string; load: string; interval: string }[][];
+  seriesValues?: WorkoutSet[][];
   videoUrls?: string[];
   fotoUrls?: string[];
   arquivos?: boolean;

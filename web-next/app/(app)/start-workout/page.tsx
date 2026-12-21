@@ -222,13 +222,14 @@ export default function StartWorkoutPage() {
       reps: workout.repeticoes?.[index],
       carga: workout.carga?.[index],
       intervalo: workout.intervalo?.[index],
+      sets: workout.seriesValues?.[index],
       videoUrl: workout.videoUrls?.[index],
     }));
   }, [workout]);
 
   const totalExercises = exerciseItems.length;
   const currentExercise = exerciseItems[currentExerciseIndex];
-  const currentSeriesCount = parseMetricValue(currentExercise?.series, 1);
+  const currentSeriesCount = currentExercise?.sets?.length || parseMetricValue(currentExercise?.series, 1);
   const currentProgress =
     currentExercise && !completedExercises.has(currentExerciseIndex)
       ? currentSetIndex / Math.max(currentSeriesCount, 1)
@@ -294,12 +295,15 @@ export default function StartWorkoutPage() {
   };
 
   if (isStudent) {
-    const seriesLabel = currentExercise ? String(currentExercise.series || '').trim() : '';
-    const repsLabel = currentExercise ? String(currentExercise.reps || '').trim() : '';
-    const cargaLabel = currentExercise ? String(currentExercise.carga || '').trim() : '';
-    const intervaloLabel = currentExercise ? String(currentExercise.intervalo || '').trim() : '';
+    const currentSet = currentExercise?.sets?.[currentSetIndex];
+    const seriesLabel = String(currentExercise?.series || '').trim();
+    const repsLabel = String(currentSet?.reps ?? currentExercise?.reps ?? '').trim();
+    const cargaLabel = String(currentSet?.load ?? currentExercise?.carga ?? '').trim();
+    const intervaloLabel = String(currentSet?.interval ?? currentExercise?.intervalo ?? '').trim();
     const details = [
-      seriesLabel && repsLabel ? `${seriesLabel} series x ${repsLabel} reps` : seriesLabel || repsLabel,
+      currentSet
+        ? `Série ${currentSetIndex + 1} de ${currentSeriesCount}${repsLabel ? ` · ${repsLabel} reps` : ''}`
+        : seriesLabel && repsLabel ? `${seriesLabel} séries × ${repsLabel} reps` : seriesLabel || repsLabel,
       cargaLabel ? `${cargaLabel} kg` : '',
       intervaloLabel ? `${intervaloLabel}s` : '',
     ]

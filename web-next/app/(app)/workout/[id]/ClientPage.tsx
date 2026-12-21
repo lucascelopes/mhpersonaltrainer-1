@@ -25,10 +25,14 @@ import {
   fetchUserWorkouts,
   fetchWorkoutById,
   fetchUserWorkoutById,
+  refreshUserWorkoutsNow,
   updateUserWorkout,
   updateWorkout,
 } from '@/lib/services/workouts';
-import type { Exercise, UserWorkout } from '@/lib/types/workout';
+import { SeriesEditor } from '@/components/workout/WorkoutComposer';
+import { WorkoutSetList } from '@/components/workout/WorkoutSetList';
+import { summarizeWorkoutSets } from '@/lib/workoutSets';
+import type { Exercise, UserWorkout, WorkoutSet } from '@/lib/types/workout';
 import { getMHWorkoutPhoto } from '@/lib/workoutPhotos';
 import { useSearchParams, usePathname } from 'next/navigation';
 import { useRouter } from 'next/navigation';
@@ -58,6 +62,7 @@ interface WorkoutDetail {
   repeticoes?: Array<number | string>;
   carga?: Array<number | string>;
   intervalo?: Array<number | string>;
+  seriesValues?: WorkoutSet[][];
   videoUrls?: string[];
   fotoUrls?: string[];
   exercicios?: Array<{ exerciseId?: string }>;
@@ -208,6 +213,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const editingIndexRef = useRef<number | null>(null);
   const [exerciseNames, setExerciseNames] = useState<string[]>([]);
+  const [exerciseSets, setExerciseSets] = useState<WorkoutSet[][]>([]);
   const [seriesRep, setSeriesRep] = useState<string[]>([]);
   const [repeticoes, setRepeticoes] = useState<string[]>([]);
   const [carga, setCarga] = useState<string[]>([]);
@@ -335,6 +341,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const syncFromWorkout = (nextWorkout: WorkoutDetail | null) => {
     if (!nextWorkout?.treino?.length) {
       setExerciseNames([]);
+      setExerciseSets([]);
       setSeriesRep([]);
       setRepeticoes([]);
       setCarga([]);
@@ -348,6 +355,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     setExerciseNames(nextWorkout.treino.map((item) => String(item || '')));
     const toValues = (items?: Array<number | string>) =>
       Array.from({ length: size }, (_, index) => (items?.[index] ?? '').toString());
+    setExerciseSets((nextWorkout.treino || []).map((_, index) => nextWorkout.seriesValues?.[index] || []));
     setSeriesRep(toValues(nextWorkout.seriesRep));
     setRepeticoes(toValues(nextWorkout.repeticoes));
     setCarga(toValues(nextWorkout.carga));
@@ -841,12 +849,21 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isStudent, insightsCacheKey, insightsCacheVersion, evaluationSummary.total, overallStats]);
 
+  const updateExerciseSets = (index: number, sets: WorkoutSet[]) => {
+    setExerciseSets((items) => items.map((item, i) => i === index ? sets : item));
+    setSeriesRep((items) => items.map((item, i) => i === index ? String(sets.length) : item));
+    setRepeticoes((items) => items.map((item, i) => i === index ? summarizeWorkoutSets(sets, 'reps') : item));
+    setCarga((items) => items.map((item, i) => i === index ? summarizeWorkoutSets(sets, 'load') : item));
+    setIntervalo((items) => items.map((item, i) => i === index ? summarizeWorkoutSets(sets, 'interval') : item));
+  };
+
   const buildWorkoutPayload = (payload?: {
     names: string[];
     series: string[];
     reps: string[];
     cargas: string[];
     intervalos: string[];
+    sets?: WorkoutSet[][];
   }) => {
     const sourceNames = payload?.names ?? exerciseNames;
     const sourceSeries = payload?.series ?? seriesRep;
@@ -857,6 +874,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     const cleaned = sourceNames
       .map((name, index) => ({
         name: name.trim(),
+        sets: (payload?.sets ?? exerciseSets)[index] || [],
         series: sourceSeries[index] || '',
         reps: sourceReps[index] || '',
         carga: sourceCarga[index] || '',
@@ -866,6 +884,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
 
     return {
       treino: cleaned.map((item) => item.name),
+      seriesValues: cleaned.map((item) => item.sets),
       seriesRep: cleaned.map((item) => item.series),
       repeticoes: cleaned.map((item) => item.reps),
       carga: cleaned.map((item) => item.carga),
@@ -896,6 +915,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     reps: string[];
     cargas: string[];
     intervalos: string[];
+    sets?: WorkoutSet[][];
   }) => {
     if (!workout) return;
     setSaving(true);
@@ -903,7 +923,8 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     try {
       const nextPayload = buildWorkoutPayload(payload);
       if (source === 'user' && scopedUserId) {
-        await updateUserWorkout(scopedUserId, workout.id, {
+        const result = await updateUserWorkout(scopedUserId, workout.id, {
+          seriesValues: nextPayload.seriesValues,
           treino: nextPayload.treino,
           seriesRep: nextPayload.seriesRep,
           repeticoes: nextPayload.repeticoes,
@@ -911,6 +932,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           intervalo: nextPayload.intervalo,
           obsInstrucao,
         });
+        if (result.error) throw new Error(result.error);
       } else if (source === 'public' && role === 'admin') {
         await updateWorkout(workout.id, {
           treino: nextPayload.treino,
@@ -928,6 +950,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           ? {
               ...prev,
               treino: nextPayload.treino,
+              seriesValues: nextPayload.seriesValues,
               seriesRep: nextPayload.seriesRep,
               repeticoes: nextPayload.repeticoes,
               carga: nextPayload.carga,
@@ -939,6 +962,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       );
       setSaveMessage('Treino atualizado.');
       setExerciseNames(nextPayload.treino);
+      setExerciseSets(nextPayload.seriesValues);
       setSeriesRep(nextPayload.seriesRep);
       setRepeticoes(nextPayload.repeticoes);
       setCarga(nextPayload.carga);
@@ -968,6 +992,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const handleReorderExercises = (fromIndex: number, toIndex: number) => {
     if (fromIndex === toIndex) return;
     const nextNames = moveItem(exerciseNames, fromIndex, toIndex);
+    const nextSets = moveItem(exerciseSets, fromIndex, toIndex);
     const nextSeries = moveItem(seriesRep, fromIndex, toIndex);
     const nextReps = moveItem(repeticoes, fromIndex, toIndex);
     const nextCarga = moveItem(carga, fromIndex, toIndex);
@@ -978,6 +1003,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         : exerciseVideos;
 
     setExerciseNames(nextNames);
+    setExerciseSets(nextSets);
     setSeriesRep(nextSeries);
     setRepeticoes(nextReps);
     setCarga(nextCarga);
@@ -986,6 +1012,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     setEditingIndex(null);
     void persistWorkout({
       names: nextNames,
+      sets: nextSets,
       series: nextSeries,
       reps: nextReps,
       cargas: nextCarga,
@@ -1050,7 +1077,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const buildSeriesReplicationMap = (payload: ReturnType<typeof buildWorkoutPayload>) => {
     const map = new Map<
       string,
-      { series: string; reps: string; carga: string; intervalo: string }
+      { series: string; reps: string; carga: string; intervalo: string; sets: WorkoutSet[] }
     >();
     payload.treino.forEach((name, index) => {
       const key = normalizeText(String(name || ''));
@@ -1060,13 +1087,14 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         reps: toMetricText(payload.repeticoes[index]),
         carga: toMetricText(payload.carga[index]),
         intervalo: toMetricText(payload.intervalo[index]),
+        sets: payload.seriesValues[index],
       });
     });
     return map;
   };
 
   const buildReplicatedMetrics = (
-    baseMap: Map<string, { series: string; reps: string; carga: string; intervalo: string }>,
+    baseMap: ReturnType<typeof buildSeriesReplicationMap>,
     targetWorkout: UserWorkout
   ) => {
     const names = targetWorkout.treino || [];
@@ -1075,6 +1103,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     const nextReps = ensureMetricLength(targetWorkout.repeticoes, names.length);
     const nextCarga = ensureMetricLength(targetWorkout.carga, names.length);
     const nextIntervalo = ensureMetricLength(targetWorkout.intervalo, names.length);
+    const nextSets = names.map((_, index) => targetWorkout.seriesValues?.[index] || []);
     let changed = false;
 
     names.forEach((rawName, index) => {
@@ -1082,6 +1111,18 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       if (!key) return;
       const base = baseMap.get(key);
       if (!base) return;
+
+      if (base.sets.length) {
+        if (JSON.stringify(nextSets[index]) !== JSON.stringify(base.sets)) changed = true;
+        nextSets[index] = base.sets;
+        const metrics = [String(base.sets.length), base.reps, base.carga, base.intervalo];
+        [nextSeries, nextReps, nextCarga, nextIntervalo].forEach((values, metric) => {
+          if (values[index] !== metrics[metric]) changed = true;
+          values[index] = metrics[metric];
+        });
+        return;
+      }
+      if (nextSets[index].length) return;
 
       const applyMetric = (value: string, current: string) => {
         const nextValue = value.trim();
@@ -1103,6 +1144,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       repeticoes: nextReps,
       carga: nextCarga,
       intervalo: nextIntervalo,
+      seriesValues: nextSets,
     };
   };
 
@@ -1129,13 +1171,14 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         return;
       }
 
-      const workoutsResult = await fetchUserWorkouts(targetUserId, false);
+      const workoutsResult = await refreshUserWorkoutsNow(targetUserId, false);
       if (workoutsResult.error) {
         throw new Error(workoutsResult.error);
       }
 
       const workouts = workoutsResult.data || [];
       const updates = workouts
+        .filter((item) => item.id !== workout.id)
         .map((item) => {
           const patch = buildReplicatedMetrics(baseMap, item);
           if (!patch) return null;
@@ -1148,11 +1191,16 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         return;
       }
 
-      await Promise.all(
+      const results = await Promise.all(
         updates.map((item) => updateUserWorkout(targetUserId, item.id, item.patch))
       );
 
-      setSaveMessage(`Series replicadas em ${updates.length} treinos.`);
+      const savedCount = results.filter((result) => !result.error).length;
+      if (savedCount !== results.length) {
+        setError(`Séries replicadas em ${savedCount} de ${results.length} treinos. Tente novamente para concluir.`);
+      } else {
+        setSaveMessage(`Séries replicadas em ${savedCount} treinos.`);
+      }
     } catch (err: any) {
       setError(err.message || 'Erro ao replicar series.');
     } finally {
@@ -1169,6 +1217,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const handleAddExerciseManual = () => {
     const nextIndex = exerciseNames.length;
     setExerciseNames((prev) => [...prev, '']);
+    setExerciseSets((prev) => [...prev, []]);
     setSeriesRep((prev) => [...prev, '']);
     setRepeticoes((prev) => [...prev, '']);
     setCarga((prev) => [...prev, '']);
@@ -1214,11 +1263,13 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
 
   const handleRemoveExercise = (index: number) => {
     const nextNames = exerciseNames.filter((_, i) => i !== index);
+    const nextSets = exerciseSets.filter((_, i) => i !== index);
     const nextSeries = seriesRep.filter((_, i) => i !== index);
     const nextReps = repeticoes.filter((_, i) => i !== index);
     const nextCarga = carga.filter((_, i) => i !== index);
     const nextIntervalo = intervalo.filter((_, i) => i !== index);
     setExerciseNames(nextNames);
+    setExerciseSets(nextSets);
     setSeriesRep(nextSeries);
     setRepeticoes(nextReps);
     setCarga(nextCarga);
@@ -1226,6 +1277,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     setEditingIndex(null);
     persistWorkout({
       names: nextNames,
+      sets: nextSets,
       series: nextSeries,
       reps: nextReps,
       cargas: nextCarga,
@@ -1267,6 +1319,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       .map((name, index) => ({
         id: `${workout.id}-${index}`,
         name: String(name || '').trim(),
+        sets: workout.seriesValues?.[index],
         series: workout.seriesRep?.[index],
         reps: workout.repeticoes?.[index],
         carga: workout.carga?.[index],
@@ -1408,7 +1461,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                   </div>
                   <div className="student-exercise-content">
                     <strong>{exercise.name}</strong>
-                    <div className="student-exercise-meta">
+                    {exercise.sets?.length ? <WorkoutSetList sets={exercise.sets} /> : <div className="student-exercise-meta">
                       {seriesRepLabel && (
                         <span>
                           <IconRepeat />
@@ -1427,7 +1480,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                           {intervaloLabel}
                         </span>
                       )}
-                    </div>
+                    </div>}
                   </div>
                   {exercise.videoUrl && <span className="student-video-pill">Video</span>}
                 </div>
@@ -1584,7 +1637,29 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                       </div>
                       {isEditing ? (
                         <>
-                          <div className="workout-editor-fields">
+                          {exerciseSets[index]?.length ? (
+                            <div>
+                              <label>
+                                Quantidade de séries
+                                <select
+                                  className="workout-input"
+                                  value={exerciseSets[index].length}
+                                  onChange={(event) => {
+                                    const count = Number(event.target.value);
+                                    const current = exerciseSets[index];
+                                    const next = Array.from({ length: count }, (_, i) => current[i] || current[current.length - 1]);
+                                    updateExerciseSets(index, next);
+                                  }}
+                                >
+                                  {Array.from({ length: 30 }, (_, i) => <option key={i + 1}>{i + 1}</option>)}
+                                </select>
+                              </label>
+                              <SeriesEditor
+                                exercise={{ name: item, sets: String(exerciseSets[index].length), reps: repeticoes[index], load: carga[index], interval: intervalo[index], seriesValues: exerciseSets[index] }}
+                                onChange={(next) => updateExerciseSets(index, next.seriesValues)}
+                              />
+                            </div>
+                          ) : <div className="workout-editor-fields">
                             <label>
                               Series
                               <input
@@ -1633,7 +1708,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                                 }}
                               />
                             </label>
-                          </div>
+                          </div>}
                           <div className="workout-row-actions">
                             <button
                               className="button sm"
@@ -1681,7 +1756,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                               <span className="workout-video-label">Video</span>
                             </div>
                           )}
-                          <div className="workout-metrics">
+                          {exerciseSets[index]?.length ? <WorkoutSetList sets={exerciseSets[index]} /> : <div className="workout-metrics">
                             <div className="workout-metric">
                               <small>Series</small>
                               <strong>{seriesRep[index] || '-'}</strong>
@@ -1698,7 +1773,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                               <small>Intervalo</small>
                               <strong>{intervalo[index] || '-'}</strong>
                             </div>
-                          </div>
+                          </div>}
                           {canEdit && (
                             <div className="workout-row-actions">
                               <button

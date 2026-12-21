@@ -25,6 +25,8 @@ O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 p
 
 Em 21/12/2026, a branch `codex/web-portal-improvements-20261221` iniciou a correção de WEB-07, WEB-15 e WEB-33. No Edge local, em uma janela de 1105 px com zoom de 125%, o aluno abriu as opções secundárias pelo botão “Mais”, viu a ação de iniciar acima da lista do treino e recebeu um aviso de acesso ao abrir o resumo do personal. A lista de usuários do administrador passou a distinguir carregamento, erro e vazio no código. A aba Treinos do personal passou a indicar a seleção também nas rotas de criação e detalhe. Os estados autenticados de personal e administrador ainda precisam de validação em navegador.
 
+Para WEB-19, a gravação de treinos atribuídos agora usa um objeto por exercício para guardar suas séries. O SDK do Firestore rejeitou localmente a estrutura anterior com arrays aninhados diretamente e aceitou a nova em criação e atualização, sem enviar as operações. A leitura preserva a ordem das séries e aceita treinos antigos sem esse campo. O detalhe e a execução passaram a exibir os valores por série, e o editor mantém as séries alinhadas ao exercício ao editar, remover ou reordenar. Falta validar a gravação e a reabertura no navegador com personal e aluno.
+
 ## Achados confirmados
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |

@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SyntheticEvent } from 'react';
 import { fetchAvailableExercises } from '@/lib/services/workouts';
-import type { Exercise } from '@/lib/types/workout';
+import type { Exercise, WorkoutSet } from '@/lib/types/workout';
+import { summarizeWorkoutSets } from '@/lib/workoutSets';
 import { getMHWorkoutPhoto } from '@/lib/workoutPhotos';
 import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import styles from './WorkoutComposer.module.css';
@@ -18,21 +19,18 @@ export type WorkoutExerciseDraft = {
   load: string;
   interval: string;
   videoUrl: string;
-  seriesValues?: { reps: string; load: string; interval: string }[];
+  seriesValues?: WorkoutSet[];
 };
 
-const serializeSeriesValues = (values: NonNullable<WorkoutExerciseDraft['seriesValues']>, key: 'reps' | 'load' | 'interval') =>
-  values.every((item) => item[key] === values[0][key])
-    ? values[0][key]
-    : values.map((item) => item[key] || '-').join(' / ');
+type SeriesDraft = Pick<WorkoutExerciseDraft, 'name' | 'sets' | 'reps' | 'load' | 'interval' | 'seriesValues'>;
 
-function SeriesEditor({ exercise, onChange }: { exercise: WorkoutExerciseDraft; onChange: (next: WorkoutExerciseDraft) => void }) {
+export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { exercise: T; onChange: (next: T) => void }) {
   const count = Math.min(30, Math.max(1, Number.parseInt(exercise.sets, 10) || 1));
   const fallback = exercise.seriesValues?.at(-1) || { reps: exercise.reps, load: exercise.load, interval: exercise.interval };
   const values = Array.from({ length: count }, (_, i) => exercise.seriesValues?.[i] || { ...fallback });
   const change = (index: number, field: 'reps' | 'load' | 'interval', value: string) => {
     const next = values.map((item, i) => i === index ? { ...item, [field]: value } : item);
-    onChange({ ...exercise, seriesValues: next, reps: serializeSeriesValues(next, 'reps'), load: serializeSeriesValues(next, 'load'), interval: serializeSeriesValues(next, 'interval') });
+    onChange({ ...exercise, seriesValues: next, reps: summarizeWorkoutSets(next, 'reps'), load: summarizeWorkoutSets(next, 'load'), interval: summarizeWorkoutSets(next, 'interval') });
   };
   return <div className={styles.seriesEditor} aria-label={`Séries de ${exercise.name}`}>
     {values.map((series, index) => (
@@ -292,9 +290,9 @@ export default function WorkoutComposer({
         ...exercise,
         sets: value,
         seriesValues,
-        reps: serializeSeriesValues(seriesValues, 'reps'),
-        load: serializeSeriesValues(seriesValues, 'load'),
-        interval: serializeSeriesValues(seriesValues, 'interval'),
+        reps: summarizeWorkoutSets(seriesValues, 'reps'),
+        load: summarizeWorkoutSets(seriesValues, 'load'),
+        interval: summarizeWorkoutSets(seriesValues, 'interval'),
       };
     }));
   };

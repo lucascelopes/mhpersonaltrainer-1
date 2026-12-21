@@ -184,7 +184,14 @@ export default function WorkoutCreatePage() {
         repeticoes: selectedExercises.map((exercise) => exercise.reps),
         carga: selectedExercises.map((exercise) => exercise.load),
         intervalo: selectedExercises.map((exercise) => exercise.interval),
-        seriesValues: selectedExercises.map(exercise => exercise.seriesValues || []),
+        seriesValues: selectedExercises.map((exercise) => {
+          const count = Math.min(30, Math.max(1, Number.parseInt(exercise.sets, 10) || 1));
+          return exercise.seriesValues || Array.from({ length: count }, () => ({
+            reps: exercise.reps,
+            load: exercise.load,
+            interval: exercise.interval,
+          }));
+        }),
         videoUrls: selectedExercises.map((exercise) => exercise.videoUrl),
         fotoUrls: selectedExercises.map((exercise) => exercise.photoUrl),
         duracao,

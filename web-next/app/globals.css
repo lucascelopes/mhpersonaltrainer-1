@@ -5539,6 +5539,25 @@
     margin-block: 4px;
   }
 
+  .workout-set-list {
+    display: grid;
+    gap: 6px;
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    font-size: .85rem;
+  }
+
+  .workout-set-list li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 8px 10px;
+    border: 1px solid currentColor;
+    border-color: color-mix(in srgb, currentColor 16%, transparent);
+    border-radius: 8px;
+  }
+
   .student-workout-start {
     width: 100%;
     border: none;

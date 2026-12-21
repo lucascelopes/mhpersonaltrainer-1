@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { auth } from '@/lib/firebaseClient';
+import { readWorkoutSets, serializeWorkoutSets } from '@/lib/workoutSets';
 import { clearExerciseCatalog, getCachedExerciseCatalog, rememberExerciseCatalog, shouldRefreshExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, rememberAerobicWorkouts, rememberUserWorkouts, shouldRefreshUserWorkouts } from '@/lib/userWorkoutsCache';
 import {
@@ -549,6 +550,7 @@ async function fetchUserWorkoutsFromServer(
       repeticoes: doc.data().repeticoes || [],
       carga: doc.data().carga || [],
       intervalo: doc.data().intervalo || [],
+      seriesValues: readWorkoutSets(doc.data().seriesValues),
       videoUrls: doc.data().videoUrls || [],
       fotoUrls: doc.data().fotoUrls || [],
       arquivos: doc.data().arquivos === true || doc.data().arquivos === 'true',
@@ -577,6 +579,7 @@ async function fetchUserWorkoutsFromServer(
         repeticoes: doc.data().repeticoes || [],
         carga: doc.data().carga || [],
         intervalo: doc.data().intervalo || [],
+        seriesValues: readWorkoutSets(doc.data().seriesValues),
         videoUrls: doc.data().videoUrls || [],
         fotoUrls: doc.data().fotoUrls || [],
         arquivos: doc.data().arquivos === true || doc.data().arquivos === 'true',
@@ -660,6 +663,7 @@ export async function fetchUserWorkoutById(
       repeticoes: data.repeticoes || [],
       carga: data.carga || [],
       intervalo: data.intervalo || [],
+      seriesValues: readWorkoutSets(data.seriesValues),
       videoUrls: data.videoUrls || [],
       fotoUrls: data.fotoUrls || [],
       arquivos: data.arquivos === true || data.arquivos === 'true',
@@ -681,8 +685,10 @@ export async function createUserWorkout(
 ): Promise<QueryResult<UserWorkout>> {
   try {
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
+    const { seriesValues, ...fields } = workout;
     const docRef = await addDoc(workoutsRef, {
-      ...workout,
+      ...fields,
+      ...(seriesValues && { seriesValues: serializeWorkoutSets(seriesValues) }),
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
@@ -704,8 +710,10 @@ export async function updateUserWorkout(
 ): Promise<QueryResult<void>> {
   try {
     const ref = doc(db, 'users', userId, 'createTreinos', workoutId);
+    const { seriesValues, ...fields } = updates;
     await updateDoc(ref, {
-      ...updates,
+      ...fields,
+      ...(seriesValues && { seriesValues: serializeWorkoutSets(seriesValues) }),
       updatedAt: Timestamp.now(),
     });
     invalidateWorkoutLists(userId);
