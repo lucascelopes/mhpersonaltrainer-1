@@ -99,24 +99,69 @@ function measurement(evaluation: PhysicalEvaluation): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
-function WeightHistory({ evaluations }: { evaluations: PhysicalEvaluation[] }) {
+const weightFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+const weightChangeFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
+
+function WeightHistory({
+  evaluations,
+  targetUid,
+  student = false,
+}: {
+  evaluations: PhysicalEvaluation[];
+  targetUid: string;
+  student?: boolean;
+}) {
   const points = evaluations
-    .map((item) => ({ date: item.date, value: measurement(item) }))
-    .filter((item): item is { date: Date; value: number } => item.value !== null)
-    .sort((a, b) => a.date.getTime() - b.date.getTime());
+    .map((item) => ({ item, value: measurement(item) }))
+    .filter((point): point is { item: PhysicalEvaluation; value: number } =>
+      point.value !== null && Number.isFinite(point.item.date.getTime()))
+    .sort((a, b) => a.item.date.getTime() - b.item.date.getTime());
   if (!points.length) return null;
+
   const first = points[0];
   const last = points[points.length - 1];
+  const lowest = points.reduce((a, b) => a.value <= b.value ? a : b);
+  const highest = points.reduce((a, b) => a.value >= b.value ? a : b);
+  // A twofold discrepancy is a data-quality warning. Keep both original measurements available.
+  const needsReview = highest.value / lowest.value >= 2;
+  const firstDate = formatDate(first.item.date);
+  const lastDate = formatDate(last.item.date);
   return (
     <section className={styles.card} aria-labelledby="weight-title">
       <div className={styles.sectionHeading}>
-        <div><h2 id="weight-title">Peso registrado</h2><p>Medidas de avaliações concluídas</p></div>
+        <div><h2 id="weight-title">Peso nas avaliações</h2><p>Registros de avaliações concluídas</p></div>
       </div>
-      <div className={styles.weightValue}>{last.value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kg</div>
-      <p className={styles.detail}>Último registro em {formatDate(last.date)}</p>
-      {points.length > 1 ? (
-        <p className={styles.detail}>Primeiro registro: {first.value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kg em {formatDate(first.date)}. Variação: {(last.value - first.value) > 0 ? '+' : ''}{(last.value - first.value).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} kg.</p>
-      ) : <p className={styles.detail}>Uma medida registrada; outra avaliação permitirá comparar a evolução.</p>}
+      {needsReview ? (
+        <>
+          <p className={styles.weightNotice}>
+            <strong>Medidas para conferir</strong>
+            A diferença entre estes registros impede o cálculo da variação.
+          </p>
+          <div className={styles.list}>
+            {[lowest, highest].map(({ item, value }) => (
+              <Link
+                className={styles.listItem}
+                key={`${item.type}-${item.id}`}
+                href={`/evaluations/${encodeURIComponent(item.id)}?type=${item.type}${student ? '' : `&studentId=${encodeURIComponent(targetUid)}`}`}
+              >
+                <span><strong>{weightFormat.format(value)} kg</strong><small>{formatDate(item.date)}</small></span>
+                <span className={styles.listMeta}>Ver avaliação</span>
+              </Link>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className={styles.weightValue}>{weightFormat.format(last.value)} kg</div>
+          <p className={styles.detail}>Último registro em {lastDate}</p>
+          {firstDate !== lastDate ? (
+            <dl className={styles.weightComparison}>
+              <div><dt>Primeiro registro</dt><dd>{weightFormat.format(first.value)} kg</dd><small>{firstDate}</small></div>
+              <div><dt>Variação no período</dt><dd>{weightChangeFormat.format(last.value - first.value)} kg</dd></div>
+            </dl>
+          ) : <p className={styles.detail}>A variação aparece quando houver medidas em datas diferentes.</p>}
+        </>
+      )}
     </section>
   );
 }
@@ -182,7 +227,7 @@ function StudentProgress() {
         </Link>)}</div> : <div className={styles.empty}><p>{dashboardLoading && !hasLoadedOnce ? 'Buscando treinos…' : 'Ainda não há treinos disponíveis.'}</p>{!dashboardLoading && <Link href="/chat" className={styles.textButton}>Falar com personal</Link>}</div>}
       </section>
       <EvaluationList evaluations={evaluations} targetUid={user?.uid || ''} student loading={evaluationLoading} />
-      <WeightHistory evaluations={evaluations} />
+      <WeightHistory evaluations={evaluations} targetUid={user?.uid || ''} student />
     </div>
   </section>;
 }
@@ -240,7 +285,7 @@ function PersonalProgress() {
             {sorted.length ? <div className={styles.list}>{(showAll ? sorted : sorted.slice(0, 4)).map((item) => <Link className={styles.listItem} key={item.id} href={`/workout/${item.id}?studentId=${encodeURIComponent(targetUid)}`}><span><strong>{item.nomeDoTreino || 'Treino'}</strong><small>{item.treino?.length || 0} exercícios</small></span><span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span></Link>)}</div> : <div className={styles.empty}><p>{workoutLoading ? 'Buscando treinos…' : 'Nenhum treino ativo para este aluno.'}</p>{!workoutLoading && <Link href={`/workout/create?studentId=${encodeURIComponent(targetUid)}`} className={styles.textButton}>Criar treino</Link>}</div>}
           </section>
           <EvaluationList evaluations={evaluations} targetUid={targetUid} student={false} loading={evaluationLoading} />
-          <WeightHistory evaluations={evaluations} />
+          <WeightHistory evaluations={evaluations} targetUid={targetUid} />
         </div>
       </>}
     </div>
