@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { Aluno } from '@/lib/services/firestoreService';
 import type { UserWorkout } from '@/lib/types/workout';
 import type { FeedbackItem } from '@/lib/types/feedback';
@@ -12,8 +12,7 @@ type Props = {
   selectedStudent: Aluno | null;
   selectedStudentId: string;
   onSelectStudent: (id: string) => void;
-  studentQuery: string;
-  onStudentQueryChange: (query: string) => void;
+  unavailableSelection: boolean;
   workouts: UserWorkout[];
   loadingStudents: boolean;
   studentsError: string | null;
@@ -52,15 +51,20 @@ const workoutDuration = (workout: UserWorkout) => {
 
 const workoutExercises = (workout: UserWorkout) => Array.isArray(workout.treino) ? workout.treino.length : 0;
 
-const isCompleted = (workout: UserWorkout) => Boolean(workout.lastCompletedAt);
+const isCompletedOn = (workout: UserWorkout, date: Date) =>
+  workout.lastCompletedAt?.toDateString() === date.toDateString();
+
+const recentTime = (workout: UserWorkout) =>
+  (workout.updatedAt ?? workout.createdAt)?.getTime() || 0;
+
+const fullDate = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short' });
 
 export default function PersonalWorkoutsDashboard({
   students,
   selectedStudent,
   selectedStudentId,
   onSelectStudent,
-  studentQuery,
-  onStudentQueryChange,
+  unavailableSelection,
   workouts,
   loadingStudents,
   studentsError,
@@ -72,19 +76,13 @@ export default function PersonalWorkoutsDashboard({
   feedbacksError,
   onAssistant,
 }: Props) {
-  const filteredStudents = useMemo(() => {
-    const term = studentQuery.trim().toLowerCase();
-    if (!term) return students;
-    return students.filter((student) =>
-      `${student.nome} ${student.email}`.toLowerCase().includes(term)
-    );
-  }, [studentQuery, students]);
-
-  const visibleStudents = useMemo(() => {
-    if (!selectedStudent || filteredStudents.some((student) => student.id === selectedStudent.id)) return filteredStudents;
-    return [selectedStudent, ...filteredStudents];
-  }, [filteredStudents, selectedStudent]);
-
+  const listId = useId();
+  const [expandedStudentId, setExpandedStudentId] = useState('');
+  const showAll = Boolean(selectedStudentId && expandedStudentId === selectedStudentId);
+  const orderedWorkouts = useMemo(() => [...workouts].sort((first, second) =>
+    recentTime(second) - recentTime(first) ||
+    (first.nomeDoTreino || '').localeCompare(second.nomeDoTreino || '', 'pt-BR')
+  ), [workouts]);
   const week = useMemo(() => {
     const today = new Date();
     const mondayOffset = (today.getDay() + 6) % 7;
@@ -93,28 +91,28 @@ export default function PersonalWorkoutsDashboard({
     return weekday.map((label, index) => {
       const date = new Date(monday);
       date.setDate(monday.getDate() + index);
-      const matchingWorkout = selectedStudent ? workouts.find((workout) => {
+      const assigned = orderedWorkouts.filter((workout) => {
         const assignedDays = workout.diasDaSemana || [];
         return assignedDays.some((day) => dayKey(String(day)) === dayKey(label));
-      }) : undefined;
-      return { label, date, workout: matchingWorkout };
+      });
+      return { label, date, assigned };
     });
-  }, [selectedStudent, workouts]);
+  }, [orderedWorkouts]);
 
-  const completedByDay = week.map((day) => workouts.filter((workout) => workout.lastCompletedAt?.toDateString() === day.date.toDateString()).length);
+  const completedByDay = week.map((day) => workouts.filter((workout) => isCompletedOn(workout, day.date)).length);
   const maxCompletedByDay = Math.max(0, ...completedByDay);
   const feedback = feedbacks[0];
   const firstName = selectedStudent?.nome?.split(' ')[0] || 'seu aluno';
-  const createQuery = selectedStudent?.vinculoDireto === true
+  const studentQuery = selectedStudentId ? `?studentId=${encodeURIComponent(selectedStudentId)}` : '';
+  const createQuery = selectedStudent?.vinculoDireto === true && selectedStudent.status === 'ativo'
     ? `?studentId=${encodeURIComponent(selectedStudent.id)}` : '';
+  const workoutUrl = (id: string) => `/workout/${encodeURIComponent(id)}${studentQuery}`;
 
   return (
     <div className="personal-workouts-page">
       <section className="personal-workouts-hero">
         <div>
-          <p className="personal-workouts-kicker">PLANEJAMENTO DE TREINO</p>
           <h1>Treinos</h1>
-          <p>Organize a semana e acompanhe cada evolução.</p>
         </div>
         <Link href={`/workout/create${createQuery}`} className="personal-workouts-primary">Criar treino</Link>
       </section>
@@ -127,17 +125,18 @@ export default function PersonalWorkoutsDashboard({
             </div>
             <div className="personal-workouts-student-copy">
               <strong>{selectedStudent?.nome || (loadingStudents ? 'Carregando alunos...' : 'Selecione um aluno')}</strong>
-              <span>{selectedStudent ? `${selectedStudent.treinosConcluidos ?? 0} treinos concluídos` : loadingStudents ? 'Buscando seus alunos.' : 'Escolha uma pessoa para montar o plano.'}</span>
+              {selectedStudent?.status === 'inativo' && <span>Aluno inativo</span>}
+              {unavailableSelection && <span role="status">O aluno deste link está indisponível. Selecione outro aluno.</span>}
             </div>
             <label className="sr-only" htmlFor="workouts-student-select">Trocar aluno</label>
             <select
               id="workouts-student-select"
               value={selectedStudentId}
               onChange={(event) => onSelectStudent(event.target.value)}
-              disabled={loadingStudents || !visibleStudents.length}
+              disabled={loadingStudents || !students.length}
             >
-              {!visibleStudents.length && <option value="">{loadingStudents ? 'Carregando alunos...' : studentsError ? 'Alunos indisponíveis' : 'Nenhum aluno ativo'}</option>}
-              {visibleStudents.map((student) => <option key={student.id} value={student.id}>{student.nome}</option>)}
+              {!selectedStudent && <option value="">{loadingStudents ? 'Buscando alunos…' : students.length ? 'Selecione um aluno' : studentsError ? 'Alunos indisponíveis' : 'Nenhum aluno ativo'}</option>}
+              {students.map((student) => <option key={student.id} value={student.id}>{student.nome}{student.status === 'inativo' ? ' (inativo)' : ''}</option>)}
             </select>
           </div>
 
@@ -176,17 +175,17 @@ export default function PersonalWorkoutsDashboard({
                   <span>Buscando os treinos de {firstName}.</span>
                 </div>
               ) : selectedStudent && workoutsError && !workouts.length ? null
-              : selectedStudent ? week.map(({ label, date, workout }) => (
-                <article key={label} className={`personal-workouts-day${workout ? '' : ' is-rest'}${date.toDateString() === new Date().toDateString() ? ' is-today' : ''}`}>
+              : selectedStudent ? week.map(({ label, date, assigned }) => (
+                <article key={label} className={`personal-workouts-day${assigned.length ? '' : ' is-rest'}${date.toDateString() === new Date().toDateString() ? ' is-today' : ''}`} aria-label={`${label}, ${displayDate(date)}`}>
                   <small>{label}<em>{displayDate(date)}</em></small>
-                  {workout ? (
-                    <Link href={`/workout/${workout.id}?studentId=${selectedStudentId}`}>
+                  {assigned.length ? assigned.map((workout) => (
+                    <Link key={workout.id} href={workoutUrl(workout.id)}>
                       <strong>{workout.nomeDoTreino || 'Treino'}</strong>
                       <span>{workoutExercises(workout)} exercícios</span>
-                      <footer>{workoutDuration(workout)} {isCompleted(workout) && <b>Concluído</b>}</footer>
+                      <footer>{workoutDuration(workout)} {isCompletedOn(workout, date) && <b>Concluído</b>}</footer>
                     </Link>
-                  ) : (
-                    <div><strong>Sem treino</strong><span>Nenhuma rotina programada para este dia.</span></div>
+                  )) : (
+                    <div><strong>Sem treino</strong></div>
                   )}
                 </article>
               )) : (
@@ -204,12 +203,11 @@ export default function PersonalWorkoutsDashboard({
       <section className="personal-workouts-recent">
         <div className="personal-workouts-section-heading">
           <div>
-            <p className="personal-workouts-kicker">ACOMPANHAMENTO</p>
-            <h2>{selectedStudent ? `Últimos treinos de ${firstName}` : 'Últimos treinos'}</h2>
+            <h2>{selectedStudent ? `Treinos de ${firstName}` : 'Treinos do aluno'}</h2>
           </div>
           <div className="personal-workouts-recent-actions">
             <Link href={selectedStudent ? `/workout/aerobico?studentId=${encodeURIComponent(selectedStudent.id)}` : '/workout/aerobico'}>Cárdio</Link>
-            {selectedStudent && <Link href={`/students/${selectedStudent.id}`}>Ver perfil</Link>}
+            {selectedStudent && <Link href={`/students/${encodeURIComponent(selectedStudent.id)}`}>Ver ficha</Link>}
           </div>
         </div>
         {loadingStudents ? (
@@ -221,15 +219,25 @@ export default function PersonalWorkoutsDashboard({
         ) : selectedStudent && workoutsError && !workouts.length ? (
           <p className="personal-workouts-empty">Os treinos recentes estão indisponíveis.</p>
         ) : workouts.length ? (
-          <div className="personal-workouts-recent-list">
-            {workouts.slice(0, 4).map((workout) => (
-              <Link key={workout.id} href={`/workout/${workout.id}?studentId=${selectedStudentId}`} className="personal-workouts-recent-item">
-                <strong>{workout.nomeDoTreino || 'Treino'}</strong>
-                <span>{workoutExercises(workout)} exercícios · {workoutDuration(workout)}</span>
-                <small className={isCompleted(workout) ? 'is-completed' : ''}>{isCompleted(workout) ? 'Concluído' : 'Programado'}</small>
-              </Link>
-            ))}
-          </div>
+          <>
+            <div className="personal-workouts-recent-list" id={listId}>
+              {(showAll ? orderedWorkouts : orderedWorkouts.slice(0, 4)).map((workout) => (
+                <Link key={workout.id} href={workoutUrl(workout.id)} className="personal-workouts-recent-item">
+                  <strong>{workout.nomeDoTreino || 'Treino'}</strong>
+                  <span>{workoutExercises(workout)} exercícios · {workoutDuration(workout)}</span>
+                  <small className={workout.lastCompletedAt ? 'is-completed' : ''}>
+                    {workout.lastCompletedAt ? `Última execução: ${fullDate.format(workout.lastCompletedAt)}` : 'Sem execução registrada'}
+                  </small>
+                </Link>
+              ))}
+            </div>
+            {orderedWorkouts.length > 4 && (
+              <button type="button" className="button secondary personal-workouts-expand" aria-expanded={showAll} aria-controls={listId}
+                onClick={() => setExpandedStudentId(showAll ? '' : selectedStudentId)}>
+                {showAll ? 'Mostrar menos' : `Ver todos os treinos (${orderedWorkouts.length})`}
+              </button>
+            )}
+          </>
         ) : (
           <p className="personal-workouts-empty">{selectedStudent ? 'Nenhum treino disponível ainda. Crie a primeira rotina para este aluno.' : 'Selecione um aluno para consultar os treinos recentes.'}</p>
         )}
@@ -245,18 +253,29 @@ export default function PersonalWorkoutsDashboard({
           <button type="button" onClick={() => onAssistant(`Monte um treino semanal para ${selectedStudent?.nome || 'um aluno'}, com base nos objetivos e no histórico.`)}>
             Criar com assistente
           </button>
-          <Link href="/workout/create">Criar manualmente</Link>
+          <Link href={`/workout/create${createQuery}`}>Criar manualmente</Link>
         </div>
       </aside>
 
       <section className="personal-workouts-footer-strip">
         <div>
-          <p className="personal-workouts-kicker">VISÃO DO PERSONAL</p>
-          <h2>Ritmo de acompanhamento</h2>
-          <p>Os treinos concluídos e os retornos dos alunos aparecem aqui conforme a carteira evolui.</p>
+          <h2>Acompanhamento</h2>
+          <p>Última execução de cada treino nesta semana e feedback do aluno.</p>
         </div>
         <div className="personal-workouts-bars" aria-label="Atividade semanal">
-          {loadingStudents || loadingWorkouts ? <p className="personal-workouts-bars-empty" role="status">Carregando atividade...</p> : maxCompletedByDay ? completedByDay.map((count, index) => <i key={weekday[index]} style={{ height: `${count ? Math.max(14, (count / maxCompletedByDay) * 86) : 0}%` }}><span>{weekday[index]}{count ? ` · ${count}` : ''}</span></i>) : <p className="personal-workouts-bars-empty">Sem treinos concluídos nesta semana.</p>}
+          {loadingStudents || loadingWorkouts ? (
+            <p className="personal-workouts-bars-empty" role="status">Buscando atividade…</p>
+          ) : maxCompletedByDay ? (
+            completedByDay.map((count, index) => (
+              <i key={weekday[index]} style={{ height: `${count ? Math.max(14, (count / maxCompletedByDay) * 86) : 0}%` }}>
+                <span>{weekday[index]}{count ? ` · ${count}` : ''}</span>
+              </i>
+            ))
+          ) : (
+            <p className="personal-workouts-bars-empty">
+              {workoutsError ? 'Atividade indisponível.' : selectedStudent ? 'Sem execuções registradas nesta semana.' : 'Selecione um aluno.'}
+            </p>
+          )}
         </div>
         <div className="personal-workouts-feedback">
           <strong>{feedback?.nomeDoTreino || 'Feedback do aluno'}</strong>

@@ -89,11 +89,9 @@ export default function WorkoutsPage() {
     [isPersonal, isStudent, userId]
   );
   const userWorkoutsConstraints = useMemo(() => (isPersonal ? [] : [firestoreHelpers.limit(20)]), [isPersonal]);
-  const { data: publicWorkouts } = useCollectionData<WorkoutRow>(publicWorkoutsPath, publicWorkoutsConstraints);
-  const { data: userWorkouts } = useCollectionData<WorkoutRow>(userWorkoutsPath, userWorkoutsConstraints);
+  const { data: publicWorkouts, loading: loadingPublicWorkouts, error: publicWorkoutsError } = useCollectionData<WorkoutRow>(publicWorkoutsPath, publicWorkoutsConstraints);
+  const { data: userWorkouts, loading: loadingUserWorkouts, error: userWorkoutsError } = useCollectionData<WorkoutRow>(userWorkoutsPath, userWorkoutsConstraints);
   const dashboard = useDashboardData();
-  const [selectedStudentId, setSelectedStudentId] = useState('');
-  const [studentQuery, setStudentQuery] = useState('');
   const [studentWorkouts, setStudentWorkouts] = useState<UserWorkout[]>(() => user?.uid && role === 'aluno' ? getCachedUserWorkouts(user.uid, user.uid, false)?.items || [] : []);
   const [loadingWorkouts, setLoadingWorkouts] = useState(false);
   const [loadedWorkoutsStudentId, setLoadedWorkoutsStudentId] = useState('');
@@ -104,29 +102,17 @@ export default function WorkoutsPage() {
   const [studentWorkoutErrors, setStudentWorkoutErrors] = useState<string[]>([]);
   const [workoutsAttempt, setWorkoutsAttempt] = useState(0);
   const paramStudentId = searchParams.get('studentId') || '';
-  const assistantPrompts = [
-    'Treino para emagrecimento 4x na semana',
-    'Treino funcional para iniciantes (30 min)',
-  ];
-  const normalizedStudentQuery = studentQuery.trim().toLowerCase();
   const activeStudents = useMemo(
     () => dashboard.alunos.filter((aluno) => aluno.status === 'ativo'),
     [dashboard.alunos]
   );
-  const effectiveStudentId = useMemo(() => {
-    if (activeStudents.some((aluno) => aluno.id === selectedStudentId)) return selectedStudentId;
-    if (activeStudents.some((aluno) => aluno.id === paramStudentId)) return paramStudentId;
-    return activeStudents[0]?.id || '';
-  }, [activeStudents, selectedStudentId, paramStudentId]);
-
-  useEffect(() => {
-    if (!isPersonal) return;
-    if (!paramStudentId) return;
-    const exists = activeStudents.some((aluno) => aluno.id === paramStudentId);
-    if (exists) {
-      setSelectedStudentId(paramStudentId);
-    }
-  }, [activeStudents, isPersonal, paramStudentId]);
+  const selectedStudent = paramStudentId
+    ? dashboard.alunos.find((student) => student.id === paramStudentId) || null
+    : activeStudents[0] || null;
+  const effectiveStudentId = selectedStudent?.id || '';
+  const visibleStudents = selectedStudent?.status === 'inativo' ? [selectedStudent, ...activeStudents] : activeStudents;
+  const loadingStudents = !dashboard.hasLoadedOnce && !selectedStudent;
+  const unavailableSelection = Boolean(paramStudentId && !selectedStudent && !loadingStudents && !dashboard.error);
 
   useEffect(() => {
     if (!isPersonal) return;
@@ -234,46 +220,9 @@ export default function WorkoutsPage() {
     };
   }, [isStudent, user?.uid, workoutsAttempt]);
 
-  const filteredStudents = useMemo(() => {
-    if (!normalizedStudentQuery) return activeStudents;
-    return activeStudents.filter((aluno) => {
-      const name = aluno.nome || '';
-      const email = aluno.email || '';
-      return (
-        name.toLowerCase().includes(normalizedStudentQuery) ||
-        email.toLowerCase().includes(normalizedStudentQuery)
-      );
-    });
-  }, [activeStudents, normalizedStudentQuery]);
-
-  const visibleStudents = useMemo(() => {
-    if (!normalizedStudentQuery) return activeStudents;
-    const hasSelected = filteredStudents.some((aluno) => aluno.id === effectiveStudentId);
-    if (hasSelected) return filteredStudents;
-    const selected = activeStudents.find((aluno) => aluno.id === effectiveStudentId);
-    if (!selected) return filteredStudents;
-    return [selected, ...filteredStudents];
-  }, [activeStudents, filteredStudents, normalizedStudentQuery, effectiveStudentId]);
-
-  const selectedStudent = useMemo(
-    () => activeStudents.find((aluno) => aluno.id === effectiveStudentId) || null,
-    [activeStudents, effectiveStudentId]
-  );
-  const loadingStudents = !dashboard.hasLoadedOnce && !activeStudents.length;
   const cachedSelectedWorkouts = user?.uid && effectiveStudentId ? getCachedUserWorkouts(user.uid, effectiveStudentId, false) : null;
   const visiblePersonalWorkouts = loadedWorkoutsStudentId === effectiveStudentId ? studentWorkouts : cachedSelectedWorkouts?.items || [];
   const workoutsPending = Boolean(effectiveStudentId) && !cachedSelectedWorkouts && (loadingWorkouts || loadedWorkoutsStudentId !== effectiveStudentId);
-
-  const recentCompletions = useMemo(() => {
-    return [...activeStudents]
-      .filter((aluno) => aluno.ultimoTreino)
-      .sort((a, b) => {
-        const timeA = a.ultimoTreino?.getTime?.() || 0;
-        const timeB = b.ultimoTreino?.getTime?.() || 0;
-        return timeB - timeA;
-      })
-      .slice(0, 3);
-  }, [activeStudents]);
 
   const { feedbacks, loading: feedbacksPending, error: feedbacksError } = useStudentFeedback(
     isPersonal ? selectedStudent?.uid : undefined
@@ -349,7 +298,7 @@ export default function WorkoutsPage() {
                 const duration = String(workout.duracao || '').trim();
                 const exerciseCount = Array.isArray(workout.treino) ? workout.treino.length : 0;
                 return (
-                  <Link key={workout.id} href={`/workout/${workout.id}`} className="student-workout-card">
+                  <Link key={workout.id} href={`/workout/${encodeURIComponent(workout.id)}`} className="student-workout-card">
                     <div className="student-workout-header">
                       <div className="student-workout-badge">
                         <IconBarbell />
@@ -357,7 +306,7 @@ export default function WorkoutsPage() {
                       {completedToday && (
                         <span className="student-workout-status">
                           <IconCheck />
-                          Concluido hoje
+                          Concluído hoje
                         </span>
                       )}
                     </div>
@@ -372,7 +321,7 @@ export default function WorkoutsPage() {
                     <div className="student-workout-meta">
                       <div className="student-meta-item">
                         <IconList />
-                        <span>{exerciseCount} exercicios</span>
+                        <span>{exerciseCount} exercícios</span>
                       </div>
                       <div className="student-meta-item">
                         <IconTime />
@@ -442,9 +391,8 @@ export default function WorkoutsPage() {
         students={visibleStudents}
         selectedStudent={selectedStudent}
         selectedStudentId={effectiveStudentId}
-        onSelectStudent={setSelectedStudentId}
-        studentQuery={studentQuery}
-        onStudentQueryChange={setStudentQuery}
+        onSelectStudent={(id) => router.replace(`/workouts?studentId=${encodeURIComponent(id)}`, { scroll: false })}
+        unavailableSelection={unavailableSelection}
         workouts={workoutsPending ? [] : visiblePersonalWorkouts}
         loadingStudents={loadingStudents}
         studentsError={dashboard.error}
@@ -456,190 +404,6 @@ export default function WorkoutsPage() {
         feedbacksError={Boolean(feedbacksError)}
         onAssistant={handleAssistantPrompt}
       />
-    );
-  }
-
-  if (isPersonal) {
-    return (
-      <PageShell
-        title="Treinos dos alunos"
-        description="Acompanhe treinos criados para cada aluno."
-        actions={[{ label: 'Criar treino', href: '/workout/create' }]}
-      >
-        <div className="workouts-personal">
-          <div className="workouts-personal-top">
-            <div className="card workouts-student-picker">
-              <h3>Selecionar aluno</h3>
-              <p className="subtle" style={{ marginTop: 6 }}>
-                Escolha um aluno para ver treinos e progresso.
-              </p>
-              {activeStudents.length ? (
-                <>
-                  <div className="students-search" style={{ marginTop: 12 }}>
-                    <input
-                      type="search"
-                      value={studentQuery}
-                      onChange={(event) => setStudentQuery(event.target.value)}
-                      placeholder="Pesquisar aluno"
-                    />
-                    {studentQuery && (
-                      <button type="button" className="students-clear" onClick={() => setStudentQuery('')}>
-                        Limpar
-                      </button>
-                    )}
-                  </div>
-                  {normalizedStudentQuery && !filteredStudents.length && (
-                    <p className="subtle" style={{ marginTop: 12 }}>
-                      Nenhum aluno encontrado para essa pesquisa.
-                    </p>
-                  )}
-                  <select
-                    value={selectedStudentId}
-                    onChange={(event) => setSelectedStudentId(event.target.value)}
-                  >
-                    {visibleStudents.map((aluno) => (
-                      <option key={aluno.id} value={aluno.id}>
-                        {aluno.nome}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              ) : (
-                <p className="subtle" style={{ marginTop: 12 }}>
-                  Nenhum aluno ativo encontrado.
-                </p>
-              )}
-              {selectedStudent && (
-                <div className="workouts-student-mini">
-                  <div className="students-card-avatar">
-                    {selectedStudent.photoUrl ? (
-                      <img src={selectedStudent.photoUrl} alt={selectedStudent.nome} />
-                    ) : (
-                      <span>{selectedStudent.nome.charAt(0).toUpperCase()}</span>
-                    )}
-                  </div>
-                  <div>
-                    <strong>{selectedStudent.nome}</strong>
-                    <p className="subtle">{selectedStudent.email || 'Email nao informado'}</p>
-                    <span className={`students-status is-${selectedStudent.status}`}>
-                      {selectedStudent.status}
-                    </span>
-                  </div>
-                </div>
-              )}
-              <div className="workouts-mini-metrics">
-                <span>Ativos: {dashboard.stats.alunosAtivos ?? 0}</span>
-                <span>Treinos hoje: {dashboard.stats.treinosHoje ?? 0}</span>
-              </div>
-            </div>
-
-            <div className="card workouts-assistant">
-              <div>
-                <p className="pill">MH Assistente</p>
-                <h3>Crie treinos com IA</h3>
-                <p className="subtle" style={{ marginTop: 6 }}>
-                  Gere rotinas prontas e personalize o plano em segundos.
-                </p>
-              </div>
-              <div className="workouts-assistant-actions">
-                <button type="button" className="button" onClick={() => handleAssistantPrompt('Monte um treino completo')}>
-                  Abrir assistente
-                </button>
-                <Link href="/workout/create" className="button secondary">
-                  Criar manualmente
-                </Link>
-              </div>
-              <div className="workouts-assistant-prompts">
-                {assistantPrompts.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="workouts-assistant-chip"
-                    onClick={() => handleAssistantPrompt(prompt)}
-                  >
-                    {prompt}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="card workouts-table-card">
-            <div className="workouts-card-header">
-              <h3>Treinos do aluno</h3>
-              {selectedStudent ? (
-                <Link href={`/students/${selectedStudent.id}`} className="students-action">
-                  Ver perfil
-                </Link>
-              ) : null}
-            </div>
-            {loadingWorkouts && <p className="subtle">Carregando treinos...</p>}
-            {!loadingWorkouts && (
-              <DataTable
-                rows={visiblePersonalWorkouts}
-                columns={[
-                  {
-                    key: 'nomeDoTreino',
-                    label: 'Treino',
-                    render: (row) => (
-                      <Link href={`/workout/${row.id}?studentId=${selectedStudentId}`}>
-                        {row.nomeDoTreino ?? '-'}
-                      </Link>
-                    ),
-                  },
-                  { key: 'updatedAt', label: 'Atualizado', render: (row) => formatDate(row.updatedAt) },
-                  { key: 'lastCompletedAt', label: 'Ultima execucao', render: (row) => formatDate(row.lastCompletedAt) },
-                ]}
-                emptyMessage="Nenhum treino encontrado para este aluno."
-              />
-            )}
-          </div>
-
-          <div className="workouts-insights-grid">
-            <div className="card workouts-insight-card">
-              <div className="workouts-card-header">
-                <h3>Ultimos treinos</h3>
-              </div>
-              {recentCompletions.length ? (
-                <ul className="workouts-activity-list">
-                  {recentCompletions.map((aluno) => (
-                    <li key={aluno.id}>
-                      <strong>{aluno.nome}</strong>
-                      <span>{formatDate(aluno.ultimoTreino)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="subtle">Nenhum treino recente.</p>
-              )}
-            </div>
-            <div className="card workouts-insight-card">
-              <div className="workouts-card-header">
-                <h3>Feedbacks recentes</h3>
-                <Link href={selectedStudent ? `/feedbacks?studentId=${encodeURIComponent(selectedStudent.uid)}` : '/feedbacks'} className="students-action">
-                  Ver todos
-                </Link>
-              </div>
-              {feedbacksError ? (
-                <p className="subtle" role="alert">Não foi possível atualizar os feedbacks.</p>
-              ) : feedbacksPending ? (
-                <p className="subtle">Carregando...</p>
-              ) : recentFeedbacks.length ? (
-                <ul className="workouts-activity-list">
-                  {recentFeedbacks.map((feedback) => (
-                    <li key={feedback.id}>
-                      <strong>{feedback.yourName || 'Aluno'}</strong>
-                      <span>{feedback.estrela ? `${feedback.estrela}/5` : '-'}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="subtle">Nenhum feedback recente.</p>
-              )}
-            </div>
-          </div>
-        </div>
-      </PageShell>
     );
   }
 
@@ -679,12 +443,13 @@ export default function WorkoutsPage() {
         <h3>Treinos gerais</h3>
         <DataTable
           rows={publicWorkouts}
+          emptyMessage={loadingPublicWorkouts ? 'Buscando treinos gerais…' : publicWorkoutsError ? 'Treinos gerais indisponíveis.' : 'Nenhum treino geral encontrado.'}
           columns={[
             {
               key: 'nomeDoTreino',
               label: 'Treino',
               render: (row) => (
-                <Link href={`/workout/${row.id}`}>{row.nomeDoTreino ?? row.nome ?? '-'}</Link>
+                <Link href={`/workout/${encodeURIComponent(row.id)}`}>{row.nomeDoTreino ?? row.nome ?? '-'}</Link>
               ),
             },
             { key: 'uid', label: 'Criador' },
@@ -694,7 +459,7 @@ export default function WorkoutsPage() {
       </div>
 
       <div className="card" style={{ marginTop: 24 }}>
-        <h3>Treinos do usuario</h3>
+        <h3>Treinos do usuário</h3>
         {userId ? (
           <DataTable
             rows={userWorkouts}
@@ -703,15 +468,15 @@ export default function WorkoutsPage() {
                 key: 'nomeDoTreino',
                 label: 'Treino',
                 render: (row) => (
-                  <Link href={`/workout/${row.id}`}>{row.nomeDoTreino ?? row.nome ?? '-'}</Link>
+                  <Link href={`/workout/${encodeURIComponent(row.id)}?studentId=${encodeURIComponent(userId)}`}>{row.nomeDoTreino ?? row.nome ?? '-'}</Link>
                 ),
               },
               { key: 'updatedAt', label: 'Atualizado', render: (row) => formatDate(row.updatedAt) },
             ]}
-            emptyMessage="Nenhum treino encontrado para este usuario."
+            emptyMessage={loadingUserWorkouts ? 'Buscando treinos do usuário…' : userWorkoutsError ? 'Não foi possível consultar os treinos deste usuário.' : 'Nenhum treino encontrado para este usuário.'}
           />
         ) : (
-          <p className="subtle">Informe um UID para ver treinos do usuario.</p>
+          <p className="subtle">Informe um UID para ver os treinos do usuário.</p>
         )}
       </div>
     </PageShell>

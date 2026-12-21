@@ -428,6 +428,21 @@
 
 .app-shell-personal .personal-workouts-board {
   padding: 0;
+  container: personal-training-board / inline-size;
+}
+
+.app-shell-personal .personal-workouts-recent-item,
+.app-shell-personal .personal-workouts-day {
+  overflow-wrap: anywhere;
+}
+
+.personal-workouts-expand {
+  margin-top: 12px;
+  min-height: 44px;
+}
+
+.app-shell-personal .personal-workouts-recent-item:nth-child(n + 3) {
+  border-top: 1px solid #e0e9ef;
 }
 
 .app-shell-personal .personal-workouts-student-select {
@@ -568,6 +583,32 @@
   .app-shell-personal:not(.app-shell-personal-portal) .personal-workouts-week-grid {
     grid-template-columns: repeat(7, minmax(118px, 1fr));
     overflow-x: auto;
+  }
+}
+
+@container personal-training-board (max-width: 760px) {
+  .app-shell-personal:not(.app-shell-personal-portal) .personal-workouts-week-grid:not(.is-empty) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+    gap: 1px;
+    overflow: hidden;
+    background: #e5edf2;
+  }
+
+  .app-shell-personal .personal-workouts-day {
+    min-height: 0;
+    border: 0;
+  }
+
+  .app-shell-personal .personal-workouts-day a,
+  .app-shell-personal .personal-workouts-day.is-rest > div {
+    min-height: 0;
+    margin-top: 10px;
+  }
+}
+
+@container personal-training-board (max-width: 420px) {
+  .app-shell-personal:not(.app-shell-personal-portal) .personal-workouts-week-grid:not(.is-empty) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
