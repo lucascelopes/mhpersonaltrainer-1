@@ -27,6 +27,14 @@ const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u0
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
 
 export default function AdminStudentsPage() {
+  return (
+    <AdminGate>
+      <AdminStudents />
+    </AdminGate>
+  );
+}
+
+function AdminStudents() {
   const { data, loading, error } = useCollectionData<UserRow>(['users'], EMPTY_QUERY_CONSTRAINTS);
   const [search, setSearch] = useState('');
   const students = useMemo(() => data.flatMap((user) => {
@@ -51,7 +59,6 @@ export default function AdminStudentsPage() {
       description="Consulte nome, e-mail, acesso e data de cadastro dos alunos."
       breadcrumbs={[{ label: 'Admin', href: '/admin' }]}
     >
-      <AdminGate>
         <div className={`card ${styles.card}`}>
           {loading ? <p role="status">Carregando alunos...</p> : null}
           {error ? <p role="alert">Não foi possível carregar os alunos. Tente novamente mais tarde.</p> : null}
@@ -126,7 +133,6 @@ export default function AdminStudentsPage() {
             </>
           ) : null}
         </div>
-      </AdminGate>
     </PageShell>
   );
 }

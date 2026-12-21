@@ -7,7 +7,7 @@ import AdminGate from '@/components/AdminGate';
 import DataTable from '@/components/data/DataTable';
 import AdminUserSheet, { type AdminUserSheetSeed } from '@/components/admin/AdminUserSheet';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
-import { firestoreService } from '@/lib/services/firestoreService';
+import { useAdminAccountStatus } from '@/components/admin/useAdminAccountStatus';
 import styles from './page.module.css';
 
 interface RawUserRow {
@@ -55,8 +55,7 @@ function AdminUsersContent() {
   const { data, loading, error } = useCollectionData<RawUserRow>(['users']);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | UserRow['role']>('all');
-  const [savingId, setSavingId] = useState('');
-  const [actionError, setActionError] = useState('');
+  const { savingId, feedback, canChangeStatus, changeStatus } = useAdminAccountStatus();
   const [sheetUser, setSheetUser] = useState<AdminUserSheetSeed | null>(null);
 
   const rows = useMemo<UserRow[]>(() => {
@@ -109,22 +108,8 @@ function AdminUsersContent() {
     return base;
   }, [rows]);
 
-  const handleToggleStatus = async (row: UserRow) => {
-    const willActivate = row.status === 'suspenso';
-    if (!willActivate) {
-      const confirmed = window.confirm('Deseja bloquear este usuário?');
-      if (!confirmed) return;
-    }
-    setSavingId(row.id);
-    setActionError('');
-    try {
-      await firestoreService.updateStudentStatus(row.id, willActivate);
-    } catch (error: any) {
-      setActionError(error?.message || 'Erro ao atualizar o status do usuário.');
-    } finally {
-      setSavingId('');
-    }
-  };
+  const handleToggleStatus = (row: UserRow) =>
+    changeStatus({ id: row.id, name: row.displayName, suspended: row.status === 'suspenso' });
 
   const openUserSheet = (row: UserRow) => {
     setSheetUser({
@@ -211,8 +196,8 @@ function AdminUsersContent() {
           <p className="subtle" style={{ marginTop: 12 }}>
             Mostrando {filteredRows.length} de {rows.length} usuários.
           </p>
-          {actionError && (
-            <p style={{ marginTop: 12, color: '#c0392b' }}>{actionError}</p>
+          {feedback && (
+            <p className="subtle" role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>
           )}
           <div className={`admin-users-desktop ${styles.desktop}`}>
             <DataTable
@@ -229,14 +214,20 @@ function AdminUsersContent() {
                   ),
                 },
                 { key: 'role', label: 'Perfil', render: (row) => roleLabel(row.role) },
-                { key: 'status', label: 'Status' },
+                { key: 'status', label: 'Acesso', render: (row) => row.status === 'suspenso' ? 'Suspenso' : 'Ativo' },
                 { key: 'createdTime', label: 'Criado em', render: (row) => formatDate(row.createdTime) },
-                { key: 'lastActiveTime', label: 'Ultimo acesso', render: (row) => formatDate(row.lastActiveTime) },
+                { key: 'lastActiveTime', label: 'Último acesso', render: (row) => formatDate(row.lastActiveTime) },
                 {
                   key: 'actions',
                   label: 'Ações',
                   render: (row) => (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" className="button secondary sm" onClick={(event) => {
+                        event.stopPropagation();
+                        openUserSheet(row);
+                      }}>
+                        Ver perfil
+                      </button>
                       <Link
                         href={`/notifications/admin?userId=${row.id}`}
                         className="button secondary sm"
@@ -244,17 +235,17 @@ function AdminUsersContent() {
                       >
                         Mensagem
                       </Link>
-                      <button
+                      {canChangeStatus(row.id) && <button
                         type="button"
                         className={`button ${row.status === 'suspenso' ? 'secondary' : 'danger'} sm`}
                         onClick={(event) => {
                           event.stopPropagation();
                           handleToggleStatus(row);
                         }}
-                        disabled={savingId === row.id}
+                        disabled={Boolean(savingId)}
                       >
-                        {savingId === row.id ? 'Salvando...' : row.status === 'suspenso' ? 'Ativar' : 'Bloquear'}
-                      </button>
+                        {savingId === row.id ? 'Salvando…' : row.status === 'suspenso' ? 'Reativar' : 'Suspender'}
+                      </button>}
                     </div>
                   ),
                 },
@@ -298,14 +289,14 @@ function AdminUsersContent() {
                       <Link href={`/notifications/admin?userId=${row.id}`} className="button secondary sm">
                         Mensagem
                       </Link>
-                      <button
+                      {canChangeStatus(row.id) && <button
                         type="button"
                         className={`button ${row.status === 'suspenso' ? 'secondary' : 'danger'} sm`}
                         onClick={() => handleToggleStatus(row)}
-                        disabled={savingId === row.id}
+                        disabled={Boolean(savingId)}
                       >
-                        {savingId === row.id ? 'Salvando...' : row.status === 'suspenso' ? 'Ativar' : 'Bloquear'}
-                      </button>
+                        {savingId === row.id ? 'Salvando…' : row.status === 'suspenso' ? 'Reativar' : 'Suspender'}
+                      </button>}
                     </div>
                   </article>
                 </li>

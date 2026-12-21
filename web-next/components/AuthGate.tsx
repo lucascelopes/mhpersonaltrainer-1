@@ -2,7 +2,9 @@
 
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '@/lib/auth';
+import { db } from '@/lib/firebaseClient';
 import PortalLoading from '@/components/PortalLoading';
 
 export default function AuthGate({ children }: { children: ReactNode }) {
@@ -10,6 +12,22 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [studentViewportAllowed, setStudentViewportAllowed] = useState<boolean | null>(null);
+  const [accessRecord, setAccessRecord] = useState<{ uid: string; suspended: boolean } | null>(null);
+  const uid = user?.uid;
+
+  useEffect(() => {
+    if (!uid || !isAuthenticated) {
+      setAccessRecord(null);
+      return;
+    }
+    return onSnapshot(doc(db, 'users', uid), (snapshot) => {
+      if (!snapshot.exists()) return;
+      const value = snapshot.data().acessoSuspenso;
+      setAccessRecord({ uid, suspended: value === true || value === 'true' || value === 1 });
+    }, () => {
+      // Keep the last known access status during a failed update.
+    });
+  }, [isAuthenticated, uid]);
 
   useEffect(() => {
     if (isLoading) return;
@@ -34,6 +52,19 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
   if (isLoading || !isAuthenticated) {
     return <PortalLoading />;
+  }
+
+  const suspended = accessRecord?.uid === uid ? accessRecord?.suspended : user?.acessoSuspenso;
+  if (suspended) {
+    return (
+      <main className="container" style={{ maxWidth: '36rem', padding: '64px 16px' }}>
+        <section className="card" aria-labelledby="suspended-account-heading">
+          <h1 id="suspended-account-heading">Acesso suspenso</h1>
+          <p>Seu acesso ao portal está suspenso. Entre em contato com o responsável pela sua conta para pedir a reativação.</p>
+          <button type="button" className="button secondary" onClick={() => void logout()}>Sair da conta</button>
+        </section>
+      </main>
+    );
   }
 
   if (role === 'aluno') {

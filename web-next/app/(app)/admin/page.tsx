@@ -121,6 +121,14 @@ const extractErrorSource = (row: AppErrorRow) => {
 };
 
 export default function AdminIndexPage() {
+  return (
+    <AdminGate>
+      <AdminDashboard />
+    </AdminGate>
+  );
+}
+
+function AdminDashboard() {
   const { overview, loading, error } = useAdminDashboardData(true);
   const recentUsers = overview?.recentUsers || [];
   const [sheetUser, setSheetUser] = useState<AdminUserSheetSeed | null>(null);
@@ -378,7 +386,6 @@ export default function AdminIndexPage() {
 
   return (
     <PageShell title="Resumo admin" description="Indicadores gerais, integracoes e atividade do painel.">
-      <AdminGate>
         <section className={`admin-overview${isThemeDark ? ' is-theme-dark' : ''}`}>
           <header className="admin-overview-hero">
             <div className="admin-overview-hero-copy">
@@ -781,7 +788,6 @@ export default function AdminIndexPage() {
             onSelectUser={(userId) => setSheetUser({ id: userId })}
           />
         </section>
-      </AdminGate>
     </PageShell>
   );
 }
