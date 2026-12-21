@@ -234,7 +234,7 @@ async function listPersonalStudents(_data, context) {
       photoUrl: typeof data.photo_url === 'string' ? data.photo_url : null,
       status: enabled(data.acessoSuspenso) ? 'inativo' : 'ativo',
       treinosConcluidos: Number(data.treinosConcluidos) || 0,
-      personalId: data.personalAccountId || null,
+      personalId: data.personalAccountId || data.personalAccount?.id || null,
     });
   }
   return [...students.values()];

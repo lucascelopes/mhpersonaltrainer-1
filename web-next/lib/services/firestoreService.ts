@@ -54,6 +54,7 @@ export interface Aluno {
   codigoAcademia?: string | number;
   vinculadoPorAcademia?: boolean;
   personalVinculadoEm?: Date;
+  vinculoDireto?: boolean;
 }
 
 export interface Avaliacao {
@@ -384,6 +385,8 @@ async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boole
         codigoAcademia: data.codigoAcademia,
         vinculadoPorAcademia: toBool(data.vinculadoPorAcademia),
         personalVinculadoEm: data.personalVinculadoEm?.toDate(),
+        vinculoDireto: data.personalAccountId === uid || data.personalAccount?.id === uid ||
+          data.personalAccount?.path === `users/${uid}`,
     });
   };
 
@@ -402,7 +405,7 @@ async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boole
     linkedStudents.forEach(addAluno);
     legacyStudents.forEach((student: any) => {
       if (student?.id && student.id !== uid && !alunosMap.has(student.id)) {
-        alunosMap.set(student.id, { ...student, uid: student.id });
+        alunosMap.set(student.id, { ...student, uid: student.id, vinculoDireto: student.personalId === uid });
       }
     });
     const refIds: string[] = [];
