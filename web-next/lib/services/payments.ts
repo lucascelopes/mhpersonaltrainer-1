@@ -1,3 +1,5 @@
+import type { UserRole } from '@/lib/types/user';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || process.env.EXPO_PUBLIC_API_URL || '';
 const STRIPE_PUBLISHABLE_KEY =
   process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '';
@@ -49,6 +51,10 @@ const STRIPE_PAYMENT_LINK_SEMESTRAL =
 const STRIPE_PAYMENT_LINK_ANUAL =
   process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_ANUAL ||
   process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_ANUAL ||
+  '';
+const STRIPE_PAYMENT_LINK_ALUNO_MENSAL =
+  process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_ALUNO_MENSAL ||
+  process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_ALUNO_MENSAL ||
   '';
 
 function buildStripeFunctionUrl(endpoint: string): string {
@@ -538,6 +544,42 @@ export const subscriptionPlans = [
     ],
   },
 ];
+
+type SubscriptionOffer = Pick<
+  (typeof subscriptionPlans)[number],
+  'id' | 'name' | 'price' | 'interval' | 'paymentLink' | 'features' | 'highlight'
+>;
+
+const studentOffer: SubscriptionOffer = {
+  id: 'aluno-mensal',
+  name: 'Assistente Premium',
+  price: 24.99,
+  interval: '/mês',
+  paymentLink: STRIPE_PAYMENT_LINK_ALUNO_MENSAL,
+  features: [
+    'Assistente de IA mesmo sem personal',
+    'Ajuda com treinos, ajustes e dúvidas',
+    'Uso ilimitado dos recursos de IA',
+  ],
+};
+
+export function getSubscriptionOffers(role: UserRole | null): SubscriptionOffer[] {
+  if (role === 'aluno') return [studentOffer];
+  if (role === 'personal' || role === 'professor') return subscriptionPlans;
+  return [];
+}
+
+export function subscriptionCheckoutUrl(link: string | undefined, email?: string): string | null {
+  if (!link) return null;
+  try {
+    const url = new URL(link);
+    if (url.protocol !== 'https:') return null;
+    if (email) url.searchParams.set('prefilled_email', email);
+    return url.href;
+  } catch {
+    return null;
+  }
+}
 
 export function formatCurrency(value: number, currency: string = 'BRL'): string {
   return new Intl.NumberFormat('pt-BR', {
