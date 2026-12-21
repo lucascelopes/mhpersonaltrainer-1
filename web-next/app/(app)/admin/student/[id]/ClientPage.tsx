@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import PageShell from '@/components/PageShell';
@@ -33,11 +34,7 @@ const isTrue = (value: boolean | string | number | undefined) =>
 
 export default function AdminStudentDetailPage({ params }: { params: { id: string } }) {
   const pathname = usePathname();
-  const studentId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'student' ? last : params.id;
-  }, [pathname, params.id]);
+  const studentId = exportedRouteId(pathname, '/admin/student', params.id);
 
   return (
     <PageShell

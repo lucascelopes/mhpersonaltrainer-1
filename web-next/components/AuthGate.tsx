@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '@/lib/auth';
 import { db } from '@/lib/firebaseClient';
+import { loginLinkWithRedirect } from '@/lib/authRedirect';
 import PortalLoading from '@/components/PortalLoading';
 import styles from './AuthGate.module.css';
 
@@ -32,9 +33,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isLoading) return;
     if (!isAuthenticated) {
-      const redirect = pathname ? `?redirect=${encodeURIComponent(pathname)}` : '';
-      const loginPath = pathname?.startsWith('/academy') ? '/academy-login' : '/login';
-      router.replace(`${loginPath}${redirect}`);
+      const { pathname: currentPath, search, hash } = window.location;
+      const loginPath = currentPath === '/academy' || currentPath.startsWith('/academy/') ? '/academy-login' : '/login';
+      router.replace(loginLinkWithRedirect(loginPath, currentPath + search + hash));
     }
   }, [isAuthenticated, isLoading, pathname, router]);
 

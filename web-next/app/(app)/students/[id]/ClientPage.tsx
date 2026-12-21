@@ -1,5 +1,7 @@
 'use client';
 
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -34,11 +36,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
   const { user, role } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
-  const studentId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'students' ? last : params.id;
-  }, [pathname, params.id]);
+  const studentId = exportedRouteId(pathname, '/students', params.id);
   const { data, loading } = useDocumentData<StudentDoc>(['users', studentId]);
   const isPersonal = role === 'personal' || role === 'professor';
   const [personalPhotoFile, setPersonalPhotoFile] = useState<File | null>(null);

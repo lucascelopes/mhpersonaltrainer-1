@@ -1,5 +1,7 @@
 'use client';
 
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -26,11 +28,7 @@ const toNullableString = (value: string) => {
 
 export default function AdminTreinorDetailPage({ params }: { params: { id: string } }) {
   const pathname = usePathname();
-  const exerciseId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'treinors' ? last : params.id;
-  }, [pathname, params.id]);
+  const exerciseId = exportedRouteId(pathname, '/admin/treinors', params.id);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');

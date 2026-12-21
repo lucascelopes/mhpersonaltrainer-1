@@ -1,5 +1,7 @@
 'use client';
 
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
 import { useEffect, useId, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -113,7 +115,7 @@ function DocumentPreview({ url, title }: { url: string; title: string }) {
 export default function DocumentViewPage({ params }: { params: { id: string } }) {
   const { userId, isStudent, isPersonal, roster, scopeQuery } = useDocumentScope();
   const pathname = usePathname();
-  const documentId = pathname.split('/').filter(Boolean).at(-1) || params.id;
+  const documentId = exportedRouteId(pathname, '/documents/view', params.id);
   const backUrl = (isStudent ? '/documents/aluno' : '/documents') + scopeQuery;
   const { data, loading, error } = useDocumentData<DocumentRow>(userId ? ['users', userId, 'arquivos', documentId] : []);
   const url = [data?.url, data?.arquivos, data?.fotos].map(documentUrl).find(Boolean);

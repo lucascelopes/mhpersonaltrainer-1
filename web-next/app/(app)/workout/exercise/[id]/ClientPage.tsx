@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
+import { useEffect, useState } from 'react';
 import PageShell from '@/components/PageShell';
 import { fetchExerciseById } from '@/lib/services/workouts';
 import { getCachedExerciseCatalog } from '@/lib/exerciseCatalogCache';
@@ -9,11 +11,7 @@ import { usePathname } from 'next/navigation';
 
 export default function ExerciseDetailPage({ params }: { params: { id: string } }) {
   const pathname = usePathname();
-  const exerciseId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'exercise' ? last : params.id;
-  }, [pathname, params.id]);
+  const exerciseId = exportedRouteId(pathname, '/workout/exercise', params.id);
   return <ExerciseDetailContent key={exerciseId} exerciseId={exerciseId} />;
 }
 

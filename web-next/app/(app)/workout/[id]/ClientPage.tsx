@@ -1,5 +1,7 @@
 'use client';
 
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
@@ -192,11 +194,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const searchParams = useSearchParams();
   const pathname = usePathname();
   const router = useRouter();
-  const workoutId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'workout' ? last : params.id;
-  }, [pathname, params.id]);
+  const workoutId = exportedRouteId(pathname, '/workout', params.id);
   const requestedStudentId = searchParams.get('studentId') || '';
   const scopedUserId = !authLoading && role && role !== 'aluno'
     ? requestedStudentId || userId

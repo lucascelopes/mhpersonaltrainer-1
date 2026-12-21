@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { internalAuthRedirect } from '@/lib/authRedirect';
+import { internalAuthRedirect, loginLinkWithRedirect } from '@/lib/authRedirect';
 import styles from '../responsive-auth.module.css';
 
 const resolveRedirect = (redirectParam: string | null) => {
@@ -161,7 +161,7 @@ export default function LoginAlunoPage() {
         <Link href="/invite" className="auth-link">
           Tenho convite
         </Link>
-        <Link href="/login" className="auth-link">
+        <Link href={loginLinkWithRedirect('/login', redirectParam)} className="auth-link">
           Entrar como personal
         </Link>
       </div>

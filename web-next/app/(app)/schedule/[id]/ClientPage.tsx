@@ -1,6 +1,8 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
+import { useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { formatDate, useDocumentData } from '@/lib/firestoreHooks';
@@ -15,11 +17,7 @@ type AgendaAppointment = Appointment & { source?: string };
 
 export default function ScheduleDetailPage({ params }: { params: { id: string } }) {
   const pathname = usePathname();
-  const appointmentId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'schedule' ? last : params.id;
-  }, [pathname, params.id]);
+  const appointmentId = exportedRouteId(pathname, '/schedule', params.id);
   return <ScheduleDetailContent key={appointmentId} appointmentId={appointmentId} />;
 }
 

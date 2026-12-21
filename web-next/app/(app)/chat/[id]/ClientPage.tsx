@@ -1,5 +1,7 @@
 'use client';
 
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
@@ -73,11 +75,7 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
   const router = useRouter();
   const pathname = usePathname();
   const isStudent = role === 'aluno';
-  const conversationId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'chat' ? last : params.id;
-  }, [pathname, params.id]);
+  const conversationId = exportedRouteId(pathname, '/chat', params.id);
 
   const messagesQuery = useMemo(() => [firestoreHelpers.orderBy('createdAt', 'asc')], []);
   const { data, loading, error } = useCollectionData<MessageRow>(['conversations', conversationId, 'messages'], messagesQuery);

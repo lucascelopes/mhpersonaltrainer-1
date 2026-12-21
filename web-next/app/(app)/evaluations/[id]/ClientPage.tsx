@@ -1,5 +1,7 @@
 'use client';
 
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import mobileStyles from '../evaluationMobile.module.css';
@@ -219,11 +221,7 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   const { userId } = useUserScope();
   const isStudent = role === 'aluno';
 
-  const evaluationId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'evaluations' ? last : params.id;
-  }, [pathname, params.id]);
+  const evaluationId = exportedRouteId(pathname, '/evaluations', params.id);
 
   const typeParam = searchParams.get('type');
   const requestedType = isEvaluationType(typeParam) ? typeParam : null;
