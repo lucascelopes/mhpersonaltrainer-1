@@ -20,7 +20,7 @@ export default function DocumentsUploadPage() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<{ id: string; scope: string; label: string } | null>(null);
   const pending = useRef(false);
-  const uploaded = useRef<{ file: File; targetId: string; ref: StorageReference; url?: string } | null>(null);
+  const uploaded = useRef<{ file: File; targetId: string; documentId: string; ref: StorageReference; url?: string } | null>(null);
 
   const requestedId = pickedId ?? userId;
   const student = roster.students.find((item) => (item.uid || item.id) === requestedId);
@@ -45,7 +45,7 @@ export default function DocumentsUploadPage() {
       let label = 'seus arquivos';
       if (isTrainer) {
         const currentRoster = await firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true });
-        const recipient = currentRoster.find((item) => (item.uid || item.id) === targetId);
+        const recipient = currentRoster.find((item) => (item.uid || item.id) === targetId && item.vinculoDireto === true);
         if (!recipient) {
           roster.retry();
           setError('Esse aluno não está mais vinculado à sua conta. Selecione outro aluno.');
@@ -63,13 +63,14 @@ export default function DocumentsUploadPage() {
       let transfer = uploaded.current;
       if (!transfer || transfer.file !== file || transfer.targetId !== targetId) {
         const fileName = file.name.replace(/[\\/]/g, '_');
-        const object = ref(storage, 'users/' + targetId + '/documents/' + crypto.randomUUID() + '-' + fileName);
+        const documentId = crypto.randomUUID();
+        const object = ref(storage, 'users/' + targetId + '/documents/' + documentId + '-' + fileName);
         const upload = await uploadBytes(object, file);
-        transfer = { file, targetId, ref: upload.ref };
+        transfer = { file, targetId, documentId, ref: upload.ref };
         uploaded.current = transfer;
       }
       transfer.url ??= await getDownloadURL(transfer.ref);
-      const result = await createUserDocument(targetId, { nome: title.trim(), arquivos: transfer.url });
+      const result = await createUserDocument(targetId, { nome: title.trim(), arquivos: transfer.url }, transfer.documentId);
       if (result.error || !result.data) {
         setError('O arquivo foi carregado, mas não apareceu na biblioteca. Tente salvar novamente.');
         return;
@@ -113,6 +114,7 @@ export default function DocumentsUploadPage() {
             )}
             {isTrainer && roster.loading && !roster.students.length && <p role="status">Buscando alunos…</p>}
             {isTrainer && roster.error && <p role="status">{roster.error} <button type="button" className="button secondary sm" onClick={roster.retry}>Atualizar lista</button></p>}
+            {isTrainer && roster.hasUnconfirmedLinks && <p>Cadastros com vínculo antigo precisam confirmar o vínculo para receber documentos.</p>}
             {isTrainer && !roster.loading && !roster.error && !roster.students.length && <p>Nenhum aluno vinculado. <Link href="/students">Ver alunos</Link></p>}
             {isAdmin && (
               <label className="documents-upload-label">

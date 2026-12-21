@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { CaretRight, FileText } from '@phosphor-icons/react';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
@@ -11,7 +12,7 @@ import styles from './documentsWorkspace.module.css';
 
 export default function DocumentsPage() {
   const router = useRouter();
-  const { userId, isStudent, isPersonal, isAdmin, roster, linkedStudent, scopeQuery, adminTarget } = useDocumentScope();
+  const { userId, isStudent, isPersonal, isAdmin, roster, linkedStudent, scopeQuery, adminTarget, setAdminScope } = useDocumentScope();
   const { data, loading, error } = useCollectionData<DocumentRow>(userId ? ['users', userId, 'arquivos'] : []);
   const documents = [...data].sort((left, right) =>
     (getEvaluationDate(right.createdAt ?? right.data)?.getTime() ?? 0) -
@@ -25,9 +26,9 @@ export default function DocumentsPage() {
       description={isStudent ? 'Consulte os arquivos compartilhados com você e os que adicionou.' : 'Consulte e envie arquivos para o aluno selecionado.'}
     >
       <div className={styles.workspace}>
-        {isAdmin && (adminTarget ? <Link href="/documents" className="button secondary">Trocar aluno</Link> : <UserScopePicker />)}
+        {isAdmin && (adminTarget ? <Link href="/documents" className="button secondary" onClick={() => setAdminScope('')}>Trocar aluno</Link> : <UserScopePicker />)}
         <section className="card">
-          <div className={styles.toolbar}>
+          <div className={`${styles.toolbar}${isStudent ? ' ' + styles.studentToolbar : ''}`}>
             {isPersonal ? (
               <label>
                 Aluno
@@ -44,13 +45,14 @@ export default function DocumentsPage() {
                   ))}
                 </select>
               </label>
-            ) : <h2>{isStudent ? 'Seus documentos' : 'Biblioteca de documentos'}</h2>}
+            ) : isAdmin ? <h2>Biblioteca de documentos</h2> : null}
             {userId && <Link href={uploadHref} className="button">{isStudent ? 'Adicionar arquivo' : 'Enviar documento'}</Link>}
           </div>
           {isPersonal && roster.loading && !roster.students.length && <p className="subtle" role="status">Buscando alunos…</p>}
           {isPersonal && roster.error && (
             <p className="subtle" role="status">{roster.error} <button className="button secondary sm" type="button" onClick={roster.retry}>Atualizar lista</button></p>
           )}
+          {isPersonal && roster.hasUnconfirmedLinks && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para compartilhar documentos.</p>}
           {linkedStudent && <h2>Arquivos de {linkedStudent.nome}</h2>}
           {error && <p role="alert">Não foi possível atualizar os documentos. Atualize a página para tentar novamente.</p>}
           {!userId ? (
@@ -58,13 +60,18 @@ export default function DocumentsPage() {
           ) : documents.length > 0 ? (
             <ul className={styles.list} aria-label="Documentos">
               {documents.map((row) => (
-                <li className={styles.row} key={row.id}>
-                  <div>
-                    <strong>{getDocumentTitle(row)}</strong>
-                    <p className="subtle">{formatDate(row.createdAt ?? row.data)}</p>
-                  </div>
-                  <Link className="button secondary sm" href={'/documents/view/' + encodeURIComponent(row.id) + scopeQuery} aria-label={'Abrir ' + getDocumentTitle(row)}>
-                    Ver documento
+                <li key={row.id}>
+                  <Link
+                    className={styles.row}
+                    href={'/documents/view/' + encodeURIComponent(row.id) + scopeQuery}
+                    aria-label={'Abrir ' + getDocumentTitle(row)}
+                  >
+                    <span className={styles.fileIcon}><FileText size={20} aria-hidden="true" /></span>
+                    <div>
+                      <strong>{getDocumentTitle(row)}</strong>
+                      <p className="subtle">{formatDate(row.createdAt ?? row.data)}</p>
+                    </div>
+                    <CaretRight size={16} aria-hidden="true" />
                   </Link>
                 </li>
               ))}

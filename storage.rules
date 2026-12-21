@@ -1,9 +1,81 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    match /{allPaths=**} {
-      allow read, write: if request.auth != null;
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath(uid) {
+      return /databases/(default)/documents/users/$(uid);
+    }
+
+    function enabled(value) {
+      return value == true || value == 'true';
+    }
+
+    function hasString(account, field) {
+      let value = account.get(field, '');
+      return value is string && value.size() > 0;
+    }
+
+    function hasStudentLink(account) {
+      let link = account.get('personalAccount', null);
+      return hasString(account, 'personalAccountId') || hasString(account, 'nameDoSeuPersonal') ||
+        link is path || (link is map && hasString(link, 'id'));
+    }
+
+    function hasValue(account, field) {
+      return account.get(field, null) != null && account.get(field, null) != '';
+    }
+
+    function isPersonal(account) {
+      // Match the Firestore role checks for linked personal accounts.
+      let accountType = account.get('accountType', '');
+      let studentProfile = hasValue(account, 'objetivoNoApp') || hasValue(account, 'expericencia') ||
+        hasValue(account, 'experiencia') || hasValue(account, 'equipamento') ||
+        hasValue(account, 'tempoPorSessao') || hasValue(account, 'diasDeTreino') ||
+        hasValue(account, 'limitacao') || hasValue(account, 'peso') ||
+        hasValue(account, 'altura') || hasValue(account, 'nivelDeAtividade');
+      let personalProfile = hasValue(account, 'codigoPersonalRef') || hasValue(account, 'codigoPersonalTexto') ||
+        hasValue(account, 'cref') || hasValue(account, 'bio') ||
+        hasValue(account, 'especializacao') || hasValue(account, 'servicos') ||
+        hasValue(account, 'horarioAtendimento') || hasValue(account, 'stripeAccountId') ||
+        hasValue(account, 'stripeAtivo') || hasValue(account, 'chavePixDoPersonal') ||
+        (account.get('alunos', null) is list && account.alunos.size() > 0);
+      return !hasStudentLink(account) && accountType != 'aluno' &&
+        (accountType == 'personal' || (enabled(account.get('professorAccount', false)) &&
+          (!studentProfile || personalProfile)));
+    }
+
+    function linkedToPersonal(account, personalId) {
+      let legacyLink = account.get('personalAccount', null);
+      return account.get('personalAccountId', '') == personalId ||
+        (legacyLink is map && legacyLink.get('id', '') == personalId) ||
+        (legacyLink is path && legacyLink == userPath(personalId));
+    }
+
+    function professionalCanAccessDocuments(uid) {
+      let caller = firestore.get(userPath(request.auth.uid)).data;
+      return enabled(caller.get('admin', false)) ||
+        (isPersonal(caller) && linkedToPersonal(firestore.get(userPath(uid)).data, request.auth.uid));
+    }
+
+    match /users/{userId}/{folder}/{object=**} {
+      allow read, write: if signedIn() &&
+        (folder != 'documents' && folder != 'arquivos' ||
+          request.auth.uid == userId || professionalCanAccessDocuments(userId));
+    }
+
+    match /users/{userId} {
+      allow read, write: if signedIn();
+    }
+
+    match /users {
+      allow read, write: if signedIn();
+    }
+
+    match /{rootFolder}/{object=**} {
+      allow read, write: if signedIn() && rootFolder != 'users';
     }
   }
 }
-

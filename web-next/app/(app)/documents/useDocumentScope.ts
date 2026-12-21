@@ -7,21 +7,23 @@ import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions'
 
 export function useDocumentScope() {
   const { role, user } = useAuth();
-  const { userId: adminScope } = useUserScope();
+  const { userId: adminScope, setUserId: setAdminScope } = useUserScope();
   const params = useSearchParams();
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
   const isStudent = role === 'aluno';
-  const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '');
+  const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '', true);
   const requestedId = params.get('studentId')?.trim();
   const linkedStudent = roster.students.find((student) => (student.uid || student.id) === requestedId);
   const adminTarget = isAdmin && requestedId && !requestedId.includes('/') ? requestedId : '';
+  const storedAdminScope = adminScope.trim();
+  const adminUserId = requestedId === undefined && !storedAdminScope.includes('/') ? storedAdminScope : adminTarget;
   const userId = isPersonal ? linkedStudent?.uid || linkedStudent?.id || ''
-    : isAdmin ? adminTarget || adminScope
+    : isAdmin ? adminUserId
     : user?.uid || '';
   const scopeQuery = (isPersonal || isAdmin) && userId ? `?studentId=${encodeURIComponent(userId)}` : '';
 
-  return { userId, user, role, isPersonal, isAdmin, isStudent, roster, linkedStudent, scopeQuery, adminTarget };
+  return { userId, user, role, isPersonal, isAdmin, isStudent, roster, linkedStudent, scopeQuery, adminTarget, setAdminScope };
 }
 
 export interface DocumentRow {
