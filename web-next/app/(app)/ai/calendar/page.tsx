@@ -1,113 +1,76 @@
+'use client';
+
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import PageShell from '@/components/PageShell';
+import { getCachedAgenda } from '@/lib/agendaCache';
+import { useAuth } from '@/lib/auth';
+import { formatDate } from '@/lib/firestoreHooks';
+import { fetchAppointments } from '@/lib/services/scheduling';
+import type { Appointment } from '@/lib/types/scheduling';
+import styles from '../tools.module.css';
+
+const activeStatuses = new Set(['agendado', 'confirmado', 'reagendado', 'em_andamento']);
+const draft = 'Ajude a organizar minha semana. Pergunte primeiro quais horários tenho disponíveis e quais são minhas prioridades.';
 
 export default function AiCalendarPage() {
-  const weekSuggestions = [
-    { time: 'Seg 07:00', title: 'Avaliacao inicial', detail: '2 alunos novos', tag: 'prioridade' },
-    { time: 'Ter 18:30', title: 'Treino presencial', detail: 'Grupo de 3 alunos', tag: 'grupo' },
-    { time: 'Qui 07:30', title: 'Consulta online', detail: 'Plano de treino', tag: 'online' },
-    { time: 'Sex 19:00', title: 'Reavaliacao fisica', detail: 'Aluno recorrente', tag: 'avaliacao' },
-  ];
-  const focusBlocks = [
-    { label: 'Janelas livres', value: '12 slots', detail: 'Distribuir entre Seg-Qua' },
-    { label: 'Dias mais fortes', value: 'Ter / Sex', detail: 'Maior procura em horario noturno' },
-    { label: 'Ajuste recomendado', value: 'Blocos de 45 min', detail: 'Melhor encaixe para grupos' },
-  ];
-  const reminders = [
-    'Bloquear intervalo de almoco entre 12h e 14h.',
-    'Separar 30 min para feedbacks dos alunos ativos.',
-    'Confirmar presenca do grupo de sabado.',
-  ];
+  const { role, user } = useAuth();
+  const uid = user?.uid || '';
+  const isPersonal = role === 'personal' || role === 'professor' || role === 'admin';
+  const [result, setResult] = useState<{ uid: string; role: string; items: Appointment[] | null; error: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!uid || !role) return;
+    let active = true;
+    void fetchAppointments(uid, isPersonal).then(({ data }) => {
+      if (active) setResult({ uid, role, items: data ?? null, error: !data });
+    });
+    return () => { active = false; };
+  }, [uid, role, isPersonal]);
+
+  const current = result?.uid === uid && result.role === role ? result : null;
+  const cached = role ? getCachedAgenda<Appointment & { source?: string }>(uid, role) : null;
+  const items = current ? current.items : cached?.filter((item) => !item.source || item.source === 'appointment') ?? null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const end = new Date(today);
+  end.setDate(end.getDate() + 7);
+  const upcoming = (items || [])
+    .filter((item) => activeStatuses.has(item.status) && item.data >= today && item.data < end)
+    .sort((a, b) => a.data.getTime() - b.data.getTime() || (a.horaInicio || '').localeCompare(b.horaInicio || ''));
 
   return (
-    <PageShell
-      title="Calendario IA"
-      description="Sugestoes automaticas para sua agenda."
-      breadcrumbs={[{ label: 'MH Assistente', href: '/ai' }]}
-    >
-      <section className="ai-page">
-        <div className="ai-assistant-hero">
-          <div>
-            <h2>Agenda inteligente</h2>
-            <p className="subtle">
-              Sugestoes de agenda baseadas no volume de alunos e nas rotinas atuais.
-            </p>
-            <div className="ai-hero-actions">
-              <Link href="/schedule" className="button">
-                Abrir agenda
-              </Link>
-              <Link href="/mh-agenda-fit" className="button secondary">
-                Agenda MH
-              </Link>
-              <span className="ai-tag">IA ativa</span>
-            </div>
-          </div>
-          <div className="ai-hero-card">
-            <p className="ai-hero-label">Resumo da semana</p>
-            <div className="ai-summary-grid">
-              <div>
-                <strong>18</strong>
-                <span>Sessoes previstas</span>
-              </div>
-              <div>
-                <strong>5</strong>
-                <span>Online</span>
-              </div>
-              <div>
-                <strong>3</strong>
-                <span>Reavaliacoes</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="ai-calendar-grid">
-          <div className="card ai-calendar-main">
-            <div className="ai-card-header">
-              <div>
-                <h3>Sugestoes da semana</h3>
-                <p className="subtle">Eventos recomendados para otimizar a agenda.</p>
-              </div>
-              <span className="ai-tag">Auto</span>
-            </div>
-            <div className="ai-calendar-list">
-              {weekSuggestions.map((item) => (
-                <div key={`${item.time}-${item.title}`} className="ai-calendar-item">
-                  <div>
-                    <strong>{item.time}</strong>
-                    <span>{item.title}</span>
-                    <small>{item.detail}</small>
-                  </div>
-                  <span className={`ai-calendar-tag ${item.tag}`}>{item.tag}</span>
-                </div>
+    <PageShell title="Planejar a semana" breadcrumbs={[{ label: 'MH Assistente', href: '/ai' }]}>
+      <div className={styles.tools}>
+        <section className={`card ${styles.section}`} aria-labelledby="ai-agenda-heading">
+          <h2 id="ai-agenda-heading">Agendamentos dos próximos 7 dias</h2>
+          {current?.error && <p className="subtle" role="alert">Não foi possível atualizar os agendamentos.</p>}
+          {!items && !current?.error && <p className="subtle" role="status">Buscando agendamentos…</p>}
+          {items && !current?.error && !upcoming.length && <p className="subtle">Você não tem agendamentos ativos nesse período.</p>}
+          {upcoming.length > 0 && (
+            <ul className={styles.list}>
+              {upcoming.map((item) => (
+                <li key={item.id}>
+                  <a className={styles.entry} href={`/schedule/${encodeURIComponent(item.id)}`}>
+                    <strong>{item.servico || 'Agendamento'}</strong>
+                    <small>{formatDate(item.data)}{item.horaInicio ? ` · ${item.horaInicio}` : ''}</small>
+                  </a>
+                </li>
               ))}
-            </div>
+            </ul>
+          )}
+          <div className={styles.actions}>
+            <Link className="button secondary" href="/schedule">Abrir agenda</Link>
           </div>
-
-          <div className="ai-calendar-side">
-            <div className="card ai-info-card">
-              <h3>Insights de agenda</h3>
-              <div className="ai-focus-grid">
-                {focusBlocks.map((item) => (
-                  <div key={item.label} className="ai-focus-item">
-                    <span>{item.label}</span>
-                    <strong>{item.value}</strong>
-                    <small>{item.detail}</small>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="card ai-info-card">
-              <h3>Lembretes</h3>
-              <ul className="ai-checklist">
-                {reminders.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            </div>
+        </section>
+        <section className={`card ${styles.section}`}>
+          <h2>Organizar horários com o assistente</h2>
+          <p className="subtle">Informe seus horários e prioridades para receber sugestões. Os agendamentos são editados na Agenda.</p>
+          <div className={styles.actions}>
+            <Link href={`/ai/assistant?prompt=${encodeURIComponent(draft)}`} className="button">Preparar pergunta</Link>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </PageShell>
   );
 }

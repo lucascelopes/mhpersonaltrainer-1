@@ -368,6 +368,8 @@ function AiAssistantContent() {
     getAssistantUsage(user.uid).then((items) => {
       if (!active) return;
       setUsageHistory(items);
+    }).catch(() => {
+      if (active) setUsageHistory([]);
     });
     return () => {
       active = false;
