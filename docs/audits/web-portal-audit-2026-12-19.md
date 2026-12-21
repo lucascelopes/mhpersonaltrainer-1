@@ -201,6 +201,10 @@ Os resultados abaixo foram conferidos na branch de revisão com contas fictícia
 - Na captura da página inicial do personal no celular, o cartão de apresentação consome grande parte da primeira tela, repete acesso a notificações e perfil e deixa pouco espaço para o resumo. O chat flutuante e a barra inferior competem com o conteúdo. A tela precisa ser revista ao vivo no tamanho do aparelho antes de fechar a prioridade de correção.
 - Na captura da criação de treino, há um vão entre exercícios e não fica claro a qual exercício pertencem as séries. O código atual de `WorkoutComposer.tsx` coloca uma linha numerada para cada série dentro do cartão do exercício; falta confirmar no portal publicado, em celular real, se o espaçamento, os campos e a barra inferior ficaram legíveis.
 
+Na revalidação da criação de treino, o campo numérico anterior podia descartar séries individualizadas ao ser apagado antes de receber a nova quantidade. A criação e a edição de séries individuais usam agora o mesmo controle. Cada série segue numerada dentro do exercício. A ação **Adicionar série** preenche a nova série com os valores da última e preserva as anteriores. A lista de quantidades permite escolher diretamente entre uma e 30 séries nos novos exercícios. A organização por exercício foi comparada ao fluxo descrito no [guia de séries da MFIT](https://ajuda.mfitpersonal.com.br/ajuda/professor/como-ajustar-a-serie-a-carga-e-os-intervalos-dos-exercicios-no-app-da-mfit/).
+
+No Chromium com Firebase local, o personal montou um treino com três séries distintas, adicionou uma série igual à última, aumentou e reduziu explicitamente a quantidade e salvou. Em seguida, editou o treino, acrescentou uma quinta série e alterou sua carga. O aluno reabriu o treino com as cinco séries e os valores esperados. A criação foi conferida em 320 e 390 px sem rolagem lateral.
+
 ## Ordem de trabalho sugerida
 
 1. **Integridade e acesso:** revisar o isolamento dos dados e confirmar as operações legítimas por papel nas regras implantadas; corrigir destino da avaliação e leitura de documentos; unificar status e impedir indicadores inválidos.

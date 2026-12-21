@@ -13,14 +13,39 @@ import styles from './WorkoutComposer.module.css';
 type SeriesDraft = Pick<WorkoutExerciseDraft, 'name' | 'sets' | 'reps' | 'load' | 'interval' | 'seriesValues'>;
 
 export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { exercise: T; onChange: (next: T) => void }) {
-  const count = Math.min(30, Math.max(1, Number.parseInt(exercise.sets, 10) || 1));
+  const savedCount = exercise.seriesValues?.length || 0;
+  const count = savedCount || Math.min(30, Math.max(1, Number.parseInt(exercise.sets, 10) || 1));
   const fallback = exercise.seriesValues?.at(-1) || { reps: exercise.reps, load: exercise.load, interval: exercise.interval };
   const values = Array.from({ length: count }, (_, i) => exercise.seriesValues?.[i] || { ...fallback });
+  const commit = (next: WorkoutSet[]) => onChange({
+    ...exercise,
+    sets: String(next.length),
+    seriesValues: next,
+    reps: summarizeWorkoutSets(next, 'reps'),
+    load: summarizeWorkoutSets(next, 'load'),
+    interval: summarizeWorkoutSets(next, 'interval'),
+  });
   const change = (index: number, field: 'reps' | 'load' | 'interval', value: string) => {
-    const next = values.map((item, i) => i === index ? { ...item, [field]: value } : item);
-    onChange({ ...exercise, seriesValues: next, reps: summarizeWorkoutSets(next, 'reps'), load: summarizeWorkoutSets(next, 'load'), interval: summarizeWorkoutSets(next, 'interval') });
+    commit(values.map((item, i) => i === index ? { ...item, [field]: value } : item));
   };
-  return <div className={styles.seriesEditor} aria-label={`Séries de ${exercise.name}`}>
+  const resize = (nextCount: number) => {
+    if (nextCount === count) return;
+    commit(Array.from({ length: nextCount }, (_, index) => values[index] || { ...fallback }));
+  };
+
+  return <div className={styles.seriesEditor} role="group" aria-label={`Séries de ${exercise.name}`}>
+    <div className={styles.seriesControls}>
+      <label className={styles.setCount}>Quantidade de séries
+        <select value={count} onChange={(event) => resize(Number(event.target.value))}>
+          {Array.from({ length: Math.max(30, count) }, (_, index) => (
+            <option value={index + 1} key={index + 1}>{index + 1}</option>
+          ))}
+        </select>
+      </label>
+      <button type="button" className={styles.addSeries} disabled={count >= 30} onClick={() => resize(count + 1)}>
+        Adicionar série
+      </button>
+    </div>
     {values.map((series, index) => (
       <div className={styles.seriesRow} key={index}>
         <strong className={styles.seriesNumber}>Série {index + 1}</strong>
@@ -189,26 +214,6 @@ export default function WorkoutComposer({
     setRecentlyAddedId(id);
   };
 
-  const updateExercise = (id: string, field: 'sets' | 'reps' | 'load' | 'interval', value: string) => {
-    onExercisesChange(selectedExercises.map((exercise) => {
-      if (exercise.id !== id) return exercise;
-      if (field !== 'sets' || !exercise.seriesValues?.length) return { ...exercise, [field]: value };
-      const existing = exercise.seriesValues;
-      const seriesValues = Array.from(
-        { length: Math.min(30, Math.max(1, Number.parseInt(value, 10) || 1)) },
-        (_, index) => existing[index] || { ...existing[existing.length - 1] }
-      );
-      return {
-        ...exercise,
-        sets: value,
-        seriesValues,
-        reps: summarizeWorkoutSets(seriesValues, 'reps'),
-        load: summarizeWorkoutSets(seriesValues, 'load'),
-        interval: summarizeWorkoutSets(seriesValues, 'interval'),
-      };
-    }));
-  };
-
   const removeExercise = (id: string) => {
     onExercisesChange(selectedExercises.filter((exercise) => exercise.id !== id));
   };
@@ -229,7 +234,6 @@ export default function WorkoutComposer({
         <div className={styles.selectedSection}>
           <div className={styles.selectedHeading}>
             <h4>Exercícios deste treino ({selectedExercises.length})</h4>
-            <p>As séries e repetições ficam logo abaixo de cada exercício.</p>
           </div>
           <div className={styles.selectedList}>
             {selectedExercises.map((exercise) => (
@@ -254,17 +258,6 @@ export default function WorkoutComposer({
                   </button>
                 </div>
                 <div className={styles.selectedExerciseFields}>
-                  <label className={styles.setCount}>Quantidade de séries
-                    <input
-                      type="number"
-                      min="1"
-                      max="30"
-                      inputMode="numeric"
-                      value={exercise.sets}
-                      onChange={(event) => updateExercise(exercise.id, 'sets', event.target.value)}
-                      onBlur={(event) => updateExercise(exercise.id, 'sets', String(Math.min(30, Math.max(1, Number.parseInt(event.target.value, 10) || 1))))}
-                    />
-                  </label>
                   <SeriesEditor exercise={exercise} onChange={(next) => onExercisesChange(selectedExercises.map((item) => item.id === exercise.id ? next : item))} />
                 </div>
               </article>

@@ -1641,21 +1641,6 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                         <>
                           {exerciseSets[index]?.length ? (
                             <div>
-                              <label>
-                                Quantidade de séries
-                                <select
-                                  className="workout-input"
-                                  value={exerciseSets[index].length}
-                                  onChange={(event) => {
-                                    const count = Number(event.target.value);
-                                    const current = exerciseSets[index];
-                                    const next = Array.from({ length: count }, (_, i) => current[i] || current[current.length - 1]);
-                                    updateExerciseSets(index, next);
-                                  }}
-                                >
-                                  {Array.from({ length: 30 }, (_, i) => <option key={i + 1}>{i + 1}</option>)}
-                                </select>
-                              </label>
                               <SeriesEditor
                                 exercise={{ name: item, sets: String(exerciseSets[index].length), reps: repeticoes[index], load: carga[index], interval: intervalo[index], seriesValues: exerciseSets[index] }}
                                 onChange={(next) => updateExerciseSets(index, next.seriesValues)}
