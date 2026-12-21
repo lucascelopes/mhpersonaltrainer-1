@@ -3,12 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  collection,
   collectionGroup,
   getDocs,
   limit,
   query,
-  where,
 } from 'firebase/firestore';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
@@ -23,14 +21,6 @@ import type { PaymentRecord } from '@/lib/types/finance';
 import type { SupportTicket } from '@/lib/types/support';
 import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import styles from './page.module.css';
-
-type EntryCounts = {
-  total: number | null;
-  personals: number | null;
-  alunos: number | null;
-  academias: number | null;
-  admins: number | null;
-};
 
 const isEnabledFlag = (value: unknown) => value === true || value === 'true' || value === 1;
 const formatSampleValue = (value: number, available: boolean) => available ? formatCurrency(value) : '—';
@@ -73,15 +63,7 @@ function AcademyPortalContent() {
   const [financeError, setFinanceError] = useState('');
   const [supportError, setSupportError] = useState(false);
   const [personalsError, setPersonalsError] = useState(false);
-  const [entries, setEntries] = useState<EntryCounts>(() => ownerUid && role === 'admin' ? getCachedMemoryList<EntryCounts>(ownerUid, 'admin-entries')?.[0] || {
-    total: null,
-    personals: null,
-    alunos: null,
-    academias: null,
-    admins: null,
-  } : { total: null, personals: null, alunos: null, academias: null, admins: null });
-  const [entriesError, setEntriesError] = useState('');
-  const [loadingEntries, setLoadingEntries] = useState(false);
+  const entries = overview?.monthSignups;
   const [loadingPayments, setLoadingPayments] = useState(() => !getCachedMemoryList(ownerUid, 'admin-payments'));
   const [loadingSupport, setLoadingSupport] = useState(() => !getCachedMemoryList(ownerUid, 'admin-support'));
   const [loadingPersonals, setLoadingPersonals] = useState(() => !getCachedMemoryList(ownerUid, 'admin-personals'));
@@ -163,66 +145,6 @@ function AcademyPortalContent() {
     };
   }, [role, ownerUid]);
 
-  useEffect(() => {
-    if (role !== 'admin') return;
-    let active = true;
-    const cached = getCachedMemoryList<EntryCounts>(ownerUid, 'admin-entries')?.[0];
-    if (cached) setEntries(cached);
-    setLoadingEntries(!cached);
-    setEntriesError('');
-    const loadEntries = async () => {
-      try {
-        const db = getFirebaseDb();
-        const usersRef = collection(db, 'users');
-        const now = new Date();
-        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-        const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-        const snapshot = await getDocs(query(
-          usersRef,
-          where('created_time', '>=', startOfMonth),
-          where('created_time', '<', startOfNextMonth)
-        ));
-        if (!active) return;
-        let total = 0;
-        let personalsCount = 0;
-        let adminsCount = 0;
-        let academiasCount = 0;
-        let alunosCount = 0;
-        snapshot.forEach((docItem) => {
-          const data = docItem.data();
-          total += 1;
-          if (isEnabledFlag(data.admin)) {
-            adminsCount += 1;
-          } else if (isEnabledFlag(data.academyAccount)) {
-            academiasCount += 1;
-          } else if (isEnabledFlag(data.professorAccount)) {
-            personalsCount += 1;
-          } else {
-            alunosCount += 1;
-          }
-        });
-        const nextEntries = {
-          total,
-          personals: personalsCount,
-          alunos: alunosCount,
-          academias: academiasCount,
-          admins: adminsCount,
-        };
-        setEntries(nextEntries);
-        rememberMemoryList(ownerUid, 'admin-entries', [nextEntries]);
-      } catch (err: any) {
-        if (!active) return;
-        setEntriesError(err.message || 'Erro ao carregar cadastros.');
-      } finally {
-        if (active) setLoadingEntries(false);
-      }
-    };
-    loadEntries();
-    return () => {
-      active = false;
-    };
-  }, [role, ownerUid]);
-
   const totalUsers = overview?.totalUsers ?? '—';
   const totalPersonals = overview?.totalPersonals ?? '—';
   const totalAlunos = overview?.totalAlunos ?? '—';
@@ -290,7 +212,7 @@ function AcademyPortalContent() {
             <div className="academy-hero-metrics">
               <div>
                 <span>Academias cadastradas no mês</span>
-                <strong>{loadingEntries ? '…' : entries.academias ?? '—'}</strong>
+                <strong>{loading ? '…' : entries?.academias ?? '—'}</strong>
               </div>
               <div>
                 <span>Personais na plataforma</span>
@@ -321,7 +243,7 @@ function AcademyPortalContent() {
             </div>
             <div className="academy-kpi-card">
               <span>Cadastros do mês</span>
-              <strong>{loadingEntries ? '...' : entries.total ?? '--'}</strong>
+              <strong>{loading ? '…' : entries?.total ?? '—'}</strong>
               <small>Cadastros desde o início do mês</small>
             </div>
           </section>
@@ -374,27 +296,26 @@ function AcademyPortalContent() {
                   Ver usuários
                 </Link>
               </div>
-              {entriesError && <p className="academy-error">{entriesError}</p>}
               <div className="academy-entry-grid">
                 <div>
                   <span>Alunos</span>
-                  <strong>{loadingEntries ? '...' : entries.alunos ?? '--'}</strong>
+                  <strong>{loading ? '…' : entries?.alunos ?? '—'}</strong>
                 </div>
                 <div>
                   <span>Personais</span>
-                  <strong>{loadingEntries ? '...' : entries.personals ?? '--'}</strong>
+                  <strong>{loading ? '…' : entries?.personals ?? '—'}</strong>
                 </div>
                 <div>
                   <span>Academias</span>
-                  <strong>{loadingEntries ? '...' : entries.academias ?? '--'}</strong>
+                  <strong>{loading ? '…' : entries?.academias ?? '—'}</strong>
                 </div>
                 <div>
                   <span>Admins</span>
-                  <strong>{loadingEntries ? '...' : entries.admins ?? '--'}</strong>
+                  <strong>{loading ? '…' : entries?.admins ?? '—'}</strong>
                 </div>
                 <div>
                   <span>Total</span>
-                  <strong>{loadingEntries ? '...' : entries.total ?? '--'}</strong>
+                  <strong>{loading ? '…' : entries?.total ?? '—'}</strong>
                 </div>
               </div>
               <div className="academy-list">
@@ -566,11 +487,11 @@ function AcademyPortalContent() {
                 </div>
                 <div>
                   <span>Novos personais no mês</span>
-                  <strong>{loadingEntries ? '...' : entries.personals ?? '--'}</strong>
+                  <strong>{loading ? '…' : entries?.personals ?? '—'}</strong>
                 </div>
                 <div>
                   <span>Novos alunos no mês</span>
-                  <strong>{loadingEntries ? '...' : entries.alunos ?? '--'}</strong>
+                  <strong>{loading ? '…' : entries?.alunos ?? '—'}</strong>
                 </div>
               </div>
             </div>

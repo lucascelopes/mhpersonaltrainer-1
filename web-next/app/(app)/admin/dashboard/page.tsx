@@ -40,10 +40,9 @@ function AccountsDashboard() {
       <section className={`card ${styles.period}`}>
         <h2>Novos cadastros</h2>
         <dl>
-          <div><dt>Últimos 7 dias</dt><dd>{overview?.signupCounts?.count7 ?? '—'}</dd></div>
-          <div><dt>Últimos 30 dias</dt><dd>{overview?.signupCounts?.count30 ?? '—'}</dd></div>
+          <div><dt>Últimos 7 dias</dt><dd>{overview?.signupCounts.count7 ?? '—'}</dd></div>
+          <div><dt>Últimos 30 dias</dt><dd>{overview?.signupCounts.count30 ?? '—'}</dd></div>
         </dl>
-        {overview && !overview.signupCounts && <p className="subtle" role="status">Contagens por período indisponíveis.</p>}
       </section>
       <section aria-labelledby="account-totals-heading" className={styles.accounts}>
         <h2 id="account-totals-heading">Cadastros na base</h2>

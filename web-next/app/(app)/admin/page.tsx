@@ -423,15 +423,14 @@ function AdminDashboard() {
                   <p className="subtle">Sem dados para exibir.</p>
                 )}
               </div>
-              {overview && !overview.signupCounts && <p className="admin-overview-inline-alert" role="status">Contagens por período indisponíveis.</p>}
               <div className="admin-overview-foot">
                 <div>
                   <span>Últimos 7 dias</span>
-                  <strong>{overview?.signupCounts?.count7 ?? '—'}</strong>
+                  <strong>{overview?.signupCounts.count7 ?? '—'}</strong>
                 </div>
                 <div>
                   <span>Ultimos 30 dias</span>
-                  <strong>{overview?.signupCounts?.count30 ?? '—'}</strong>
+                  <strong>{overview?.signupCounts.count30 ?? '—'}</strong>
                 </div>
               </div>
             </div>

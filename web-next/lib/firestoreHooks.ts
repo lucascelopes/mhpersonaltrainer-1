@@ -19,6 +19,7 @@ import { forgetCollection, forgetDocument, forgetPersistedCollection, getCachedC
 
 export type FirestorePath = (string | undefined | null)[];
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
+const EMPTY_COLLECTION_ROWS: never[] = [];
 const USER_SCOPE_CHANGED_EVENT = 'mh-user-scope-changed';
 const OFFLINE_ERROR = new Error('Sem conexão. Reconecte-se para carregar os dados.');
 
@@ -56,6 +57,8 @@ export const useCollectionData = <T extends DocumentData>(
   constraints: QueryConstraint[] = EMPTY_QUERY_CONSTRAINTS
 ) => {
   const { user } = useAuth();
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
   const ownerUid = user?.uid || '';
   const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
@@ -69,28 +72,28 @@ export const useCollectionData = <T extends DocumentData>(
   type CollectionResult = {
     ownerUid: string;
     query: typeof currentQuery;
-    data: T[];
+    data: T[] | null;
     loading: boolean;
     error: Error | null;
   };
   const [result, setResult] = useState<CollectionResult>(() => {
     const cached = currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
       (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null : null;
-    return { ownerUid, query: currentQuery, data: cached || [], loading: currentQuery !== null && cached === null, error: null };
+    return { ownerUid, query: currentQuery, data: cached, loading: currentQuery !== null && cached === null, error: null };
   });
 
   useEffect(() => {
     let active = true;
     if (!currentQuery) {
-      setResult({ ownerUid, query: null, data: [], loading: false, error: null });
+      setResult({ ownerUid, query: null, data: null, loading: false, error: null });
       return () => { active = false; };
     }
 
     const cached = (getCachedCollection(ownerUid, currentQuery) ||
       (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null;
     setResult((current) => current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery)
-      ? current
-      : { ownerUid, query: currentQuery, data: cached || [], loading: cached === null, error: null });
+      ? { ...current, loading: current.data === null, error: null }
+      : { ownerUid, query: currentQuery, data: cached, loading: cached === null, error: null });
 
     const unsubscribe = onSnapshot(
       currentQuery,
@@ -120,7 +123,7 @@ export const useCollectionData = <T extends DocumentData>(
         setResult((current) => ({
           ownerUid,
           query: currentQuery,
-          data: denied ? [] : current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery) ? current.data : cached || [],
+          data: denied ? null : current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery) ? current.data : cached,
           loading: false,
           error: err,
         }));
@@ -131,7 +134,7 @@ export const useCollectionData = <T extends DocumentData>(
       active = false;
       unsubscribe();
     };
-  }, [ownerUid, currentQuery, isUserDirectory, persistedPath, constraints.length]);
+  }, [ownerUid, currentQuery, isUserDirectory, persistedPath, constraints.length, revision]);
 
   const isCurrentPath = result.ownerUid === ownerUid && (
     currentQuery === null ? result.query === null : result.query !== null && queryEqual(result.query, currentQuery)
@@ -139,10 +142,13 @@ export const useCollectionData = <T extends DocumentData>(
   const currentCache = !isCurrentPath && currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
     (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null : null;
   const waiting = isCurrentPath ? result.loading : currentQuery !== null && currentCache === null;
+  const data = isCurrentPath ? result.data : currentCache;
   return {
-    data: isCurrentPath ? result.data : currentCache || [],
+    data: data || EMPTY_COLLECTION_ROWS,
+    hasSnapshot: data !== null,
     loading: waiting && online,
     error: (isCurrentPath ? result.error : null) || (waiting && !online ? OFFLINE_ERROR : null),
+    refresh,
   };
 };
 

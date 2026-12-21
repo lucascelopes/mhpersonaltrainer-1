@@ -8,7 +8,6 @@ import {
   type DocumentData,
   getDocs, 
   getDocsFromServer,
-  getCountFromServer,
   onSnapshot,
   query, 
   where, 
@@ -18,8 +17,7 @@ import {
   serverTimestamp,
   arrayRemove,
   deleteField,
-  DocumentReference,
-  Timestamp
+  DocumentReference
 } from 'firebase/firestore';
 import { getFirebaseDb } from './firebase';
 import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
@@ -28,7 +26,8 @@ import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './aiAccess';
 import { clearPersonalStudentsCache, getCachedPersonalStudents } from '../personalStudentsCache';
 import { clearDashboardCache } from '../dashboardCache';
-import { getAdminDirectoryRole, type AdminDirectoryRole } from '../adminDirectoryRole';
+import { getAdminDirectoryRole } from '../adminDirectoryRole';
+import { readDirectoryDate } from '../adminOverview';
 
 export interface Treino {
   id: string;
@@ -89,24 +88,6 @@ export interface DashboardStats {
   totalAlunos?: number;
   alunosAtivos?: number;
   treinosHoje?: number;
-}
-
-export interface AdminUserSummary {
-  id: string;
-  name: string;
-  email: string;
-  role: AdminDirectoryRole;
-  createdAt?: Date;
-}
-
-export interface AdminOverview {
-  totalUsers: number;
-  totalAdmins: number;
-  totalPersonals: number;
-  totalAcademies: number;
-  totalAlunos: number;
-  recentUsers: AdminUserSummary[];
-  signupCounts: { count7: number; count30: number } | null;
 }
 
 export interface PersonalProfile {
@@ -208,13 +189,6 @@ const normalizeHorario = (value: any) => {
   return hasAny ? horario : undefined;
 };
 
-const userRecordDate = (value: unknown): Date | undefined => {
-  const date = value instanceof Timestamp ? value.toDate()
-    : value instanceof Date ? value
-    : typeof value === 'string' ? new Date(value) : undefined;
-  return date && Number.isFinite(date.getTime()) ? date : undefined;
-};
-
 async function getUserDocument(uid: string): Promise<User | null> {
   try {
     const db = getFirebaseDb();
@@ -233,8 +207,8 @@ async function getUserDocument(uid: string): Promise<User | null> {
       phoneNumber: data.phone_number || data.phoneNumber,
       birthday: data.birthday,
       genero: data.genero,
-      createdTime: userRecordDate(data.created_time) || userRecordDate(data.createdTime) || new Date(),
-      lastActiveTime: userRecordDate(data.last_active_time) || userRecordDate(data.lastActiveTime),
+      createdTime: readDirectoryDate(data.created_time) || readDirectoryDate(data.createdTime) || new Date(),
+      lastActiveTime: readDirectoryDate(data.last_active_time) || readDirectoryDate(data.lastActiveTime),
       professorAccount: getAdminDirectoryRole(data) === 'personal',
       admin: toBool(data.admin),
       academyAccount: toBool(data.academyAccount),
@@ -254,7 +228,7 @@ async function getUserDocument(uid: string): Promise<User | null> {
       peso: data.peso,
       altura: data.altura,
       nivelDeAtividade: data.nivelDeAtividade,
-      alunoDesde: userRecordDate(data.alunoDesde),
+      alunoDesde: readDirectoryDate(data.alunoDesde),
       metodoDePagamento: data.metodoDePagamento,
       chavePixDoPersonal: data.chavePixDoPersonal,
       cpfCnpj: data.cpfCnpj,
@@ -1117,66 +1091,4 @@ export const firestoreService = {
   updateLastActiveTime,
   updateStudentStatus,
   removeStudentFromPersonal,
-  getAdminOverview,
 };
-
-async function getAdminOverview(): Promise<AdminOverview> {
-  const db = getFirebaseDb();
-  const usersRef = collection(db, 'users');
-
-  const getCount = async (q: ReturnType<typeof query> | typeof usersRef) => {
-    try {
-      const snapshot = await getCountFromServer(q);
-      return snapshot.data().count || 0;
-    } catch (error) {
-      const fallback = await getDocs(q as any);
-      return fallback.size;
-    }
-  };
-
-  const now = new Date();
-  const countSignups = async (days: number) => {
-    const start = new Date(now);
-    start.setDate(start.getDate() - days);
-    const result = await getCountFromServer(query(usersRef,
-      where('created_time', '>=', Timestamp.fromDate(start)),
-      where('created_time', '<=', Timestamp.fromDate(now)),
-    ));
-    return result.data().count;
-  };
-  const signupCountsRequest = Promise.all([countSignups(7), countSignups(30)])
-    .then(([count7, count30]) => ({ count7, count30 }))
-    .catch(() => null);
-  const [totalUsers, totalAdmins, totalPersonals, totalAcademies, signupCounts] = await Promise.all([
-    getCount(usersRef),
-    getCount(query(usersRef, where('admin', '==', true))),
-    getCount(query(usersRef, where('professorAccount', '==', true))),
-    getCount(query(usersRef, where('academyAccount', '==', true))),
-    signupCountsRequest,
-  ]);
-
-  const totalAlunos = Math.max(0, totalUsers - totalAdmins - totalPersonals - totalAcademies);
-
-  const recentQuery = query(usersRef, orderBy('created_time', 'desc'), limit(10));
-  const recentSnapshot = await getDocs(recentQuery);
-  const recentUsers: AdminUserSummary[] = recentSnapshot.docs.map((doc) => {
-    const data = doc.data();
-    return {
-      id: doc.id,
-      name: data.displayName || data.display_name || 'Usuário',
-      email: data.email || '',
-      role: getAdminDirectoryRole(data),
-      createdAt: userRecordDate(data.created_time),
-    };
-  });
-
-  return {
-    totalUsers,
-    totalAdmins,
-    totalPersonals,
-    totalAcademies,
-    totalAlunos,
-    recentUsers,
-    signupCounts,
-  };
-}
