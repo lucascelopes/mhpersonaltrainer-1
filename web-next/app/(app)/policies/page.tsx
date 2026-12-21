@@ -1,13 +1,21 @@
+import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 
 export default function PoliciesPage() {
   return (
     <PageShell
-      title="Politicas"
-      description="Termos adicionais e politicas gerais do app."
+      title="Termos e privacidade"
+      breadcrumbs={[{ label: 'Configurações', href: '/settings' }]}
     >
-      <div className="card">
-        <p className="subtle">Resumo de politicas internas e condutas.</p>
+      <div className="grid two">
+        <Link href="/terms" className="card">
+          <h2>Termos de uso</h2>
+          <p className="subtle">Condições de uso da plataforma, da conta e da assinatura.</p>
+        </Link>
+        <Link href="/privacy" className="card">
+          <h2>Política de privacidade</h2>
+          <p className="subtle">Informações sobre a coleta e o uso de dados pessoais.</p>
+        </Link>
       </div>
     </PageShell>
   );

@@ -58,7 +58,8 @@ function AdminUsersContent() {
   const { data, loading, error } = useCollectionData<RawUserRow>(['users']);
   const [search, setSearch] = useState('');
   const requestedRole = useSearchParams().get('role');
-  const initialRole = (requestedRole === 'personal' || requestedRole === 'admin') ? requestedRole : 'all';
+  const initialRole = requestedRole === 'personal' || requestedRole === 'admin' ||
+    requestedRole === 'academy' || requestedRole === 'aluno' ? requestedRole : 'all';
   const [roleFilter, setRoleFilter] = useState<'all' | UserRow['role']>(initialRole);
   useEffect(() => { setRoleFilter(initialRole); }, [initialRole]);
   const [accessFilter, setAccessFilter] = useState<'all' | UserRow['status']>('all');

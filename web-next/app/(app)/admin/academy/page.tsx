@@ -33,13 +33,14 @@ type EntryCounts = {
 };
 
 const isEnabledFlag = (value: unknown) => value === true || value === 'true' || value === 1;
+const formatSampleValue = (value: number, available: boolean) => available ? formatCurrency(value) : '—';
 
 const mapPayment = (id: string, data: any): PaymentRecord => ({
   id,
-  valorDaCombranca: data.valorDaCombranca ?? 0,
+  valorDaCombranca: Number(data.valorDaCombranca) || 0,
   todoDiaDoMes: data.todoDiaDoMes,
   descricao: data.descricao || 'Cobrança',
-  pago: data.Pago ?? data.pago ?? false,
+  pago: isEnabledFlag(data.Pago ?? data.pago),
   repetirPMes: data.repetirPMes,
   diaDoPagamento: data.diaDoPagamento ?? data.todoDiaDoMes,
   datas: (data.datas || []).map((item: any) => (item?.toDate ? item.toDate() : new Date(item))),
@@ -70,6 +71,8 @@ function AcademyPortalContent() {
   const [supportTickets, setSupportTickets] = useState<SupportTicket[]>(() => ownerUid && role === 'admin' ? getCachedMemoryList<SupportTicket>(ownerUid, 'admin-support') || [] : []);
   const [payments, setPayments] = useState<PaymentRecord[]>(() => ownerUid && role === 'admin' ? getCachedMemoryList<PaymentRecord>(ownerUid, 'admin-payments') || [] : []);
   const [financeError, setFinanceError] = useState('');
+  const [supportError, setSupportError] = useState(false);
+  const [personalsError, setPersonalsError] = useState(false);
   const [entries, setEntries] = useState<EntryCounts>(() => ownerUid && role === 'admin' ? getCachedMemoryList<EntryCounts>(ownerUid, 'admin-entries')?.[0] || {
     total: null,
     personals: null,
@@ -79,9 +82,9 @@ function AcademyPortalContent() {
   } : { total: null, personals: null, alunos: null, academias: null, admins: null });
   const [entriesError, setEntriesError] = useState('');
   const [loadingEntries, setLoadingEntries] = useState(false);
-  const [loadingPayments, setLoadingPayments] = useState(false);
-  const [loadingSupport, setLoadingSupport] = useState(false);
-  const [loadingPersonals, setLoadingPersonals] = useState(false);
+  const [loadingPayments, setLoadingPayments] = useState(() => !getCachedMemoryList(ownerUid, 'admin-payments'));
+  const [loadingSupport, setLoadingSupport] = useState(() => !getCachedMemoryList(ownerUid, 'admin-support'));
+  const [loadingPersonals, setLoadingPersonals] = useState(() => !getCachedMemoryList(ownerUid, 'admin-personals'));
 
   useEffect(() => {
     if (role !== 'admin') return;
@@ -89,6 +92,7 @@ function AcademyPortalContent() {
     const cached = getCachedMemoryList<PersonalProfile>(ownerUid, 'admin-personals');
     setPersonals(cached || []);
     setLoadingPersonals(cached === null);
+    setPersonalsError(false);
     firestoreService
       .fetchPersonals(8, { throwOnError: true })
       .then((data) => {
@@ -97,7 +101,7 @@ function AcademyPortalContent() {
         rememberMemoryList(ownerUid, 'admin-personals', data);
       })
       .catch(() => {
-        // Keep the previous list when the online request is unavailable.
+        if (active) setPersonalsError(true);
       })
       .finally(() => {
         if (active) setLoadingPersonals(false);
@@ -113,13 +117,14 @@ function AcademyPortalContent() {
     const cached = getCachedMemoryList<SupportTicket>(ownerUid, 'admin-support');
     setSupportTickets(cached || []);
     setLoadingSupport(cached === null);
+    setSupportError(false);
     fetchAllSupportTickets()
       .then((result) => {
         if (!active) return;
         if (result.data) {
           setSupportTickets(result.data);
           rememberMemoryList(ownerUid, 'admin-support', result.data);
-        }
+        } else setSupportError(true);
       })
       .finally(() => {
         if (active) setLoadingSupport(false);
@@ -142,12 +147,12 @@ function AcademyPortalContent() {
         const ref = collectionGroup(db, 'pagamentos');
         const snapshot = await getDocs(query(ref, limit(200)));
         if (!active) return;
-        const data = snapshot.docs.map((docItem) => mapPayment(docItem.id, docItem.data()));
+        const data = snapshot.docs.map((docItem) => mapPayment(docItem.ref.path, docItem.data()));
         setPayments(data);
         rememberMemoryList(ownerUid, 'admin-payments', data);
-      } catch (err: any) {
+      } catch {
         if (!active) return;
-        setFinanceError(err.message || 'Erro ao carregar pagamentos.');
+        setFinanceError('Não foi possível atualizar as cobranças.');
       } finally {
         if (active) setLoadingPayments(false);
       }
@@ -218,9 +223,11 @@ function AcademyPortalContent() {
     };
   }, [role, ownerUid]);
 
-  const totalUsers = overview?.totalUsers ?? 0;
-  const totalPersonals = overview?.totalPersonals ?? 0;
-  const totalAlunos = overview?.totalAlunos ?? 0;
+  const totalUsers = overview?.totalUsers ?? '—';
+  const totalPersonals = overview?.totalPersonals ?? '—';
+  const totalAlunos = overview?.totalAlunos ?? '—';
+  const hasPayments = !loadingPayments && (!financeError || payments.length > 0);
+  const hasSupport = !loadingSupport && (!supportError || supportTickets.length > 0);
 
   const recentAlunos = useMemo(
     () => (overview?.recentUsers || []).filter((user) => user.role === 'aluno').slice(0, 6),
@@ -254,12 +261,8 @@ function AcademyPortalContent() {
 
   return (
     <PageShell
-      title="Portal da academia"
-      description="Gestão completa de alunos, personais, financeiro e suporte."
-      actions={[
-        { label: 'Usuários', href: '/admin/users' },
-        { label: 'Notificações', href: '/notifications/admin' },
-      ]}
+      title="Academias"
+      breadcrumbs={[{ label: 'Admin', href: '/admin' }]}
     >
       <AdminGate>
         {error && (
@@ -271,31 +274,30 @@ function AcademyPortalContent() {
         <div className={`academy-panel ${styles.portal}`}>
           <section className="academy-hero-card">
             <div className="academy-hero-content">
-              <p className="academy-eyebrow">Operação central</p>
-              <h2>Controle total da academia</h2>
+              <h2>Cadastros de academias</h2>
               <p className="subtle">
-                Acompanhe cadastros de alunos e personais, valores recebidos e suporte em um único painel.
+                Consulte os cadastros e o status de acesso no diretório de usuários.
               </p>
               <div className="academy-hero-actions">
-                <Link className="button" href="/admin/users">
-                  Gerenciar usuários
+                <Link className="button" href="/admin/users?role=academy">
+                  Ver academias cadastradas
                 </Link>
-                <Link className="button secondary" href="/support/ticket">
-                  Central de suporte
+                <Link className="button secondary" href="/admin/support">
+                  Ver chamados
                 </Link>
               </div>
             </div>
             <div className="academy-hero-metrics">
               <div>
-                <span>Alunos cadastrados</span>
-                <strong>{loading ? '...' : totalAlunos}</strong>
+                <span>Academias cadastradas no mês</span>
+                <strong>{loadingEntries ? '…' : entries.academias ?? '—'}</strong>
               </div>
               <div>
-                <span>Personais cadastrados</span>
+                <span>Personais na plataforma</span>
                 <strong>{loading ? '...' : totalPersonals}</strong>
               </div>
               <div>
-                <span>Usuários totais</span>
+                <span>Usuários na plataforma</span>
                 <strong>{loading ? '...' : totalUsers}</strong>
               </div>
             </div>
@@ -304,17 +306,17 @@ function AcademyPortalContent() {
           <section className="academy-kpi-grid">
             <div className="academy-kpi-card">
               <span>Recebido (amostra)</span>
-              <strong>{formatCurrency(paymentSummary.totalPaid)}</strong>
-              <small>{loadingPayments ? 'Carregando pagamentos...' : 'Últimos 200 pagamentos'}</small>
+              <strong>{formatSampleValue(paymentSummary.totalPaid, hasPayments)}</strong>
+              <small>{loadingPayments ? 'Consultando cobranças…' : 'Amostra de até 200 cobranças'}</small>
             </div>
             <div className="academy-kpi-card">
               <span>Pendente (amostra)</span>
-              <strong>{formatCurrency(paymentSummary.totalPending)}</strong>
+              <strong>{formatSampleValue(paymentSummary.totalPending, hasPayments)}</strong>
               <small>Valores aguardando confirmação</small>
             </div>
             <div className="academy-kpi-card">
-              <span>Ticket médio</span>
-              <strong>{formatCurrency(paymentSummary.ticketMedio)}</strong>
+              <span>Ticket médio da amostra</span>
+              <strong>{formatSampleValue(paymentSummary.ticketMedio, hasPayments && payments.some((payment) => payment.pago))}</strong>
               <small>Baseado nos pagamentos pagos</small>
             </div>
             <div className="academy-kpi-card">
@@ -328,28 +330,14 @@ function AcademyPortalContent() {
             <div className="card academy-section">
               <div className="academy-section-header">
                 <div>
-                  <h3>Fluxo financeiro</h3>
-                  <p className="subtle">Entradas e cobranças recentes.</p>
+                  <h3>Amostra de cobranças da plataforma</h3>
+                  <p className="subtle">Até 200 registros. Consulte o financeiro para ver as cobranças por usuário.</p>
                 </div>
                 <Link href="/financeiro" className="personal-link">
                   Ver financeiro
                 </Link>
               </div>
-              {financeError && <p className="academy-error">{financeError}</p>}
-              <div className="academy-finance-grid">
-                <div>
-                  <span>Recebido</span>
-                  <strong>{formatCurrency(paymentSummary.totalPaid)}</strong>
-                </div>
-                <div>
-                  <span>Pendente</span>
-                  <strong>{formatCurrency(paymentSummary.totalPending)}</strong>
-                </div>
-                <div>
-                  <span>Pagamentos na base</span>
-                  <strong>{payments.length}</strong>
-                </div>
-              </div>
+              {financeError && <p className="academy-error" role="alert">{financeError}{payments.length > 0 ? ' A amostra exibida pode estar desatualizada.' : ''}</p>}
               <div className="academy-list">
                 {paymentSummary.recentPayments.length ? (
                   paymentSummary.recentPayments.map((payment) => (
@@ -370,7 +358,7 @@ function AcademyPortalContent() {
                   ))
                 ) : (
                   <p className="subtle">
-                    {loadingPayments ? 'Carregando pagamentos...' : 'Nenhum pagamento encontrado.'}
+                    {loadingPayments ? 'Consultando cobranças…' : financeError ? 'Cobranças indisponíveis.' : 'Nenhuma cobrança encontrada.'}
                   </p>
                 )}
               </div>
@@ -434,13 +422,13 @@ function AcademyPortalContent() {
             <div className="card academy-section">
               <div className="academy-section-header">
                 <div>
-                  <h3>Personais em destaque</h3>
-                  <p className="subtle">Profissionais ativos na base.</p>
+                  <h3>Personais na plataforma</h3>
                 </div>
-                <Link href="/admin/users" className="personal-link">
+                <Link href="/admin/users?role=personal" className="personal-link">
                   Ver todos
                 </Link>
               </div>
+              {personalsError && <p className="academy-error" role="alert">Não foi possível atualizar a lista de personais.</p>}
               <div className="academy-list">
                 {personals.length ? (
                   personals.map((personal) => (
@@ -459,7 +447,7 @@ function AcademyPortalContent() {
                   ))
                 ) : (
                   <p className="subtle">
-                    {loadingPersonals ? 'Carregando personais...' : 'Nenhum personal encontrado.'}
+                    {loadingPersonals ? 'Consultando personais…' : personalsError ? 'Lista de personais indisponível.' : 'Nenhum personal encontrado.'}
                   </p>
                 )}
               </div>
@@ -471,7 +459,7 @@ function AcademyPortalContent() {
                   <h3>Alunos recentes</h3>
                   <p className="subtle">Últimos alunos cadastrados.</p>
                 </div>
-                <Link href="/admin/users" className="personal-link">
+                <Link href="/admin/users?role=aluno" className="personal-link">
                   Ver alunos
                 </Link>
               </div>
@@ -500,25 +488,25 @@ function AcademyPortalContent() {
             <div className="card academy-section">
               <div className="academy-section-header">
                 <div>
-                  <h3>Suporte e qualidade</h3>
-                  <p className="subtle">Tickets e prioridades.</p>
+                  <h3>Chamados de suporte</h3>
                 </div>
-                <Link href="/support/ticket" className="personal-link">
-                  Abrir suporte
+                <Link href="/admin/support" className="personal-link">
+                  Ver fila de atendimento
                 </Link>
               </div>
+              {supportError && <p className="academy-error" role="alert">Não foi possível atualizar os chamados.{supportTickets.length > 0 ? ' A lista exibida pode estar desatualizada.' : ''}</p>}
               <div className="academy-support-grid">
                 <div>
-                  <span>Tickets</span>
-                  <strong>{supportSummary.total}</strong>
+                  <span>Chamados</span>
+                  <strong>{hasSupport ? supportSummary.total : '—'}</strong>
                 </div>
                 <div>
                   <span>Em aberto</span>
-                  <strong>{supportSummary.abertas}</strong>
+                  <strong>{hasSupport ? supportSummary.abertas : '—'}</strong>
                 </div>
                 <div>
                   <span>Alta prioridade</span>
-                  <strong>{supportSummary.alta}</strong>
+                  <strong>{hasSupport ? supportSummary.alta : '—'}</strong>
                 </div>
               </div>
               <div className="academy-list">
@@ -537,7 +525,7 @@ function AcademyPortalContent() {
                   ))
                 ) : (
                   <p className="subtle">
-                    {loadingSupport ? 'Carregando tickets...' : 'Nenhum ticket recente.'}
+                    {loadingSupport ? 'Consultando chamados…' : supportError ? 'Chamados indisponíveis.' : 'Nenhum chamado encontrado.'}
                   </p>
                 )}
               </div>
@@ -546,8 +534,7 @@ function AcademyPortalContent() {
             <div className="card academy-section">
               <div className="academy-section-header">
                 <div>
-                  <h3>Ações da academia</h3>
-                  <p className="subtle">Atalhos de operação diária.</p>
+                  <h3>Atalhos da administração</h3>
                 </div>
               </div>
               <div className="academy-actions-grid">
@@ -563,9 +550,9 @@ function AcademyPortalContent() {
                   <strong>Treinos da base</strong>
                   <span>Biblioteca e padrões de treino.</span>
                 </Link>
-                <Link href="/support/ticket" className="academy-action-card">
+                <Link href="/admin/support" className="academy-action-card">
                   <strong>Central de suporte</strong>
-                  <span>Atendimento rápido e tickets.</span>
+                  <span>Consulte e responda aos chamados.</span>
                 </Link>
               </div>
               <div className="academy-split-list">

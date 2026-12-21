@@ -16,9 +16,9 @@ export default function SettingsPage() {
           <h3>Notificações</h3>
           <p className="subtle" style={{ marginTop: 8 }}>Personalize alertas e lembretes.</p>
         </Link>
-        <Link href="/privacy" className="card">
-          <h3>Política de privacidade</h3>
-          <p className="subtle" style={{ marginTop: 8 }}>Leia como o MH Personal trata os seus dados.</p>
+        <Link href="/policies" className="card">
+          <h3>Termos e privacidade</h3>
+          <p className="subtle" style={{ marginTop: 8 }}>Consulte os termos de uso e a política de privacidade.</p>
         </Link>
       </div>
     </PageShell>
