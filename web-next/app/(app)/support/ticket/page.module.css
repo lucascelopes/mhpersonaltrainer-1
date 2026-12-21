@@ -383,3 +383,17 @@
 :global(:root[data-theme='dark']) .sideTips {
   background: rgba(20, 36, 58, 0.56);
 }
+.ticketResponse {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.ticketResponse p {
+  margin: 0;
+  white-space: pre-wrap;
+}

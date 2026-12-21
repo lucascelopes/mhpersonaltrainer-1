@@ -193,6 +193,7 @@ export default function ToastCenter() {
         lastChatTimeRef.current.set(convo.id, lastTime);
         const senderId = convo.lastMessage?.senderId;
         if (!senderId || senderId === selfId) return;
+        if (isAdmin && !convo.participants.includes(senderId)) return;
         const otherId = convo.participants.find((item) => item !== selfId) || 'usuario';
         const info = convo.participantInfo?.[otherId];
         const name = info?.name || 'Usuario';

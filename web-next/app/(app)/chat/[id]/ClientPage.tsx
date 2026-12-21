@@ -84,10 +84,12 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
-  const [header, setHeader] = useState<{ scope: string; name: string; avatar?: string } | null>(null);
+  const [header, setHeader] = useState<{ scope: string; name: string; avatar?: string; support: boolean } | null>(null);
   const scope = user?.uid + ':' + conversationId;
   const headerName = header?.scope === scope ? header.name : 'Conversa';
   const headerAvatar = header?.scope === scope ? header.avatar : undefined;
+  const waitingForAdminContact = role === 'admin' && header?.scope !== scope;
+  const isSupportAnswer = role === 'admin' && header?.scope === scope && header.support;
   const threadRef = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
 
@@ -97,18 +99,20 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
     const uid = user.uid;
     void fetchConversation(conversationId).then((conversation) => {
       if (!current || !conversation) return;
-      const otherId = conversation.participants.find((item) => item !== uid);
+      const support = conversation.type === 'support' || conversation.participants.includes('support');
+      const otherId = conversation.participants.find((item) => item !== uid && (role !== 'admin' || item !== 'support'));
       const participant = otherId ? conversation.participantInfo?.[otherId] : undefined;
       const name = participant?.name || (conversation.type === 'support' ? 'Suporte MH' : 'Conversa');
-      setHeader({ scope, name, avatar: participant?.photoUrl });
+      setHeader({ scope, name, avatar: participant?.photoUrl, support });
     }).catch(() => {});
     return () => { current = false; };
-  }, [conversationId, user?.uid, scope]);
+  }, [conversationId, user?.uid, scope, role]);
 
   useEffect(() => {
     if (!user?.uid || !conversationId) return;
-    markConversationAsRead(conversationId, user.uid);
-  }, [conversationId, data.length, user?.uid]);
+    if (role === 'admin' && header?.scope !== scope) return;
+    void markConversationAsRead(conversationId, isSupportAnswer ? 'support' : user.uid);
+  }, [conversationId, data.length, user?.uid, isSupportAnswer, role, header?.scope, scope]);
 
   useEffect(() => {
     if (!threadRef.current) return;
@@ -117,7 +121,7 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
 
   const handleSend = async (event: FormEvent) => {
     event.preventDefault();
-    if (!user?.uid || !message.trim() || pending.current) return;
+    if (!user?.uid || !message.trim() || pending.current || waitingForAdminContact) return;
     if (!navigator.onLine) {
       setSendError('Sem conexão. Sua mensagem continua no campo.');
       return;
@@ -129,8 +133,8 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
       await sendMessage({
         conversationId,
         senderId: user.uid,
-        senderName: user.displayName,
-        senderPhoto: user.photoUrl,
+        senderName: isSupportAnswer ? 'Suporte MH' : user.displayName,
+        senderPhoto: isSupportAnswer ? undefined : user.photoUrl,
         content: message.trim(),
       });
       setMessage('');
@@ -212,7 +216,7 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
   return (
     <PageShell
       title={headerName}
-      breadcrumbs={[{ label: 'Chat', href: '/chat' }]}
+      breadcrumbs={[isSupportAnswer ? { label: 'Suporte', href: '/admin/support' } : { label: 'Chat', href: '/chat' }]}
     >
       <div className="card" style={{ display: 'grid', gap: 12 }}>
         {data.length ? (
@@ -250,11 +254,11 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
           placeholder="Digite sua mensagem"
           aria-label="Mensagem"
           value={message}
-          disabled={sending || Boolean(error)}
+          disabled={sending || Boolean(error) || waitingForAdminContact}
           onChange={(event) => setMessage(event.target.value)}
           style={{ flex: '1 1 12rem', minWidth: 0, padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
         />
-        <button className="button" type="submit" disabled={sending || Boolean(error) || !message.trim()}>
+        <button className="button" type="submit" disabled={sending || Boolean(error) || waitingForAdminContact || !message.trim()}>
           {sending ? 'Enviando...' : 'Enviar'}
         </button>
       </form>

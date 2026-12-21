@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import AdminGate from '@/components/AdminGate';
@@ -8,6 +8,8 @@ import PageShell from '@/components/PageShell';
 import { db } from '@/lib/firebaseClient';
 import { useAuth } from '@/lib/auth';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
+import { listenToSupportConversations } from '@/lib/services/chat';
+import type { Conversation } from '@/lib/types/chat';
 import styles from './page.module.css';
 
 type TicketStatus = 'aberto' | 'em_andamento' | 'respondido' | 'resolvido';
@@ -80,6 +82,61 @@ const queueLabel = (value?: string | null) => {
   if (normalized === 'administrativo') return 'Administracao';
   return 'Administracao';
 };
+
+function SupportConversationQueue() {
+  const [threads, setThreads] = useState<Conversation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => listenToSupportConversations((items, fromCache, loadError) => {
+    if (loadError) {
+      setError(true);
+      setLoading(false);
+      return;
+    }
+    if (fromCache && !items.length) return;
+    setThreads(items.filter((thread) => thread.lastMessage?.content));
+    setLoading(false);
+    setError(false);
+  }), [attempt]);
+
+  return (
+    <section className={`card ${styles.conversationQueue}`} aria-labelledby="support-conversations">
+      <h2 id="support-conversations">Conversas de suporte</h2>
+      {loading && <p role="status">Buscando conversas…</p>}
+      {error && (
+        <div>
+          <p role="alert">Não foi possível consultar as conversas.</p>
+          <button type="button" className="button secondary" onClick={() => {
+            setLoading(true);
+            setError(false);
+            setAttempt((value) => value + 1);
+          }}>Tentar novamente</button>
+        </div>
+      )}
+      {!loading && !error && !threads.length && <p>Nenhuma mensagem de suporte recebida.</p>}
+      {threads.length > 0 && (
+        <ul>
+          {threads.map((thread) => {
+            const requester = thread.participants.find((id) => id !== 'support');
+            const name = requester ? thread.participantInfo?.[requester]?.name : undefined;
+            const count = thread.unreadCount?.support || 0;
+            return (
+              <li key={thread.id}>
+                <Link href={'/chat/' + encodeURIComponent(thread.id)}>
+                  <strong>{name || 'Solicitante'}</strong>
+                  <span>{thread.lastMessage?.content}</span>
+                  {count > 0 && <span>{count} {count === 1 ? 'não lida' : 'não lidas'}</span>}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 export default function AdminSupportPage() {
   const { user } = useAuth();
@@ -200,6 +257,7 @@ export default function AdminSupportPage() {
     >
       <AdminGate>
         <section className={styles.wrap}>
+          <SupportConversationQueue />
           <header className={styles.hero}>
             <div>
               <span className={styles.kicker}>Operacao</span>

@@ -262,7 +262,8 @@ export async function sendMessage(params: {
   const snapshot = await getDoc(convoRef);
   if (!snapshot.exists()) throw new Error('Conversa indisponível.');
   const participants: string[] = Array.isArray(snapshot.data().participants) ? snapshot.data().participants : [];
-  const unreadCount = Object.fromEntries(participants.filter(Boolean).map((id) => [id, id === params.senderId ? 0 : increment(1)]));
+  const senderMailbox = participants.includes('support') && !participants.includes(params.senderId) ? 'support' : params.senderId;
+  const unreadCount = Object.fromEntries(participants.filter(Boolean).map((id) => [id, id === senderMailbox ? 0 : increment(1)]));
   const batch = writeBatch(db);
   batch.set(doc(collection(convoRef, 'messages')), {
     senderId: params.senderId,

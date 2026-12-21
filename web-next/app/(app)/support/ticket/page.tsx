@@ -23,6 +23,7 @@ type TicketRow = {
   priority?: string;
   status?: string;
   resposta?: string;
+  respostaEm?: unknown;
   destino?: TicketQueue | string;
   data?: unknown;
   d?: unknown;
@@ -102,6 +103,15 @@ const CONTACT_OPTIONS: Array<{ value: TicketContact; label: string }> = [
   { value: 'telefone', label: 'Telefone' },
 ];
 
+const STUDENT_TEMPLATES: typeof TEMPLATE_OPTIONS = [
+  { label: 'Treino indisponível', queue: 'tecnico', category: 'Treinos', priority: 'media',
+    title: 'Não consigo abrir meu treino', description: 'Meu treino não abre na tela de Treinos. O problema começou em ' },
+  { label: 'Dúvida de cobrança', queue: 'financeiro', category: 'Financeiro', priority: 'media',
+    title: 'Dúvida sobre uma cobrança', description: 'Preciso esclarecer uma cobrança exibida na minha conta. ' },
+  { label: 'Problema de acesso', queue: 'administrativo', category: 'Conta', priority: 'media',
+    title: 'Problema de acesso à conta', description: 'Não consigo usar uma função da conta. A tela mostra ' },
+];
+
 const toDateValue = (value: unknown): Date | null => {
   if (!value) return null;
   if (value instanceof Date) return value;
@@ -152,8 +162,16 @@ const statusClassMap: Record<string, string> = {
   resolvido: styles.statusResolved,
 };
 
+const statusLabels: Record<string, string> = {
+  aberto: 'Aberto',
+  andamento: 'Em andamento',
+  respondido: 'Respondido',
+  resolvido: 'Resolvido',
+};
+
 export default function TicketSupportPage() {
   const { user, role } = useAuth();
+  const isStudent = role === 'aluno';
   const { userId } = useUserScope();
   const searchParams = useSearchParams();
   const requestedQueue = searchParams.get('queue');
@@ -313,16 +331,13 @@ export default function TicketSupportPage() {
         <div className={styles.formCard}>
           <header className={styles.formHeader}>
             <div>
-              <p className={styles.kicker}>Ticket profissional</p>
-              <h2>Abra um chamado com contexto completo.</h2>
-              <p>
-                Quanto mais detalhado o ticket, mais rapido o admin consegue atuar e responder com acao objetiva.
-              </p>
+              <h2>Conte o que aconteceu</h2>
+              <p>Descreva o problema e em qual tela ele aparece. A resposta ficará no histórico de chamados.</p>
             </div>
           </header>
 
           <div className={styles.templateRow}>
-            {TEMPLATE_OPTIONS.map((template) => (
+            {(isStudent ? STUDENT_TEMPLATES : TEMPLATE_OPTIONS).map((template) => (
               <button key={template.label} type="button" className={styles.templateButton} onClick={() => applyTemplate(template)}>
                 {template.label}
               </button>
@@ -384,7 +399,7 @@ export default function TicketSupportPage() {
                 type="text"
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
-                placeholder="Ex: Falha ao salvar treino do aluno"
+                placeholder={isStudent ? 'Ex: Não consigo abrir meu treino' : 'Ex: Falha ao salvar treino do aluno'}
               />
             </label>
 
@@ -400,12 +415,12 @@ export default function TicketSupportPage() {
 
             <div className={styles.fieldGrid}>
               <label>
-                Impacto no seu trabalho
+                O que o problema impede você de fazer?
                 <input
                   type="text"
                   value={impact}
                   onChange={(event) => setImpact(event.target.value)}
-                  placeholder="Ex: 12 alunos sem acesso aos treinos"
+                  placeholder={isStudent ? 'Ex: Não consigo consultar as séries do treino' : 'Ex: Alunos sem acesso aos treinos'}
                 />
               </label>
               <label>
@@ -414,20 +429,20 @@ export default function TicketSupportPage() {
                   type="text"
                   value={contextLink}
                   onChange={(event) => setContextLink(event.target.value)}
-                  placeholder="URL da tela, ID do aluno ou print"
+                  placeholder={isStudent ? 'Link da tela' : 'Link da tela ou ID do aluno'}
                 />
               </label>
             </div>
 
-            {submitError ? <p className={styles.error}>{submitError}</p> : null}
-            {submitSuccess ? <p className={styles.success}>{submitSuccess}</p> : null}
+            {submitError ? <p className={styles.error} role="alert">{submitError}</p> : null}
+            {submitSuccess ? <p className={styles.success} role="status">{submitSuccess}</p> : null}
 
             <div className={styles.formActions}>
               <button className="button" type="submit" disabled={sending}>
                 {sending ? 'Enviando...' : 'Criar ticket'}
               </button>
-              <Link className="button secondary" href="/chat">
-                Abrir chat
+              <Link className="button secondary" href="/support">
+                Voltar ao suporte
               </Link>
             </div>
           </form>
@@ -457,8 +472,8 @@ export default function TicketSupportPage() {
             <h4>Checklist para resposta rapida</h4>
             <ul>
               <li>Informe horario exato do problema.</li>
-              <li>Inclua aluno, treino ou modulo afetado.</li>
-              <li>Explique impacto na rotina ou no faturamento.</li>
+              <li>{isStudent ? 'Indique qual treino, avaliação ou tela apresentou o problema.' : 'Inclua o aluno, treino ou módulo afetado.'}</li>
+              <li>Explique o que você ficou sem conseguir fazer.</li>
               <li>Use prioridade alta apenas para bloqueios reais.</li>
             </ul>
           </div>
@@ -471,7 +486,7 @@ export default function TicketSupportPage() {
           <p>Acompanhe retorno do admin e andamento dos chamados.</p>
         </div>
 
-        {loadingById || loadingByRef ? (
+        {(loadingById || loadingByRef) && !tickets.length ? (
           <div className={styles.emptyState}>Carregando tickets...</div>
         ) : tickets.length ? (
           <div className={styles.ticketList}>
@@ -490,10 +505,17 @@ export default function TicketSupportPage() {
                     </div>
                     <div className={styles.badges}>
                       <span className={`${styles.priorityBadge} ${priorityClassMap[priorityLabel]}`}>{priorityLabel}</span>
-                      <span className={`${styles.statusBadge} ${statusClassMap[status]}`}>{status}</span>
+                      <span className={`${styles.statusBadge} ${statusClassMap[status]}`}>{statusLabels[status]}</span>
                     </div>
                   </header>
                   <p>{ticket.texto || 'Sem descricao registrada.'}</p>
+                  {ticket.resposta?.trim() && (
+                    <section className={styles.ticketResponse} aria-label="Resposta do suporte">
+                      <strong>Resposta do suporte</strong>
+                      {ticket.respostaEm != null && <small>{formatDate(ticket.respostaEm)}</small>}
+                      <p>{ticket.resposta}</p>
+                    </section>
+                  )}
                   <footer>
                     <span>{ticket.categoria || 'Sem categoria'}</span>
                     <span>{queueLabel}</span>
