@@ -10,7 +10,7 @@ import PortalLoading from '@/components/PortalLoading';
 import styles from './AuthGate.module.css';
 
 export default function AuthGate({ children }: { children: ReactNode }) {
-  const { user, isAuthenticated, isLoading, role, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, hasProfileError, role, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [accessRecord, setAccessRecord] = useState<{ uid: string; suspended: boolean } | null>(null);
@@ -31,13 +31,27 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }, [isAuthenticated, uid]);
 
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || hasProfileError) return;
     if (!isAuthenticated) {
       const { pathname: currentPath, search, hash } = window.location;
       const loginPath = currentPath === '/academy' || currentPath.startsWith('/academy/') ? '/academy-login' : '/login';
       router.replace(loginLinkWithRedirect(loginPath, currentPath + search + hash));
     }
-  }, [isAuthenticated, isLoading, pathname, router]);
+  }, [isAuthenticated, isLoading, hasProfileError, pathname, router]);
+
+  if (hasProfileError) {
+    return (
+      <main className={styles.accessNotice}>
+        <section className={`card ${styles.accessCard}`} aria-labelledby="profile-unavailable-heading">
+          <h1 id="profile-unavailable-heading">Não foi possível verificar seu acesso</h1>
+          <p>Tente novamente para continuar nesta página.</p>
+          <button type="button" className="button secondary" onClick={() => window.location.reload()}>
+            Tentar novamente
+          </button>
+        </section>
+      </main>
+    );
+  }
 
   if (isLoading || !isAuthenticated) {
     return <PortalLoading message={isLoading ? 'Abrindo sua sessão…' : 'Abrindo o login…'} />;

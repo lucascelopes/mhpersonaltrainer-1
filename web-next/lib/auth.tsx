@@ -338,14 +338,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user: null,
     isAuthenticated: false,
     isLoading: true,
+    hasProfileError: false,
     role: null,
   });
 
-  const setUserState = useCallback((user: User | null) => {
+  const setUserState = useCallback((user: User | null, hasProfileError = false) => {
     setState({
       user,
       isAuthenticated: Boolean(user),
       isLoading: false,
+      hasProfileError,
       role: resolveRole(user),
     });
   }, []);
@@ -366,7 +368,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const nextUid = firebaseUser?.uid ?? null;
       if (nextUid && observedUid.current && observedUid.current !== nextUid) {
         clearSessionData();
-        setState({ user: null, isAuthenticated: false, isLoading: true, role: null });
+        setState({ user: null, isAuthenticated: false, isLoading: true, hasProfileError: false, role: null });
       }
       observedUid.current = nextUid;
       if (!firebaseUser) {
@@ -414,7 +416,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (error) {
         if (!mounted || observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
         console.error('Error fetching user data:', error);
-        setUserState(null);
+        setUserState(null, true);
       }
     });
 
