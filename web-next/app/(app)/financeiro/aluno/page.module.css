@@ -2,7 +2,6 @@
   min-width: 0;
 }
 
-.page :global(.finance-method-card),
 .page :global(.finance-payment-card) {
   background: var(--portal-surface);
   color: var(--portal-ink);
@@ -16,6 +15,20 @@
 }
 
 @media (max-width: 720px) {
+  .page :global(.finance-summary-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .page :global(.finance-summary-card) {
+    min-width: 0;
+    padding: 12px;
+  }
+
+  .page :global(.finance-summary-card strong) {
+    overflow-wrap: anywhere;
+  }
+
   .page .paymentCard {
     padding: 12px;
   }

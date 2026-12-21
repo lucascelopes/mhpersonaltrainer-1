@@ -1,13 +1,12 @@
 ﻿'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
-import UserScopePicker from '@/components/data/UserScopePicker';
 import { useAuth } from '@/lib/auth';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
-import { formatDate, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
+import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
 import { createPaymentForUser, updatePaymentForUser } from '@/lib/services/financeiro';
 import {
   createStripeCheckoutSession,
@@ -64,7 +63,6 @@ const normalizePayment = (row: PaymentRow): PaymentRecord => {
 };
 
 export default function FinanceiroPersonalPage() {
-  const { userId } = useUserScope();
   const { role, user, isLoading: authLoading } = useAuth();
   const router = useRouter();
   const dashboard = useDashboardData();
@@ -74,6 +72,7 @@ export default function FinanceiroPersonalPage() {
     if (authLoading) return;
     if (role === 'aluno') router.replace('/financeiro/aluno');
     if (role === 'academy') router.replace('/academy/billing');
+    if (role === 'admin') router.replace('/financeiro');
   }, [authLoading, role, router]);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [stripeStatus, setStripeStatus] = useState<StripeConnectStatus | null>(null);
@@ -82,9 +81,9 @@ export default function FinanceiroPersonalPage() {
   const [invoiceAmount, setInvoiceAmount] = useState('');
   const [invoiceDescription, setInvoiceDescription] = useState('');
   const [invoiceDueDay, setInvoiceDueDay] = useState('');
-  const [invoiceRecurring, setInvoiceRecurring] = useState('1');
+  const [invoiceRecurring, setInvoiceRecurring] = useState('0');
   const [invoiceCheckoutUrl, setInvoiceCheckoutUrl] = useState('');
-  const [invoiceAutoStripe, setInvoiceAutoStripe] = useState(true);
+  const [invoiceAutoStripe, setInvoiceAutoStripe] = useState(false);
   const [invoiceLoading, setInvoiceLoading] = useState(false);
   const [invoiceMessage, setInvoiceMessage] = useState('');
   const [invoiceError, setInvoiceError] = useState('');
@@ -97,24 +96,10 @@ export default function FinanceiroPersonalPage() {
     );
   }, []);
 
-  useEffect(() => {
-    if (!isPersonal) return;
-    if (!dashboard.alunos.length) {
-      setSelectedStudentId('');
-      return;
-    }
-    if (!dashboard.alunos.some((aluno) => aluno.id === selectedStudentId)) {
-      setSelectedStudentId(dashboard.alunos[0].id);
-    }
-  }, [dashboard.alunos, isPersonal, selectedStudentId]);
-
-  const selectedStudent = useMemo(
-    () => dashboard.alunos.find((aluno) => aluno.id === selectedStudentId) || null,
-    [dashboard.alunos, selectedStudentId]
-  );
-
-  const targetUserId = isPersonal ? selectedStudentId : userId;
-  const { data } = useCollectionData<PaymentRow>(
+  const selectedStudent = dashboard.alunos.find((aluno) => aluno.id === selectedStudentId) ??
+    (dashboard.alunos.length === 1 ? dashboard.alunos[0] : null);
+  const targetUserId = isPersonal ? selectedStudent?.id : undefined;
+  const { data, loading: paymentsLoading, error: paymentsError } = useCollectionData<PaymentRow>(
     targetUserId ? ['users', targetUserId, 'pagamentos'] : []
   );
 
@@ -135,8 +120,7 @@ export default function FinanceiroPersonalPage() {
     return payments.filter((item) => item.pago).reduce((sum, item) => sum + (item.valorDaCombranca || 0), 0);
   }, [payments]);
 
-  const taxaPlataforma = totalPendente * STRIPE_FEE_RATE;
-  const liquidoEstimado = Math.max(totalPendente - taxaPlataforma, 0);
+  const showPaymentTotals = !paymentsLoading && (!paymentsError || payments.length > 0);
 
   useEffect(() => {
     if (!isPersonal || !user?.uid || !stripeReady) {
@@ -185,10 +169,12 @@ export default function FinanceiroPersonalPage() {
 
   const amountPreview = parseBrazilianMoneyInput(invoiceAmount);
 
-  const handleCreateInvoice = async () => {
+  const handleCreateInvoice = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (invoiceLoading) return;
     setInvoiceError('');
     setInvoiceMessage('');
-    if (!selectedStudentId || !selectedStudent) {
+    if (!selectedStudent) {
       setInvoiceError('Selecione um aluno para enviar a fatura.');
       return;
     }
@@ -205,7 +191,7 @@ export default function FinanceiroPersonalPage() {
     }
 
     const recurringValue = Number(invoiceRecurring || 0);
-    const manualCheckoutUrl = invoiceCheckoutUrl.trim();
+    const manualCheckoutUrl = invoiceAutoStripe ? '' : invoiceCheckoutUrl.trim();
     if (manualCheckoutUrl && !isValidPaymentLink(manualCheckoutUrl)) {
       setInvoiceError('Informe um link de pagamento HTTPS válido.');
       return;
@@ -224,7 +210,7 @@ export default function FinanceiroPersonalPage() {
 
     let invoiceCreated = false;
     try {
-      const result = await createPaymentForUser(selectedStudentId, payload);
+      const result = await createPaymentForUser(selectedStudent.id, payload);
       if (result.error || !result.data) {
         setInvoiceError(result.error || 'Não foi possível criar a fatura.');
         return;
@@ -240,7 +226,7 @@ export default function FinanceiroPersonalPage() {
           const checkout = await createStripeCheckoutSession({
             amount: stripeAmount,
             currency: 'brl',
-            studentId: selectedStudentId,
+            studentId: selectedStudent.id,
             personalId: user.uid,
             paymentId: result.data.id,
             destinationAccountId: user?.stripeAccountId,
@@ -249,7 +235,7 @@ export default function FinanceiroPersonalPage() {
           });
           if (checkout.data?.checkoutUrl) {
             checkoutUrl = checkout.data.checkoutUrl;
-            const updateResult = await updatePaymentForUser(selectedStudentId, result.data.id, {
+            const updateResult = await updatePaymentForUser(selectedStudent.id, result.data.id, {
               checkoutUrl,
               stripeSessionId: checkout.data.sessionId,
               stripePaymentIntentId: checkout.data.paymentIntentId,
@@ -266,15 +252,15 @@ export default function FinanceiroPersonalPage() {
 
       setInvoiceMessage(
         checkoutFailed
-          ? 'Fatura criada, mas o link do Stripe não foi salvo. Confira a cobrança antes de reenviar.'
+          ? 'Fatura criada. Confira o link do Stripe na cobrança antes de reenviar.'
           : checkoutUrl
           ? 'Fatura criada e pronta para pagamento.'
-          : 'Fatura criada. O aluno verá no app.'
+          : 'Fatura criada. O aluno pode consultá-la no Financeiro.'
       );
       setInvoiceAmount('');
       setInvoiceDescription('');
       setInvoiceDueDay('');
-      setInvoiceRecurring('1');
+      setInvoiceRecurring('0');
       setInvoiceCheckoutUrl('');
     } catch {
       setInvoiceError(
@@ -287,7 +273,7 @@ export default function FinanceiroPersonalPage() {
     }
   };
 
-  if (authLoading || role === 'aluno' || role === 'academy') {
+  if (authLoading || !isPersonal) {
     return (
       <PageShell title="Financeiro">
         <p className="subtle" role="status">Abrindo o financeiro do seu perfil...</p>
@@ -298,49 +284,91 @@ export default function FinanceiroPersonalPage() {
   return (
     <PageShell
       title="Financeiro do personal"
-      description="Envie faturas, acompanhe pagamentos e organize repasses."
+      description="Envie faturas e acompanhe as cobranças dos seus alunos."
       breadcrumbs={[{ label: 'Financeiro', href: '/financeiro' }]}
     >
-      <UserScopePicker />
       <div className={`finance-personal finance-personal-layout ${styles.page}`}>
-        {selectedStudent && <section className="finance-hero" aria-label={`Resumo financeiro de ${selectedStudent.nome}`}>
-          <p className="subtle">Resumo de {selectedStudent.nome}</p>
-          <div className="finance-summary-grid finance-summary-grid--hero">
+        <div className="portal-card finance-card finance-student-card">
+          <div className="finance-card-header">
+            <div>
+              <h3>Selecionar aluno</h3>
+              <p className="subtle">Escolha quem recebe a fatura.</p>
+            </div>
+          </div>
+          {dashboard.alunos.length ? (
+            <select
+              className="finance-input"
+              aria-label="Aluno"
+              value={selectedStudent?.id ?? ''}
+              disabled={invoiceLoading}
+              onChange={(event) => {
+                setSelectedStudentId(event.target.value);
+                setInvoiceError('');
+                setInvoiceMessage('');
+              }}
+            >
+              <option value="">Selecione um aluno</option>
+              {dashboard.alunos.map((aluno) => (
+                <option key={aluno.id} value={aluno.id}>
+                  {aluno.nome}
+                </option>
+              ))}
+            </select>
+          ) : dashboard.loading ? (
+            <p className="subtle" role="status">Buscando seus alunos…</p>
+          ) : dashboard.error ? (
+            <p className="finance-feedback is-error" role="alert">Não foi possível consultar seus alunos.</p>
+          ) : (
+            <div className="finance-empty">
+              <p className="subtle">Nenhum aluno vinculado ao seu código.</p>
+              <Link href="/students" className="students-action">
+                Gerar convite
+              </Link>
+            </div>
+          )}
+          {selectedStudent && (
+            <div className="finance-student-mini">
+              <div className="students-card-avatar">
+                {selectedStudent.photoUrl ? (
+                  <img src={selectedStudent.photoUrl} alt={selectedStudent.nome} />
+                ) : (
+                  <span>{selectedStudent.nome.charAt(0).toUpperCase()}</span>
+                )}
+              </div>
+              <div>
+                <strong>{selectedStudent.nome}</strong>
+                <p className="subtle">{selectedStudent.email || 'E-mail não informado'}</p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {selectedStudent && (
+          <section className="finance-hero" aria-label={`Resumo financeiro de ${selectedStudent.nome}`}>
+            <div className="finance-summary-grid finance-summary-grid--hero">
               <div className="finance-summary-card">
                 <span>Total pendente</span>
-                <strong>{formatCurrency(totalPendente)}</strong>
+                <strong>{showPaymentTotals ? formatCurrency(totalPendente) : '—'}</strong>
               </div>
               <div className="finance-summary-card">
                 <span>Recebido</span>
-                <strong>{formatCurrency(totalRecebido)}</strong>
+                <strong>{showPaymentTotals ? formatCurrency(totalRecebido) : '—'}</strong>
               </div>
-              <div className="finance-summary-card">
-                <span>Taxa MH (10%)</span>
-                <strong>{formatCurrency(taxaPlataforma)}</strong>
-              </div>
-              <div className="finance-summary-card">
-                <span>Líquido estimado</span>
-                <strong>{formatCurrency(liquidoEstimado)}</strong>
-              </div>
-          </div>
-        </section>}
+            </div>
+          </section>
+        )}
 
         <div className="finance-personal-grid">
           {selectedStudent && <div className="finance-personal-main">
-            <div className="portal-card finance-card finance-invoice-card" id="nova-fatura">
+            <form className="portal-card finance-card finance-invoice-card" id="nova-fatura" onSubmit={handleCreateInvoice}>
               <div className="finance-card-header">
                 <div>
                   <h3>Nova fatura</h3>
                   <p className="subtle">Crie cobranças que aparecem no financeiro do aluno.</p>
                 </div>
-                {selectedStudent && (
-                  <span className="finance-student-chip">
-                    {selectedStudent.nome}
-                  </span>
-                )}
+                <span className="finance-student-chip">{selectedStudent.nome}</span>
               </div>
 
-              {selectedStudent ? <>
               <div className="finance-invoice-form">
                 <label className="finance-field">
                   <span>Descrição</span>
@@ -402,6 +430,8 @@ export default function FinanceiroPersonalPage() {
                 {!invoiceAutoStripe && (
                   <input
                     className="finance-input"
+                    type="url"
+                    aria-label="Link de pagamento (opcional)"
                     placeholder="Link de pagamento (opcional)"
                     value={invoiceCheckoutUrl}
                     onChange={(event) => setInvoiceCheckoutUrl(event.target.value)}
@@ -416,12 +446,11 @@ export default function FinanceiroPersonalPage() {
                 <div className="finance-invoice-preview">
                   <span>Resumo da fatura</span>
                   <strong>{formatCurrency(amountPreview)}</strong>
-                  <small>Essa cobrança aparece no app do aluno.</small>
+
                 </div>
                 <button
-                  type="button"
+                  type="submit"
                   className="button"
-                  onClick={handleCreateInvoice}
                   disabled={invoiceLoading}
                 >
                   {invoiceLoading ? 'Enviando...' : 'Enviar fatura'}
@@ -437,10 +466,7 @@ export default function FinanceiroPersonalPage() {
                   {invoiceMessage}
                 </p>
               )}
-              </> : (
-                <p className="subtle">Vincule ou selecione um aluno para criar uma fatura.</p>
-              )}
-            </div>
+            </form>
 
             <div className="portal-card finance-card finance-section">
               <div className="finance-card-header">
@@ -448,20 +474,16 @@ export default function FinanceiroPersonalPage() {
                   <h3>Cobranças do aluno</h3>
                   <p className="subtle">Acompanhe status, valores e links enviados.</p>
                 </div>
-                {selectedStudent && (
-                  <Link href={`/students/${selectedStudent.id}`} className="students-action">
-                    Ver perfil
-                  </Link>
-                )}
+                <Link href={`/students/${selectedStudent.id}`} className="students-action">
+                  Ver perfil
+                </Link>
               </div>
-              {isPersonal && !selectedStudentId && (
-                <p className="subtle">Selecione um aluno para ver cobranças.</p>
+              {paymentsLoading && <p className="subtle" role="status">Buscando cobranças…</p>}
+              {paymentsError && (
+                <p className="finance-feedback is-error" role="alert">Não foi possível atualizar as cobranças.</p>
               )}
-              {!isPersonal && !targetUserId && (
-                <p className="subtle">Informe um UID para listar pagamentos.</p>
-              )}
-              {targetUserId && orderedPayments.length === 0 && (
-                <p className="subtle">Nenhuma cobrança encontrada.</p>
+              {targetUserId && !paymentsLoading && !paymentsError && orderedPayments.length === 0 && (
+                <p className="subtle">Este aluno ainda não tem cobranças.</p>
               )}
               {targetUserId && orderedPayments.length > 0 && (
                 <div className="finance-payments-grid">
@@ -484,9 +506,6 @@ export default function FinanceiroPersonalPage() {
                       {payment.datas?.[0] && (
                         <p className="finance-payment-meta">Registrado em {formatDate(payment.datas[0])}</p>
                       )}
-                      {payment.stripeStatus && (
-                        <p className="finance-payment-meta">Stripe: {payment.stripeStatus}</p>
-                      )}
                     </div>
                   ))}
                 </div>
@@ -495,50 +514,6 @@ export default function FinanceiroPersonalPage() {
           </div>}
 
           <div className="finance-personal-side">
-            <div className="portal-card finance-card finance-student-card">
-              <div className="finance-card-header">
-                <div>
-                  <h3>Selecionar aluno</h3>
-                  <p className="subtle">Escolha quem recebe a fatura.</p>
-                </div>
-              </div>
-              {dashboard.alunos.length ? (
-                <select
-                  className="finance-input"
-                  value={selectedStudentId}
-                  onChange={(event) => setSelectedStudentId(event.target.value)}
-                >
-                  {dashboard.alunos.map((aluno) => (
-                    <option key={aluno.id} value={aluno.id}>
-                      {aluno.nome}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <div className="finance-empty">
-                  <p className="subtle">Nenhum aluno vinculado ao seu código.</p>
-                  <Link href="/students" className="students-action">
-                    Gerar convite
-                  </Link>
-                </div>
-              )}
-              {selectedStudent && (
-                <div className="finance-student-mini">
-                  <div className="students-card-avatar">
-                    {selectedStudent.photoUrl ? (
-                      <img src={selectedStudent.photoUrl} alt={selectedStudent.nome} />
-                    ) : (
-                      <span>{selectedStudent.nome.charAt(0).toUpperCase()}</span>
-                    )}
-                  </div>
-                  <div>
-                    <strong>{selectedStudent.nome}</strong>
-                    <p className="subtle">{selectedStudent.email || 'E-mail não informado'}</p>
-                  </div>
-                </div>
-              )}
-            </div>
-
             <div className="portal-card finance-card finance-stripe-card">
               <div className="finance-card-header">
                 <div>
@@ -550,6 +525,7 @@ export default function FinanceiroPersonalPage() {
                 </span>
               </div>
               <p className="finance-status-text">{stripeLabel}</p>
+              <p className="subtle">O Stripe é usado para gerar links automáticos. Você também pode registrar uma cobrança manual.</p>
               <div className="finance-actions">
                 <Link href="/financeiro/plans" className="button secondary sm">
                   Ver planos

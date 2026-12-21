@@ -163,6 +163,8 @@ Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite,
 | Aluno | Abrir o assistente por **Conversas** e pelo endereço antigo, enviar uma pergunta e repetir com falha simulada no provedor | O aluno viu a resposta de teste e o contador caiu de 20 para 19. Com a falha simulada, a pergunta ficou no campo e o contador voltou a 19. Em largura de celular o campo ficou visível sem rolagem horizontal. Foi usado um provedor HTTP fictício local, sem chamada externa. |
 | Conta de aluno com assinatura fictícia | Consultar plano, solicitar sessão de cobrança e desativar a renovação no celular | A consulta exibiu o valor correto em reais. A função criou uma URL de portal no serviço fictício e exigiu e-mail confirmado para cancelar. Depois de confirmar no ambiente de teste, o portal mostrou **Cancelamento agendado**, a data de acesso e preservou o estado ao recarregar. A configuração real do portal da Stripe e a remoção de um cartão não foram testadas. |
 
+| Personal, aluno e administrador | Registrar uma fatura manual fictícia de R$ 120,50, consultar o Financeiro do aluno em 390 px e aplicar e limpar o filtro por usuário no painel administrativo | A fatura apareceu como **Pendente** nos três perfis, com vencimento no dia 10. Apareceu após recarregar no aluno, sem rolagem horizontal. O filtro administrativo exibiu a mesma cobrança e a retirou da tela ao limpar. O Stripe e a baixa de pagamentos manuais não fizeram parte deste teste. |
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local
