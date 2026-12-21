@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Barbell, CalendarDots, ClipboardText, CurrencyDollar, FileText, UsersThree } from '@phosphor-icons/react';
-import { getCachedAgenda } from '@/lib/agendaCache';
-import { fetchAppointmentsByDate } from '@/lib/services/scheduling';
+import { clearAgendaCache, getCachedAgenda, getCachedPersonalToday, rememberPersonalToday, type PersonalTodayItem } from '@/lib/agendaCache';
+import { firestoreHelpers, useCollectionData } from '@/lib/firestoreHooks';
+import { APPOINTMENTS_COLLECTION, mapAppointment } from '@/lib/services/scheduling';
+import { parseScheduleDate } from '@/lib/scheduleDate';
 import type { Appointment, AppointmentType } from '@/lib/types/scheduling';
 import styles from './PersonalHomeOverview.module.css';
 
@@ -33,43 +35,61 @@ type Props = {
   studentsError: boolean;
 };
 
-const isToday = (date: Date, today: Date) =>
-  date.getFullYear() === today.getFullYear()
-  && date.getMonth() === today.getMonth()
-  && date.getDate() === today.getDate();
+const localDay = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+function summarizeToday(appointments: Appointment[], day: string): PersonalTodayItem[] {
+  return appointments
+    .filter((item) => localDay(item.data) === day && !['cancelado', 'reagendado', 'nao_compareceu'].includes(item.status))
+    .sort((left, right) => (left.horaInicio || '99:99').localeCompare(right.horaInicio || '99:99', 'pt-BR', { numeric: true }))
+    .slice(0, 3)
+    .map((item) => ({
+      id: item.id,
+      hour: item.horaInicio || 'Sem horário',
+      title: item.alunoNome || item.servico || appointmentLabels[item.tipo] || 'Atendimento',
+      detail: item.status === 'concluido' ? 'Concluído' : item.servico || appointmentLabels[item.tipo] || 'Atendimento',
+    }));
+}
 
 export default function PersonalHomeOverview({ uid, role, firstName, stats, loadingStudents, studentsError }: Props) {
-  const today = new Date();
-  const dayKey = today.toDateString();
-  const key = JSON.stringify([uid, role, dayKey]);
-  const cached = getCachedAgenda<Appointment & { source?: string }>(uid, role);
-  const cachedAppointments = cached?.filter((item) => item.source === 'appointment' && isToday(item.data, today));
-  const [agenda, setAgenda] = useState<{ key: string; items: Appointment[]; failed: boolean } | null>(null);
-  const current = agenda?.key === key ? agenda : null;
-  const items = (current?.items ?? cachedAppointments ?? [])
-    .filter((item) => !['cancelado', 'reagendado', 'nao_compareceu'].includes(item.status))
-    .sort((a, b) => (a.horaInicio || '').localeCompare(b.horaInicio || ''));
-  const loadingAgenda = !current && !items.length;
+  const [day, setDay] = useState(() => localDay(new Date()));
+  const filters = useMemo(() => uid ? [firestoreHelpers.where('personalId', '==', uid)] : [], [uid]);
+  const { data, hasSnapshot, loading, error, pendingWrites, refresh } =
+    useCollectionData(uid ? [APPOINTMENTS_COLLECTION] : [], filters);
+  const liveItems = useMemo(() => summarizeToday(data.filter((row) => row.data != null)
+    .map((row) => mapAppointment(row.id, row)), day), [data, day]);
+  const denied = error && 'code' in error && ['permission-denied', 'unauthenticated'].includes(String(error.code));
+  const cached = !denied && !hasSnapshot ? getCachedPersonalToday(uid, role, day)
+    ?? summarizeToday((getCachedAgenda<Appointment & { source?: string }>(uid, role) || [])
+      .filter((item) => item.source === 'appointment'), day) : [];
+  const items = denied ? [] : hasSnapshot ? liveItems : cached;
 
   useEffect(() => {
-    let active = true;
-    if (!uid) return;
-    void fetchAppointmentsByDate(uid, new Date(), true).then((result) => {
-      if (!active) return;
-      const denied = Boolean(result.error && /permission|permissão|acesso negado/i.test(result.error));
-      setAgenda({ key, items: result.data ?? (denied ? [] : cachedAppointments ?? []), failed: Boolean(result.error) });
-    }).catch(() => {
-      if (active) setAgenda({ key, items: cachedAppointments ?? [], failed: true });
-    });
-    return () => { active = false; };
-  }, [uid, key]);
+    const updateDay = () => setDay(localDay(new Date()));
+    const nextDay = new Date();
+    nextDay.setHours(24, 0, 0, 0);
+    const timer = window.setTimeout(updateDay, Math.max(0, nextDay.getTime() - Date.now()) + 50);
+    window.addEventListener('focus', updateDay);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', updateDay);
+    };
+  }, [day]);
+
+  useEffect(() => {
+    if (denied) {
+      clearAgendaCache();
+    } else if (hasSnapshot && !pendingWrites && !error) {
+      rememberPersonalToday(uid, role, day, liveItems);
+    }
+  }, [day, denied, error, hasSnapshot, liveItems, pendingWrites, role, uid]);
 
   return (
     <div className={styles.overview}>
       <header className={styles.heading}>
         <div>
-          <p><time dateTime={`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`}>
-            {today.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
+          <p><time dateTime={day}>
+            {parseScheduleDate(day)?.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
           </time></p>
           <h1>Olá, {firstName}!</h1>
         </div>
@@ -82,24 +102,29 @@ export default function PersonalHomeOverview({ uid, role, firstName, stats, load
             <h2 id="personal-today-heading"><CalendarDots size={20} aria-hidden="true" /> Atendimentos de hoje</h2>
             <Link href="/schedule">Abrir agenda <ArrowRight size={15} aria-hidden="true" /></Link>
           </div>
-          {current?.failed && <p role="status">{items.length ? 'Mostrando os últimos atendimentos disponíveis.' : 'A agenda está indisponível no momento.'}</p>}
+          {error && (
+            <div className={styles.notice}>
+              <p role="status">{items.length ? 'Mostrando os últimos atendimentos disponíveis.' : 'A agenda está indisponível no momento.'}</p>
+              {!denied && <button type="button" onClick={refresh} className={styles.retry}>Tentar novamente</button>}
+            </div>
+          )}
           {items.length ? (
             <ul className={styles.appointments}>
-              {items.slice(0, 3).map((item) => (
+              {items.map((item) => (
                 <li key={item.id}>
                   <Link href={`/schedule/${encodeURIComponent(item.id)}`}>
-                    <span className={styles.hour}>{item.horaInicio || 'Sem horário'}</span>
+                    <span className={styles.hour}>{item.hour}</span>
                     <span>
-                      <strong>{item.alunoNome || item.servico || appointmentLabels[item.tipo] || 'Atendimento'}</strong>
-                      <small>{item.status === 'concluido' ? 'Concluído' : item.servico || appointmentLabels[item.tipo] || 'Atendimento'}</small>
+                      <strong>{item.title}</strong>
+                      {item.detail !== item.title && <small>{item.detail}</small>}
                     </span>
                     <ArrowRight size={16} aria-hidden="true" />
                   </Link>
                 </li>
               ))}
             </ul>
-          ) : loadingAgenda ? <p role="status">Buscando atendimentos…</p>
-            : !current?.failed && <p>Nenhum atendimento marcado para hoje.</p>}
+          ) : loading ? <p role="status">Buscando atendimentos…</p>
+            : !error && <p>Nenhum atendimento marcado para hoje.</p>}
         </section>
 
         <section className={styles.card} aria-labelledby="personal-roster-heading">

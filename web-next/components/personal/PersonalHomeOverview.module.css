@@ -107,6 +107,19 @@
 .appointments small, .metrics dt { color: var(--home-muted); }
 .hour { font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
+.notice { display: grid; justify-items: start; gap: 4px; }
+.retry {
+  min-height: 36px;
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  color: var(--home-accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.retry:focus-visible { outline: 2px solid var(--home-accent); outline-offset: 3px; }
+
 .metrics {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

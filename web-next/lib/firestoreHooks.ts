@@ -75,6 +75,7 @@ export const useCollectionData = <T extends DocumentData>(
     data: T[] | null;
     loading: boolean;
     error: Error | null;
+    pendingWrites?: boolean;
   };
   const [result, setResult] = useState<CollectionResult>(() => {
     const cached = currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
@@ -111,11 +112,11 @@ export const useCollectionData = <T extends DocumentData>(
           rememberCollection(ownerUid, currentQuery, items);
           if (constraints.length === 0) rememberPersistedCollection(ownerUid, persistedPath, items);
         }
-        setResult({ ownerUid, query: currentQuery, data: items, loading: false, error: null });
+        setResult({ ownerUid, query: currentQuery, data: items, loading: false, error: null, pendingWrites: snapshot.metadata.hasPendingWrites });
       },
       (err) => {
         if (!active) return;
-        const denied = err.code === 'permission-denied';
+        const denied = err.code === 'permission-denied' || err.code === 'unauthenticated';
         if (denied) {
           forgetCollection(ownerUid, currentQuery);
           if (constraints.length === 0) forgetPersistedCollection(ownerUid, persistedPath);
@@ -146,6 +147,7 @@ export const useCollectionData = <T extends DocumentData>(
   return {
     data: data || EMPTY_COLLECTION_ROWS,
     hasSnapshot: data !== null,
+    pendingWrites: isCurrentPath && Boolean(result.pendingWrites),
     loading: waiting && online,
     error: (isCurrentPath ? result.error : null) || (waiting && !online ? OFFLINE_ERROR : null),
     refresh,
