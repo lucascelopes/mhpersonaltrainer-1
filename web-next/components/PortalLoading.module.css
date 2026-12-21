@@ -1,231 +1,42 @@
 .shell {
   display: grid;
-  grid-template-columns: 272px minmax(0, 1fr);
-  min-height: 100vh;
-  background: #f5f7fb;
+  place-items: start center;
+  min-height: 100dvh;
+  padding: clamp(96px, 24dvh, 220px) 16px 24px;
+  background: #f3f6fa;
 }
 
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+.status {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  color: #415872;
+  text-align: center;
+}
+
+.progress {
+  position: relative;
+  width: 80px;
+  height: 3px;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
+  border-radius: 999px;
+  background: #dce7ee;
 }
 
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 35px;
-  padding: 34px 24px;
-  border-right: 1px solid #dce3eb;
-  background: #fff;
+.progress::after {
+  position: absolute;
+  inset: 0;
+  background: #176b8f;
+  content: '';
+  transform: scaleX(.4);
+  animation: travel 1.2s ease-in-out infinite alternate;
 }
 
-.sidebarGroup {
-  display: grid;
-  gap: 13px;
-}
-
-.line,
-.card,
-.bottomNav span {
-  display: block;
-  border-radius: 8px;
-  background: linear-gradient(100deg, #e8eef3 20%, #f3f7fa 50%, #e8eef3 80%);
-  background-size: 220% 100%;
-  animation: shimmer 1.5s linear infinite;
-}
-
-.sidebarGroup .line {
-  width: 72%;
-  height: 17px;
-}
-
-.sidebarGroup .line:nth-child(3) {
-  width: 62%;
-}
-
-.sidebarGroup .line:nth-child(4) {
-  width: 78%;
-}
-
-.sidebarGroup .sectionLine {
-  width: 44%;
-  height: 9px;
-  margin-bottom: 5px;
-}
-
-.workspace {
-  min-width: 0;
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 88px;
-  padding: 0 clamp(24px, 3vw, 48px);
-  border-bottom: 1px solid #e1e7ee;
-  background: #fff;
-}
-
-.mobileBrand {
-  display: none;
-}
-
-.breadcrumb {
-  width: min(280px, 45%);
-  height: 14px;
-}
-
-.account {
-  width: 132px;
-  height: 36px;
-  border-radius: 20px;
-}
-
-.content {
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  padding: 34px clamp(24px, 3vw, 48px);
-}
-
-.heading {
-  width: min(240px, 55%);
-  height: 28px;
-}
-
-.subtitle {
-  width: min(370px, 72%);
-  height: 13px;
-}
-
-.hero {
-  display: grid;
-  align-content: center;
-  gap: 13px;
-  min-height: 175px;
-  margin-top: 14px;
-  padding: 26px;
-  border: 1px solid #dce7ee;
-  border-radius: 20px;
-  background: #fff;
-}
-
-.heroTitle {
-  width: min(260px, 67%);
-  height: 24px;
-}
-
-.heroText {
-  width: min(420px, 85%);
-  height: 13px;
-}
-
-.heroAction {
-  width: 128px;
-  height: 34px;
-  margin-top: 8px;
-}
-
-.cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 8px;
-}
-
-.card {
-  min-height: 100px;
-  border: 1px solid #dce7ee;
-  border-radius: 16px;
-}
-
-.bottomNav {
-  display: none;
-}
-
-@keyframes shimmer {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
-}
-
-@media (max-width: 900px) {
-  .shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sidebar,
-  .breadcrumb {
-    display: none;
-  }
-
-  .header {
-    height: 70px;
-    padding: 0 16px;
-  }
-
-  .mobileBrand {
-    display: block;
-    color: #28729a;
-    font-size: 0.68rem;
-    font-weight: 800;
-    letter-spacing: 0.14em;
-  }
-
-  .account {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-  }
-
-  .content {
-    padding: 22px 16px 112px;
-  }
-
-  .hero {
-    min-height: 150px;
-    padding: 20px;
-  }
-
-  .cards {
-    gap: 8px;
-  }
-
-  .card {
-    min-height: 76px;
-  }
-
-  .bottomNav {
-    position: fixed;
-    right: 12px;
-    bottom: 10px;
-    left: 12px;
-    z-index: 2;
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 8px;
-    padding: 11px;
-    border: 1px solid #dce5ed;
-    border-radius: 20px;
-    background: #fff;
-  }
-
-  .bottomNav span {
-    width: 25px;
-    height: 25px;
-    margin: 0 auto;
-    border-radius: 50%;
-  }
+@keyframes travel {
+  from { transform: translateX(-30%) scaleX(.4); }
+  to { transform: translateX(30%) scaleX(.4); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .line,
-  .card,
-  .bottomNav span {
-    animation: none;
-  }
+  .progress::after { animation: none; }
 }

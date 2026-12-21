@@ -3,7 +3,9 @@ import {
   collection,
   collectionGroup,
   doc, 
-  getDoc, 
+  getDoc,
+  getDocFromServer,
+  type DocumentData,
   getDocs, 
   getDocsFromServer,
   getCountFromServer,
@@ -362,13 +364,29 @@ async function getCodigoPersonal(uid: string): Promise<string | null> {
   }
 }
 
-async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boolean }): Promise<Aluno[]> {
+function hasDirectPersonalLink(data: DocumentData, uid: string) {
+  const reference = data.personalAccount;
+  return data.personalAccountId === uid ||
+    (typeof reference?.path === 'string' ? reference.path === `users/${uid}` : reference?.id === uid);
+}
+
+export async function confirmLinkedStudent(personalId: string, studentId: string) {
+  if (!personalId || !studentId || studentId.includes('/') || personalId === studentId) return null;
+  const student = await getDocFromServer(doc(getFirebaseDb(), 'users', studentId));
+  const data = student.data();
+  if (!data || student.metadata.hasPendingWrites || !hasDirectPersonalLink(data, personalId)) return null;
+  return { id: student.id, nome: data.display_name || data.displayName || 'Aluno' };
+}
+
+async function getAlunosDoPersonal(uid: string, options?: {
+  throwOnError?: boolean;
+  onLinkedStudents?: (students: Aluno[]) => void;
+}): Promise<Aluno[]> {
   try {
     const db = getFirebaseDb();
     const usersRef = collection(db, 'users');
-
     const alunosMap = new Map<string, Aluno>();
-    const addAluno = (docSnap: any) => {
+    const addAluno = (docSnap: { id: string; data: () => DocumentData }) => {
       const data = docSnap.data();
       if (docSnap.id === uid) return;
       alunosMap.set(docSnap.id, {
@@ -378,22 +396,27 @@ async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boole
         email: data.email || '',
         photoUrl: data.photo_url,
         personalPhotoUrl: data.personal_photo_url || data.personalPhotoUrl,
-        ultimoTreino: data.last_active_time?.toDate(),
+        ultimoTreino: data.last_active_time?.toDate?.(),
         status: toBool(data.acessoSuspenso) ? 'inativo' : 'ativo',
         treinosConcluidos: data.treinosConcluidos || 0,
-        alunoDesde: data.alunoDesde?.toDate(),
+        alunoDesde: data.alunoDesde?.toDate?.(),
         codigoAcademia: data.codigoAcademia,
         vinculadoPorAcademia: toBool(data.vinculadoPorAcademia),
-        personalVinculadoEm: data.personalVinculadoEm?.toDate(),
-        vinculoDireto: data.personalAccountId === uid || data.personalAccount?.id === uid ||
-          data.personalAccount?.path === `users/${uid}`,
-    });
-  };
+        personalVinculadoEm: data.personalVinculadoEm?.toDate?.(),
+        vinculoDireto: hasDirectPersonalLink(data, uid),
+      });
+    };
 
     const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
     const professorAccountRef = collection(db, 'professorAccount');
     const [linkedStudents, legacyStudents, userDoc, personalSnapshot, professorSnapshot] = await Promise.all([
-      getDocs(query(usersRef, where('personalAccountId', '==', uid), limit(200))),
+      getDocs(query(usersRef, where('personalAccountId', '==', uid), limit(200))).then((snapshot) => {
+        snapshot.forEach(addAluno);
+        if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && alunosMap.size) {
+          options?.onLinkedStudents?.(Array.from(alunosMap.values()));
+        }
+        return snapshot;
+      }),
       listPersonalStudents().catch((error) => {
         console.warn('Falha ao carregar vínculos antigos de alunos:', error);
         return [];
@@ -402,7 +425,6 @@ async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boole
       getDocs(personalAccountRef),
       getDocs(query(professorAccountRef, where('uid', '==', uid), limit(1))),
     ]);
-    linkedStudents.forEach(addAluno);
     legacyStudents.forEach((student: any) => {
       if (student?.id && student.id !== uid && !alunosMap.has(student.id)) {
         alunosMap.set(student.id, { ...student, uid: student.id, vinculoDireto: student.personalId === uid });

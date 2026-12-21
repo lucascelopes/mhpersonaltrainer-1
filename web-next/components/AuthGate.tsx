@@ -39,7 +39,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }, [isAuthenticated, isLoading, pathname, router]);
 
   if (isLoading || !isAuthenticated) {
-    return <PortalLoading />;
+    return <PortalLoading message={isLoading ? 'Abrindo sua sessão…' : 'Abrindo o login…'} />;
   }
 
   const suspended = accessRecord?.uid === uid ? accessRecord?.suspended : user?.acessoSuspenso;

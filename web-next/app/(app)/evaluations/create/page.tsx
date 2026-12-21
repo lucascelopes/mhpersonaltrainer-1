@@ -10,7 +10,7 @@ import { db } from '@/lib/firebaseClient';
 import { useUserScope } from '@/lib/firestoreHooks';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { createOnlineEvaluation, createPersonalizedEvaluation, createPhysicalTestEvaluation, createPosturalEvaluation } from '@/lib/services/evaluations';
-import { firestoreService } from '@/lib/services/firestoreService';
+import { confirmLinkedStudent } from '@/lib/services/firestoreService';
 import type { EvaluationQuestion } from '@/lib/types/evaluation';
 import styles from './page.module.css';
 
@@ -132,8 +132,10 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
         }
         name = account.displayName || account.display_name || 'Aluno';
       } else {
-        const currentRoster = await firestoreService.getAlunosDoPersonal(actorId, { throwOnError: true });
-        const student = currentRoster.find((item) => item.id === targetId && item.vinculoDireto === true);
+        const student = await confirmLinkedStudent(actorId, targetId).catch((error) => {
+          if (error?.code === 'permission-denied') return null;
+          throw error;
+        });
         if (!student) {
           setError('Esse aluno não está mais vinculado à sua conta. Atualize a lista para escolher outro aluno.');
           roster.retry();

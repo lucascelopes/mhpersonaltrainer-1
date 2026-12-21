@@ -7,7 +7,7 @@ import { doc, getDocFromServer } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL, type StorageReference } from 'firebase/storage';
 import { db, storage } from '@/lib/firebaseClient';
 import { createUserDocument } from '@/lib/services/documents';
-import { firestoreService } from '@/lib/services/firestoreService';
+import { confirmLinkedStudent } from '@/lib/services/firestoreService';
 import { useDocumentScope } from '../useDocumentScope';
 import styles from '../documentsWorkspace.module.css';
 
@@ -44,8 +44,10 @@ export default function DocumentsUploadPage() {
     try {
       let label = 'seus arquivos';
       if (isTrainer) {
-        const currentRoster = await firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true });
-        const recipient = currentRoster.find((item) => (item.uid || item.id) === targetId && item.vinculoDireto === true);
+        const recipient = await confirmLinkedStudent(user.uid, targetId).catch((error) => {
+          if (error?.code === 'permission-denied') return null;
+          throw error;
+        });
         if (!recipient) {
           roster.retry();
           setError('Esse aluno não está mais vinculado à sua conta. Selecione outro aluno.');

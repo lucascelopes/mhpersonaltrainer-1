@@ -120,21 +120,13 @@ const normalizePersonalCodeValue = (value: any): number | null => {
   return Number.isNaN(numeric) ? null : numeric;
 };
 
-const resolvePersonalCode = async (
-  uid: string,
-  fallback?: string | number | null
-): Promise<{ code: number | null; needsSync: boolean }> => {
-  const direct = normalizePersonalCodeValue(fallback);
-  if (direct !== null) {
-    return { code: direct, needsSync: false };
-  }
-
+const findLegacyPersonalCode = async (uid: string): Promise<number | null> => {
   const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
   const personalSnapshot = await getDocs(personalAccountRef);
   if (!personalSnapshot.empty) {
     const code = normalizePersonalCodeValue(personalSnapshot.docs[0].data().codigoPersonal);
     if (code !== null) {
-      return { code, needsSync: true };
+      return code;
     }
   }
 
@@ -145,11 +137,11 @@ const resolvePersonalCode = async (
   if (!professorSnapshot.empty) {
     const code = normalizePersonalCodeValue(professorSnapshot.docs[0].data().codigoPersonal);
     if (code !== null) {
-      return { code, needsSync: true };
+      return code;
     }
   }
 
-  return { code: null, needsSync: false };
+  return null;
 };
 
 const generateNumericCode = (digits: number) => {
@@ -297,9 +289,9 @@ const fetchUserDoc = async (uid: string): Promise<User | null> => {
   }
   const data = userDoc.data();
   let user = mapUserData(uid, data);
-  const isStudentAccount = data.accountType === 'aluno' || !!data.personalAccountId ||
+  const isStudentAccount = String(data.accountType || '').toLowerCase() === 'aluno' || !!data.personalAccountId ||
     !!data.personalAccount || !!data.nameDoSeuPersonal;
-  if (!isStudentAccount && !user.professorAccount) {
+  if (!isStudentAccount && !user.professorAccount && !user.admin && !user.academyAccount) {
     try {
       const [nestedPersonal, legacyPersonal] = await Promise.all([
         getDocs(query(collection(db, 'users', uid, 'personalAccount'), limit(1))),
@@ -318,15 +310,8 @@ const fetchUserDoc = async (uid: string): Promise<User | null> => {
       console.warn('Could not resolve legacy personal account:', error);
     }
   }
-  if (user.professorAccount) {
-    const resolved = await resolvePersonalCode(uid, data.codigoPersonal);
-    if (resolved.code !== null) {
-      user = { ...user, codigoPersonal: resolved.code };
-      if (resolved.needsSync) {
-        await updateDoc(doc(db, 'users', uid), { codigoPersonal: resolved.code });
-      }
-    }
-  }
+  const personalCode = user.professorAccount ? normalizePersonalCodeValue(user.codigoPersonal) : null;
+  if (personalCode !== null) user = { ...user, codigoPersonal: personalCode };
   return user;
 };
 
@@ -394,26 +379,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const userData = await fetchUserDoc(firebaseUser.uid);
         if (!mounted || observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
         if (userData) {
-          const updates: Record<string, any> = {
-            last_active_time: serverTimestamp(),
-          };
-          let nextUser = userData;
+          setUserState(userData);
+          if (userData.acessoSuspenso) return;
 
-          if (userData.academyAccount && isMissingCode(userData.codigoAcademia)) {
-            const academyCode = await generateUniqueCode('codigoAcademia', 5);
-            updates.codigoAcademia = academyCode;
-            nextUser = { ...nextUser, codigoAcademia: academyCode };
+          const userRef = doc(db, 'users', firebaseUser.uid);
+          const isCurrent = () => mounted && observedUid.current === firebaseUser.uid && auth.currentUser?.uid === firebaseUser.uid;
+          void updateDoc(userRef, { last_active_time: serverTimestamp() }).catch((error) => {
+            console.warn('Could not update last active time:', error);
+          });
+
+          const codeField = userData.academyAccount && isMissingCode(userData.codigoAcademia) ? 'codigoAcademia'
+            : userData.professorAccount && isMissingCode(userData.codigoPersonal) ? 'codigoPersonal' : null;
+          if (codeField) {
+            void (async () => {
+              const code = codeField === 'codigoPersonal'
+                ? await findLegacyPersonalCode(firebaseUser.uid) ?? await generateUniqueCode('codigoPersonal', 4)
+                : await generateUniqueCode('codigoAcademia', 5);
+              if (!isCurrent()) return;
+              await updateDoc(userRef, { [codeField]: code });
+              if (!isCurrent()) return;
+              setState((previous) => previous.user?.uid === firebaseUser.uid && isMissingCode(previous.user[codeField])
+                ? { ...previous, user: { ...previous.user, [codeField]: code } }
+                : previous);
+            })().catch((error) => {
+              console.warn('Could not update profile code:', error);
+            });
           }
-
-          if (userData.professorAccount && isMissingCode(userData.codigoPersonal)) {
-            const personalCode = await generateUniqueCode('codigoPersonal', 4);
-            updates.codigoPersonal = personalCode;
-            nextUser = { ...nextUser, codigoPersonal: personalCode };
-          }
-
-          if (observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
-          setUserState(nextUser);
-          await updateDoc(doc(db, 'users', firebaseUser.uid), updates);
         } else {
           await ensureUserDocument(firebaseUser);
           const refreshed = await fetchUserDoc(firebaseUser.uid);
@@ -454,10 +445,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const result = await signInWithEmailAndPassword(auth, email, password);
       const userData = await fetchUserDoc(result.user.uid);
-      if (!userData) {
+      if (userData && auth.currentUser?.uid === result.user.uid) {
+        setUserState(userData);
+      } else if (!userData) {
         await ensureUserDocument(result.user);
+        await refreshUser();
       }
-      await refreshUser();
       void notifyUserLoginSecurityAlert({
         userId: result.user.uid,
         userName: userData?.displayName || result.user.displayName || email,
@@ -467,7 +460,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (error: any) {
       return { success: false, error: getAuthErrorMessage(error.code) };
     }
-  }, [refreshUser]);
+  }, [refreshUser, setUserState]);
 
   const loginAsPersonal = useCallback(async (email: string, password: string) => {
     try {

@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { useUserScope } from '@/lib/firestoreHooks';
-import { firestoreService } from '@/lib/services/firestoreService';
-import { clearPersonalStudentsCache, getCachedPersonalStudentOptions, rememberPersonalStudents, type PersonalStudentOption } from '@/lib/personalStudentsCache';
+import { confirmLinkedStudent } from '@/lib/services/firestoreService';
+import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { createUserWorkout, createWorkout } from '@/lib/services/workouts';
 import WorkoutComposer from '@/components/workout/WorkoutComposer';
 import { workoutTemplates, type WorkoutExerciseDraft, type WorkoutTemplate } from '@/lib/workoutTemplates';
@@ -29,18 +29,9 @@ export default function WorkoutCreatePage() {
   const { userId: scopedUserId } = useUserScope();
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
-  const [rosterUid, setRosterUid] = useState(user?.uid || '');
-  const [students, setStudents] = useState<PersonalStudentOption[]>(() => user?.uid ? getCachedPersonalStudentOptions(user.uid) || [] : []);
-  const [studentsReady, setStudentsReady] = useState(() => Boolean(user?.uid && getCachedPersonalStudentOptions(user.uid)));
-  const [studentsVerified, setStudentsVerified] = useState(false);
-  const [rosterError, setRosterError] = useState('');
-  const [rosterAttempt, setRosterAttempt] = useState(0);
-  const rosterRequest = useRef<ReturnType<typeof firestoreService.getAlunosDoPersonal> | null>(null);
-  const currentRoster = rosterUid === user?.uid ? students : [];
-  const visibleStudents = useMemo(() => rosterUid === user?.uid
-    ? students.filter((student) => student.vinculoDireto === true) : [], [rosterUid, students, user?.uid]);
-  const hasUnconfirmedStudents = currentRoster.some((student) => student.vinculoDireto === false);
-  const studentListReady = rosterUid === user?.uid && studentsReady;
+  const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '', true);
+  const visibleStudents = roster.students;
+  const savingWorkout = useRef(false);
   const [initialTemplate] = useState(() => workoutTemplates.find((template) => template.id === searchParams.get('modelo')));
   const [nome, setNome] = useState(initialTemplate?.nome ?? '');
   const [objetivo, setObjetivo] = useState(initialTemplate?.objetivo ?? '');
@@ -48,60 +39,15 @@ export default function WorkoutCreatePage() {
   const [dias, setDias] = useState<string[]>(() => initialTemplate?.dias.map((day) => day === 'Sáb' ? 'Sab' : day) ?? []);
   const [selectedExercises, setSelectedExercises] = useState<WorkoutExerciseDraft[]>(initialTemplate?.exercises ?? []);
   const [scope, setScope] = useState<'user' | 'public'>('user');
-  const [selectedStudentId, setSelectedStudentId] = useState('');
-  const [studentPicked, setStudentPicked] = useState(false);
+  const [pickedStudentId, setPickedStudentId] = useState<string | null>(null);
   const [targetUserId, setTargetUserId] = useState(() => searchParams.get('studentId') || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const paramStudentId = searchParams.get('studentId') || '';
+  const selectedStudentId = pickedStudentId ?? searchParams.get('studentId') ?? '';
 
   const toggleDay = (id: string) => {
     setDias((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
-
-  useEffect(() => {
-    if (!isPersonal || !user?.uid) return;
-    const uid = user.uid;
-    const cached = getCachedPersonalStudentOptions(uid);
-    setRosterUid(uid);
-    setStudents(cached || []);
-    setStudentsReady(Boolean(cached));
-    setStudentsVerified(false);
-    setRosterError('');
-    let active = true;
-    const request = firestoreService.getAlunosDoPersonal(uid, { throwOnError: true });
-    rosterRequest.current = request;
-    void request.then((rows) => {
-      if (!active) return;
-      rememberPersonalStudents(uid, rows);
-      setStudents(rows.map(({ id, nome, vinculoDireto }) => ({ id, nome, vinculoDireto })));
-      setStudentsReady(true);
-      setStudentsVerified(true);
-    }).catch((error) => {
-      if (!active) return;
-      if (error?.code === 'permission-denied') {
-        clearPersonalStudentsCache();
-        setStudents([]);
-        setSelectedStudentId('');
-        setRosterError('Sem permissão para carregar alunos.');
-      } else {
-        setRosterError('Não foi possível atualizar a lista de alunos.');
-      }
-    });
-    return () => {
-      active = false;
-      if (rosterRequest.current === request) rosterRequest.current = null;
-    };
-  }, [isPersonal, rosterAttempt, user?.uid]);
-
-  useEffect(() => {
-    if (!isPersonal) return;
-    if (!paramStudentId || studentPicked) return;
-    const exists = visibleStudents.some((aluno) => aluno.id === paramStudentId);
-    if (exists) {
-      setSelectedStudentId(paramStudentId);
-    }
-  }, [visibleStudents, isPersonal, paramStudentId, studentPicked]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -110,10 +56,7 @@ export default function WorkoutCreatePage() {
     }
   }, [isAdmin, scopedUserId, targetUserId]);
 
-  const selectedStudent = useMemo(
-    () => visibleStudents.find((aluno) => aluno.id === selectedStudentId) || null,
-    [visibleStudents, selectedStudentId]
-  );
+  const selectedStudent = visibleStudents.find((aluno) => aluno.id === selectedStudentId);
   const requiresStudent = scope === 'user' && isPersonal;
   const missingStudent = requiresStudent && !selectedStudent;
   const missingAdminTarget = scope === 'user' && isAdmin && !targetUserId.trim();
@@ -137,6 +80,7 @@ export default function WorkoutCreatePage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (savingWorkout.current) return;
     if (!user?.uid) {
       setError('Usuário não autenticado.');
       return;
@@ -153,6 +97,7 @@ export default function WorkoutCreatePage() {
       setError('Informe o UID do usuário para vincular o treino.');
       return;
     }
+    savingWorkout.current = true;
     setLoading(true);
     setError('');
 
@@ -199,16 +144,14 @@ export default function WorkoutCreatePage() {
         return;
       }
 
-      if (requiresStudent && !studentsVerified) {
-        const request = rosterError
-          ? firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true })
-          : rosterRequest.current;
-        const currentStudents = await request?.catch(() => null);
-        if (!currentStudents) {
-          throw new Error('Não foi possível confirmar o vínculo do aluno. Tente salvar novamente.');
-        }
-        if (!currentStudents.some((student) => student.id === selectedStudentId && student.vinculoDireto === true)) {
-          throw new Error('Esse aluno não está mais na sua lista. Selecione outro aluno.');
+      if (requiresStudent) {
+        const confirmed = await confirmLinkedStudent(user.uid, selectedStudentId).catch((error) => {
+          if (error?.code === 'permission-denied') return null;
+          throw new Error('Não foi possível confirmar o vínculo agora. O treino foi mantido para outra tentativa.');
+        });
+        if (!confirmed) {
+          roster.retry();
+          throw new Error('O vínculo com este aluno não pôde ser confirmado. Selecione outro aluno.');
         }
       }
       const targetId = isPersonal ? selectedStudentId : isAdmin ? targetUserId.trim() : user.uid;
@@ -234,6 +177,7 @@ export default function WorkoutCreatePage() {
     } catch (err: any) {
       setError(err.message || 'Erro ao salvar treino.');
     } finally {
+      savingWorkout.current = false;
       setLoading(false);
     }
   };
@@ -281,29 +225,26 @@ export default function WorkoutCreatePage() {
                     id="workout-create-student"
                     className="workout-create-input"
                     value={selectedStudent?.id || ''}
-                    onChange={(event) => {
-                      setStudentPicked(true);
-                      setSelectedStudentId(event.target.value);
-                    }}
-                    disabled={!studentListReady || visibleStudents.length === 0}
-                    aria-busy={!studentListReady && !rosterError}
+                    onChange={(event) => setPickedStudentId(event.target.value)}
+                    disabled={loading || !visibleStudents.length}
+                    aria-busy={roster.loading && !visibleStudents.length}
                   >
                     <option value="">Selecione um aluno</option>
                     {visibleStudents.map((aluno) => (
                       <option key={aluno.id} value={aluno.id}>{aluno.nome}</option>
                     ))}
                   </select>
-                  {hasUnconfirmedStudents && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para receber treinos.</p>}
-                  {rosterError && (
+                  {roster.hasUnconfirmedLinks && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para receber treinos.</p>}
+                  {roster.error && (
                     <div className="workout-create-empty">
-                      <p className="subtle" role="status">{rosterError}</p>
-                      <button type="button" className="button secondary" onClick={() => setRosterAttempt((attempt) => attempt + 1)}>
+                      <p className="subtle" role="status">{roster.error}</p>
+                      <button type="button" className="button secondary" onClick={roster.retry}>
                         Tentar novamente
                       </button>
                     </div>
                   )}
-                  {!studentListReady && !rosterError && <p className="subtle" role="status">Buscando alunos…</p>}
-                  {studentsVerified && visibleStudents.length === 0 && (
+                  {roster.loading && !visibleStudents.length && <p className="subtle" role="status">Buscando alunos…</p>}
+                  {!roster.loading && !roster.error && visibleStudents.length === 0 && (
                     <div className="workout-create-empty">
                       <p className="subtle">Nenhum aluno conectado.</p>
                       <Link href="/students" className="students-action">
@@ -461,8 +402,10 @@ export default function WorkoutCreatePage() {
           {error && <p className="workout-create-error" role="alert">{error}</p>}
           {missingStudent && (
             <p id="workout-create-submit-hint" className="workout-create-helper" role="status">
-              {!studentsVerified
-                ? 'Selecione um aluno quando a lista estiver disponível ou escolha “Treino geral”.'
+              {roster.error && !visibleStudents.length
+                ? 'Tente atualizar a lista de alunos ou escolha “Treino geral”.'
+                : roster.loading && !visibleStudents.length
+                ? 'Aguarde a lista de alunos ou escolha “Treino geral”.'
                 : visibleStudents.length === 0
                 ? 'Conecte um aluno pelo convite ou escolha “Treino geral”.'
                 : 'Selecione um aluno acima ou escolha “Treino geral”.'}
