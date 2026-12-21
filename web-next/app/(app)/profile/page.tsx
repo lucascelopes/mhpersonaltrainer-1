@@ -6,6 +6,7 @@ import UserScopePicker from '@/components/data/UserScopePicker';
 import ProfileEditBottomSheet from '@/components/profile/ProfileEditBottomSheet';
 import { formatDate, useDocumentData, useUserScope } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
+import { portalVersion } from '@/lib/portalVersion';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 
@@ -287,7 +288,7 @@ export default function ProfilePage() {
         </button>
 
         <div className="student-self-footer">
-          <span>Versao 8.9.42+111</span>
+          <span>Versão web {portalVersion}</span>
           <span>Desenvolvido por Nagazaki Software</span>
         </div>
       </section>

@@ -133,7 +133,6 @@ export default function AdminNotificationsPage() {
   const searchParams = useSearchParams();
   const linkedUserId = searchParams.get('userId')?.trim() || '';
   const { data, loading } = useCollectionData<NotificationRow>(['notificacao']);
-  const [isThemeDark, setIsThemeDark] = useState(false);
   const [titulo, setTitulo] = useState('');
   const [descricao, setDescricao] = useState('');
   const [para, setPara] = useState(linkedUserId);
@@ -183,46 +182,6 @@ export default function AdminNotificationsPage() {
     setPublico('Direto');
     setSendFeedback(null);
   }, [linkedUserId]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const syncTheme = () => {
-      const datasetTheme = root.dataset.theme;
-      if (datasetTheme === 'dark' || datasetTheme === 'light') {
-        setIsThemeDark(datasetTheme === 'dark');
-        return;
-      }
-
-      const storedTheme = localStorage.getItem('mh-theme');
-      if (storedTheme === 'dark' || storedTheme === 'light') {
-        setIsThemeDark(storedTheme === 'dark');
-        return;
-      }
-
-      setIsThemeDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
-    };
-
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onMediaChange = () => syncTheme();
-    media.addEventListener('change', onMediaChange);
-
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === 'mh-theme') {
-        syncTheme();
-      }
-    };
-    window.addEventListener('storage', onStorage);
-
-    return () => {
-      observer.disconnect();
-      media.removeEventListener('change', onMediaChange);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
 
   useEffect(() => {
     if (!assistantEnabled) {
@@ -444,7 +403,7 @@ export default function AdminNotificationsPage() {
       breadcrumbs={[{ label: 'Notificacoes', href: '/notifications' }]}
     >
       <AdminGate>
-        <section className={`notifications-admin${isThemeDark ? ' is-theme-dark' : ''}`}>
+        <section className="notifications-admin">
           <header className="notifications-admin-hero">
             <div className="notifications-admin-hero-copy">
               <span className="notifications-admin-kicker">Central de comunicados</span>

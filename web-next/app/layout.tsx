@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
-import Script from 'next/script';
 import './globals.css';
 import Providers from '@/components/Providers';
 import PwaRegistrar from '@/components/PwaRegistrar';
@@ -100,7 +99,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport = {
-  themeColor: '#0f172a',
+  colorScheme: 'only light',
+  themeColor: '#f3f6fa',
 };
 
 export default function RootLayout({
@@ -112,12 +112,9 @@ export default function RootLayout({
     <html
       lang="pt-br"
       className={`${manrope.variable} ${spaceGrotesk.variable} ${sora.variable} ${oswald.variable} ${merriweather.variable}`}
-      suppressHydrationWarning
+      data-theme="light"
     >
       <body>
-        <Script id="theme-init" strategy="beforeInteractive">
-          {`(function(){document.documentElement.dataset.theme='light';document.documentElement.style.colorScheme='light';try{localStorage.setItem('mh-theme','light');}catch(e){}})();`}
-        </Script>
         <PwaRegistrar />
         <Providers>{children}</Providers>
       </body>

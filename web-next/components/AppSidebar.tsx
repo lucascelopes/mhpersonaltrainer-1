@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
 import BrandLockup from '@/components/BrandLockup';
 import { useAuth } from '@/lib/auth';
+import { getPersonalNavigation } from '@/lib/personalNavigation';
+import { portalVersion } from '@/lib/portalVersion';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
 import type { UserRole } from '@/lib/types/user';
 import { Barbell, Bell, BookOpen, Buildings, CalendarDots, ChartBar, ChatCircleDots, ClipboardText, CreditCard, CurrencyDollar, FileText, GearSix, Heart, House, Lifebuoy, Sparkle, SquaresFour, Star, UserCircle, UsersThree } from '@phosphor-icons/react';
@@ -219,6 +221,7 @@ export default function AppSidebar() {
   const isAdmin = role === ('admin' as UserRole);
   const isAcademy = role === ('academy' as UserRole);
   const isStudent = role === ('aluno' as UserRole);
+  const personalSection = showPersonalCode ? getPersonalNavigation(pathname).section : undefined;
   const visibleSections = isAdmin
     ? adminSections
     : isAcademy
@@ -290,11 +293,12 @@ export default function AppSidebar() {
                 const isSupportItem = item.href === '/support';
                 const isStudentSubpage = isStudent && item.href !== '/app' && (
                   pathname.startsWith(`${item.href}/`) ||
-                  (item.href === '/workouts' && (pathname.startsWith('/workout/') || pathname === '/start-workout'))
+                  (item.href === '/workouts' && (pathname.startsWith('/workout/') || pathname === '/start-workout')) ||
+                  (item.href === '/documents/aluno' && pathname.startsWith('/documents/'))
                 );
                 const isActive = isSupportItem
                   ? pathname === '/support' || pathname.startsWith('/support/')
-                  : pathname === item.href || isStudentSubpage || (item.href === '/students' && pathname.startsWith('/students/'));
+                  : pathname === item.href || isStudentSubpage || personalSection === item.href;
                 return (
                   <Link key={item.href} href={item.href} aria-current={isActive ? 'page' : undefined} className={clsx('sidebar-link', { active: isActive })}>
                     <span className="sidebar-link-icon"><SidebarIcon href={item.href} /></span>
@@ -317,7 +321,7 @@ export default function AppSidebar() {
         </button>
       </div>
       <div className="sidebar-footer">
-        <span>Versão web 8.9.74</span>
+        <span>Versão web {portalVersion}</span>
         <span>Desenvolvido por Nagazaki Software</span>
       </div>
     </aside>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import {
   Bar,
@@ -132,7 +132,6 @@ function AdminDashboard() {
   const { overview, loading, error, refresh } = useAdminDashboardData(true);
   const recentUsers = overview?.recentUsers || [];
   const [sheetUser, setSheetUser] = useState<AdminUserSheetSeed | null>(null);
-  const [isThemeDark, setIsThemeDark] = useState(false);
   const errorConstraints = useMemo(() => [orderBy('createdAt', 'desc'), limit(160)], []);
   const notificationConstraints = useMemo(() => [orderBy('data', 'desc'), limit(240)], []);
   const {
@@ -300,69 +299,23 @@ function AdminDashboard() {
   const recipientsLabel =
     !overview || notificationsLoading || notificationsError ? '—' : String(notificationSummary.recipients30);
 
-  const chartAxisColor = isThemeDark ? '#aebad1' : '#5f6b7a';
-  const signupLineColor = isThemeDark ? '#72b2ee' : '#2563eb';
-  const roleBarColor = isThemeDark ? '#3a88d4' : '#0f1f33';
-  const errorLineColor = isThemeDark ? '#f87171' : '#ef4444';
-  const notificationLineColor = isThemeDark ? '#fbbf24' : '#f59e0b';
-  const tooltipContentStyle: CSSProperties = isThemeDark
-    ? {
-        background: 'rgba(10, 17, 30, 0.96)',
-        border: '1px solid rgba(148, 163, 184, 0.3)',
-        borderRadius: 10,
-        color: '#e8eef9',
-      }
-    : {
-        background: '#ffffff',
-        border: '1px solid rgba(15, 23, 42, 0.12)',
-        borderRadius: 10,
-        color: '#0b1624',
-      };
+  const chartAxisColor = '#5f6b7a';
+  const signupLineColor = '#2563eb';
+  const roleBarColor = '#0f1f33';
+  const errorLineColor = '#ef4444';
+  const notificationLineColor = '#b45309';
+  const tooltipContentStyle: CSSProperties = {
+    background: '#ffffff',
+    border: '1px solid rgba(15, 23, 42, 0.12)',
+    borderRadius: 10,
+    color: '#0b1624',
+  };
   const tooltipLabelStyle: CSSProperties = { color: chartAxisColor, fontWeight: 600 };
-  const tooltipItemStyle: CSSProperties = { color: isThemeDark ? '#e8eef9' : '#0b1624' };
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const syncTheme = () => {
-      const datasetTheme = root.dataset.theme;
-      if (datasetTheme === 'dark' || datasetTheme === 'light') {
-        setIsThemeDark(datasetTheme === 'dark');
-        return;
-      }
-
-      const storedTheme = localStorage.getItem('mh-theme');
-      if (storedTheme === 'dark' || storedTheme === 'light') {
-        setIsThemeDark(storedTheme === 'dark');
-        return;
-      }
-
-      setIsThemeDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
-    };
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onMediaChange = () => syncTheme();
-    media.addEventListener('change', onMediaChange);
-
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === 'mh-theme') {
-        syncTheme();
-      }
-    };
-    window.addEventListener('storage', onStorage);
-
-    return () => {
-      observer.disconnect();
-      media.removeEventListener('change', onMediaChange);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
+  const tooltipItemStyle: CSSProperties = { color: '#0b1624' };
 
   return (
     <PageShell title="Resumo administrativo" description="Cadastros, alertas e notificações do portal.">
-        <section className={`admin-overview${isThemeDark ? ' is-theme-dark' : ''}`}>
+        <section className="admin-overview">
           <header className="admin-overview-hero">
             <div className="admin-overview-hero-copy">
               <span className="admin-overview-kicker">Central admin</span>

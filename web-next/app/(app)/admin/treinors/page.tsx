@@ -46,7 +46,6 @@ const toNullableString = (value: string) => {
 
 export default function AdminTreinorsPage() {
   const { data, loading, error } = useCollectionData(['treinors']);
-  const [isThemeDark, setIsThemeDark] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedColecao, setSelectedColecao] = useState('all');
   const [videoFilter, setVideoFilter] = useState<'all' | 'with-video' | 'no-video'>('all');
@@ -239,46 +238,6 @@ export default function AdminTreinorsPage() {
       setCollectionSource(availableCollections[0]);
     }
   }, [availableCollections, collectionSource]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const syncTheme = () => {
-      const datasetTheme = root.dataset.theme;
-      if (datasetTheme === 'dark' || datasetTheme === 'light') {
-        setIsThemeDark(datasetTheme === 'dark');
-        return;
-      }
-
-      const storedTheme = localStorage.getItem('mh-theme');
-      if (storedTheme === 'dark' || storedTheme === 'light') {
-        setIsThemeDark(storedTheme === 'dark');
-        return;
-      }
-
-      setIsThemeDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
-    };
-
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onMediaChange = () => syncTheme();
-    media.addEventListener('change', onMediaChange);
-
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === 'mh-theme') {
-        syncTheme();
-      }
-    };
-    window.addEventListener('storage', onStorage);
-
-    return () => {
-      observer.disconnect();
-      media.removeEventListener('change', onMediaChange);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
 
   const sheetTitle = useMemo(() => {
     if (sheetMode === 'create') {
@@ -567,7 +526,7 @@ export default function AdminTreinorsPage() {
   return (
     <PageShell title="Exercícios" description="Cadastre e edite os exercícios da biblioteca.">
       <AdminGate>
-        <section className={`treinors-admin${isThemeDark ? ' is-theme-dark' : ''}`}>
+        <section className="treinors-admin">
           <header className="treinors-hero">
             <div className="treinors-hero-copy">
               <span className="treinors-kicker">Biblioteca base</span>
@@ -826,7 +785,7 @@ export default function AdminTreinorsPage() {
         </section>
 
         {isSheetOpen && (
-          <div className={`treinor-sheet${isThemeDark ? ' is-theme-dark' : ''}`}>
+          <div className="treinor-sheet">
             <button className="treinor-sheet-overlay" aria-label="Fechar editor" type="button" onClick={closeSheet} />
             <div className="treinor-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="exercise-editor-title">
               <div className="treinor-sheet-header">

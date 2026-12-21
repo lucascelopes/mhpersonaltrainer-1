@@ -84,7 +84,6 @@ export default function AdminEmailsPage() {
   const [replyTo, setReplyTo] = useState('');
   const [replySubject, setReplySubject] = useState('');
   const [replyBody, setReplyBody] = useState('');
-  const [isThemeDark, setIsThemeDark] = useState(false);
 
   const activeAccount = useMemo(
     () => EMAIL_ACCOUNTS.find((item) => item.id === accountId) || EMAIL_ACCOUNTS[0],
@@ -203,46 +202,6 @@ export default function AdminEmailsPage() {
     fetchInbox();
   }, [accountId, fetchInbox]);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    const syncTheme = () => {
-      const datasetTheme = root.dataset.theme;
-      if (datasetTheme === 'dark' || datasetTheme === 'light') {
-        setIsThemeDark(datasetTheme === 'dark');
-        return;
-      }
-
-      const storedTheme = localStorage.getItem('mh-theme');
-      if (storedTheme === 'dark' || storedTheme === 'light') {
-        setIsThemeDark(storedTheme === 'dark');
-        return;
-      }
-
-      setIsThemeDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
-    };
-
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onMediaChange = () => syncTheme();
-    media.addEventListener('change', onMediaChange);
-
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === 'mh-theme') {
-        syncTheme();
-      }
-    };
-    window.addEventListener('storage', onStorage);
-
-    return () => {
-      observer.disconnect();
-      media.removeEventListener('change', onMediaChange);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
-
   return (
     <PageShell
       title="Central de emails"
@@ -250,7 +209,7 @@ export default function AdminEmailsPage() {
       breadcrumbs={[{ label: 'Admin', href: '/admin' }]}
     >
       <AdminGate>
-        <div className={`admin-email-hub${isThemeDark ? ' is-theme-dark' : ''}`}>
+        <div className="admin-email-hub">
           <div className="admin-email-hero">
             <div className="admin-email-hero-copy">
               <span className="admin-email-kicker">Central</span>

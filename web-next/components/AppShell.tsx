@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
 import { Bell, CaretRight } from '@phosphor-icons/react';
 import { useAuth } from '@/lib/auth';
+import { getPersonalNavigation } from '@/lib/personalNavigation';
 import AppSidebar from '@/components/AppSidebar';
 import ChatWidget from '@/components/ChatWidget';
 import ToastCenter from '@/components/ToastCenter';
@@ -21,21 +22,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const isAdmin = role === 'admin';
   const personalName = user?.displayName?.trim() || 'MH Personal';
   const personalInitials = personalName.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
-  const personalPage = pathname.startsWith('/students/') ? 'Ficha do aluno'
-    : pathname.startsWith('/students') ? 'Alunos'
-    : pathname === '/personal/summary' ? 'Resumo do personal'
-    : pathname === '/personal' ? 'Área do personal'
-    : pathname.startsWith('/schedule') ? 'Agenda'
-    : pathname.startsWith('/workout') ? 'Treinos'
-    : pathname.startsWith('/evaluations') ? 'Avaliações'
-    : pathname.startsWith('/documents') ? 'Documentos'
-    : pathname.startsWith('/financeiro') ? 'Financeiro'
-    : pathname.startsWith('/feedbacks') ? 'Feedbacks'
-    : pathname.startsWith('/notifications') ? 'Notificações'
-    : pathname.startsWith('/help') || pathname.startsWith('/support') ? 'Ajuda e suporte'
-    : pathname.startsWith('/profile') ? 'Meu perfil'
-    : pathname.startsWith('/settings') ? 'Configurações'
-    : 'Início';
+  const personalPage = isPersonal ? getPersonalNavigation(pathname).title : '';
 
   if (isStudent) {
     return (
@@ -57,9 +44,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <div className="personal-workspace-breadcrumb" aria-label="Localização atual">
               <Link href="/app">MH Personal</Link>
               <CaretRight size={14} aria-hidden="true" />
-              <Link href="/app">Personal</Link>
+              <Link href="/personal">Personal</Link>
               <CaretRight size={14} aria-hidden="true" />
-              <strong>{personalPage}</strong>
+              <strong aria-current="page">{personalPage}</strong>
             </div>
             <div className="personal-workspace-mobile-heading">
               <span>MH PERSONAL</span>
