@@ -5,7 +5,7 @@ import { exportedRouteId } from '@/lib/exportedRouteId';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
-import { useUserScope, formatDate } from '@/lib/firestoreHooks';
+import { useDocumentData, useUserScope, formatDate } from '@/lib/firestoreHooks';
 import { firestoreService } from '@/lib/services/firestoreService';
 import type { User } from '@/lib/types/user';
 import {
@@ -27,6 +27,7 @@ import {
   fetchUserWorkouts,
   fetchWorkoutById,
   fetchUserWorkoutById,
+  mapAssignedWorkout,
   refreshUserWorkoutsNow,
   updateUserWorkout,
   updateWorkout,
@@ -48,7 +49,7 @@ import {
   type StoredWorkoutInsights,
 } from '@/lib/services/insights';
 import { useAuth } from '@/lib/auth';
-import { getCachedUserWorkouts, invalidateUserWorkouts } from '@/lib/userWorkoutsCache';
+import { forgetOwnWorkoutDetail, getCachedOwnWorkoutDetail, getCachedUserWorkouts, invalidateUserWorkouts, rememberOwnWorkoutDetail } from '@/lib/userWorkoutsCache';
 import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 
 type WorkoutSource = 'public' | 'user';
@@ -249,12 +250,40 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   );
   const isPersonal = role === 'personal' || role === 'professor';
   const isStudent = role === 'aluno';
+  const studentUid = isStudent && !authLoading ? user?.uid || '' : '';
+  const studentSnapshot = useDocumentData(studentUid && workoutId ? ['users', studentUid, 'createTreinos', workoutId] : []);
+  const studentAccessDenied = Boolean(studentSnapshot.error && 'code' in studentSnapshot.error &&
+    ['permission-denied', 'unauthenticated'].includes(String(studentSnapshot.error.code)));
+  const liveStudentWorkout = useMemo(() => studentSnapshot.data ? mapAssignedWorkout(workoutId, studentSnapshot.data) : null,
+    [studentSnapshot.data, workoutId]);
+  const cachedStudentWorkout = !studentSnapshot.hasSnapshot && studentUid && !studentAccessDenied
+    ? getCachedOwnWorkoutDetail(studentUid, workoutId) : null;
+  const cachedStudentListWorkout = !studentSnapshot.hasSnapshot && studentUid && !studentAccessDenied
+    ? getCachedUserWorkouts(studentUid, studentUid, false)?.items.find((item) => item.id === workoutId)
+      || getCachedUserWorkouts(studentUid, studentUid, true)?.items.find((item) => item.id === workoutId)
+    : null;
+  const newestCachedWorkout = cachedStudentListWorkout &&
+    (!cachedStudentWorkout || (cachedStudentListWorkout.updatedAt?.getTime() ?? 0) > (cachedStudentWorkout.updatedAt?.getTime() ?? 0))
+    ? cachedStudentListWorkout : cachedStudentWorkout;
+  const studentWorkout = studentAccessDenied || !studentUid ? null
+    : studentSnapshot.hasSnapshot ? liveStudentWorkout : newestCachedWorkout;
+
+  useEffect(() => {
+    if (!studentUid || !workoutId) return;
+    if (studentAccessDenied || (studentSnapshot.hasSnapshot && !liveStudentWorkout && !studentSnapshot.error && !studentSnapshot.pendingWrites)) {
+      forgetOwnWorkoutDetail(studentUid, workoutId);
+      invalidateUserWorkouts(studentUid, studentUid);
+    } else if (liveStudentWorkout && !studentSnapshot.pendingWrites && !studentSnapshot.error) {
+      rememberOwnWorkoutDetail(studentUid, liveStudentWorkout);
+    }
+  }, [liveStudentWorkout, studentAccessDenied, studentSnapshot.error, studentSnapshot.hasSnapshot, studentSnapshot.pendingWrites, studentUid, workoutId]);
 
   useEffect(() => {
     editingIndexRef.current = editingIndex;
   }, [editingIndex]);
 
   useEffect(() => {
+    if (isStudent) return;
     let active = true;
 
     const loadWorkout = async () => {
@@ -275,7 +304,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
 
       if (authLoading || !role) return;
 
-      if (isStudent || requestedStudentId) {
+      if (requestedStudentId) {
         if (!targetUserId) {
           setError('Treino nao encontrado.');
           setLoading(false);
@@ -1316,30 +1345,29 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
 
   const title = workout?.nomeDoTreino ?? workout?.nome ?? 'Treino';
   const studentExercises = useMemo(() => {
-    if (!workout?.treino?.length) return [];
-    return workout.treino
+    if (!studentWorkout?.treino.length) return [];
+    return studentWorkout.treino
       .map((name, index) => ({
-        id: `${workout.id}-${index}`,
+        id: `${studentWorkout.id}-${index}`,
         name: String(name || '').trim(),
-        sets: workout.seriesValues?.[index],
-        series: workout.seriesRep?.[index],
-        reps: workout.repeticoes?.[index],
-        carga: workout.carga?.[index],
-        intervalo: workout.intervalo?.[index],
-        videoUrl: workout.videoUrls?.[index],
-        photoUrl: workout.fotoUrls?.[index] || getMHWorkoutPhoto(
+        sets: studentWorkout.seriesValues?.[index],
+        series: studentWorkout.seriesRep?.[index],
+        reps: studentWorkout.repeticoes?.[index],
+        carga: studentWorkout.carga?.[index],
+        intervalo: studentWorkout.intervalo?.[index],
+        videoUrl: studentWorkout.videoUrls?.[index],
+        photoUrl: studentWorkout.fotoUrls?.[index] || getMHWorkoutPhoto(
           String(name || ''),
-          '',
-          workout.exercicios?.[index]?.exerciseId
+          ''
         ),
       }))
       .filter((item) => item.name);
-  }, [workout]);
+  }, [studentWorkout]);
 
   if (isStudent) {
     const completedToday = (() => {
-      if (!workout?.lastCompletedAt) return false;
-      const completed = new Date(workout.lastCompletedAt);
+      if (!studentWorkout?.lastCompletedAt) return false;
+      const completed = new Date(studentWorkout.lastCompletedAt);
       const today = new Date();
       return (
         completed.getFullYear() === today.getFullYear() &&
@@ -1347,27 +1375,32 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         completed.getDate() === today.getDate()
       );
     })();
-    const savedDuration = String(workout?.duracao || '').trim();
+    const savedDuration = String(studentWorkout?.duracao || '').trim();
     const duration = savedDuration
       ? /^\d+(?:[.,]\d+)?$/.test(savedDuration) ? `${savedDuration} min` : savedDuration
       : '--';
 
-    if (loading) {
+    if (studentSnapshot.loading && !studentWorkout) {
       return (
         <section className="student-workout-detail" aria-busy="true">
           <div className="student-loading" role="status">
             <p className="student-home-kicker">Carregando treino</p>
-            <p className="student-home-sub">Buscando informacoes do treino.</p>
+            <p className="student-home-sub">Buscando informações do treino.</p>
           </div>
         </section>
       );
     }
 
-    if (error || !workout) {
+    if (!studentWorkout) {
       return (
         <section className="student-workout-detail">
           <div className="student-workout-error">
-            <p role="alert">{error || 'Treino não encontrado.'}</p>
+            <p role="alert">{studentAccessDenied ? 'Este treino está indisponível para sua conta.'
+              : studentSnapshot.error ? 'Não foi possível atualizar o treino agora.'
+              : 'Treino não encontrado.'}</p>
+            {studentSnapshot.error && !studentAccessDenied && (
+              <button type="button" className="student-workout-back-btn" onClick={studentSnapshot.refresh}>Tentar novamente</button>
+            )}
             <button type="button" className="student-workout-back-btn" style={{ minHeight: 48 }} onClick={() => router.back()}>
               <IconArrowLeft />
               Voltar
@@ -1390,16 +1423,18 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
             <IconArrowLeft />
           </button>
           <div className="student-workout-title">
-            <strong role="heading" aria-level={1}>{title}</strong>
-            <span>{completedToday ? 'Concluido hoje' : 'Treino ativo'}</span>
+            <strong role="heading" aria-level={1}>{studentWorkout.nomeDoTreino || 'Treino'}</strong>
+            <span>{completedToday ? 'Concluído hoje' : studentWorkout.arquivos ? 'Treino arquivado' : 'Treino ativo'}</span>
           </div>
           <div className="student-workout-header-spacer" style={{ minWidth: 48, minHeight: 48 }} />
         </header>
 
         <div className="student-workout-info-card">
           <p className="student-workout-info-desc">
-            {workout.obsInstrucao || 'Treino personalizado'}
+            {studentWorkout.obsInstrucao || 'Treino personalizado'}
           </p>
+          {(studentSnapshot.error || !studentSnapshot.online) &&
+            <p className="student-workout-info-desc" role="status">Mostrando a última versão do treino disponível.</p>}
           <div className="student-workout-stats">
             <div className="student-workout-stat">
               <span className="student-workout-stat-icon">
@@ -1407,7 +1442,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
               </span>
               <div>
                 <strong>{studentExercises.length}</strong>
-                <span>Exercicios</span>
+                <span>Exercícios</span>
               </div>
             </div>
             <div className="student-workout-stat">
@@ -1416,7 +1451,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
               </span>
               <div>
                 <strong>{duration}</strong>
-                <span>Duracao</span>
+                <span>Duração</span>
               </div>
             </div>
           </div>
@@ -1426,7 +1461,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           <button
             type="button"
             className="student-workout-start"
-            onClick={() => router.push(`/start-workout?workoutId=${workout.id}`)}
+            onClick={() => router.push(`/start-workout?workoutId=${encodeURIComponent(studentWorkout.id)}`)}
             disabled={completedToday || studentExercises.length === 0}
             aria-describedby={studentExercises.length === 0 ? 'student-workout-empty-message' : undefined}
           >
@@ -1447,7 +1482,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         </div>
 
         <div className="student-workout-exercises">
-          <h2>Exercicios</h2>
+          <h2>Exercícios</h2>
           {studentExercises.length ? (
             studentExercises.map((exercise, index) => {
               const seriesLabel = formatWorkoutMetric(exercise.series);

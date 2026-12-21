@@ -164,6 +164,8 @@ export const useCollectionCount = (
 
 export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => {
   const { user } = useAuth();
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
   const ownerUid = user?.uid || '';
   const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
   const pathKey = useMemo(() => ownerUid ? buildPath(path).join('/') : '', [ownerUid, path]);
@@ -173,17 +175,19 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
     data: T | null;
     loading: boolean;
     error: Error | null;
+    hasSnapshot: boolean;
+    pendingWrites?: boolean;
   };
   const [result, setResult] = useState<DocumentResult>(() => {
     const cached = getCachedDocument(ownerUid, pathKey);
-    return { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: pathKey.length > 0 && cached === null, error: null };
+    return { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: pathKey.length > 0 && cached === null, error: null, hasSnapshot: cached !== null };
   });
 
   useEffect(() => {
     let active = true;
     const segments = buildPath(path);
     if (!ownerUid || segments.length < 2) {
-      setResult({ pathKey, ownerUid, data: null, loading: false, error: null });
+      setResult({ pathKey, ownerUid, data: null, loading: false, error: null, hasSnapshot: false });
       return () => {
         active = false;
       };
@@ -191,8 +195,8 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
 
     const cached = getCachedDocument(ownerUid, pathKey);
     setResult((current) => current.pathKey === pathKey && current.ownerUid === ownerUid
-      ? current
-      : { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: cached === null, error: null });
+      ? { ...current, loading: !current.hasSnapshot, error: null }
+      : { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: cached === null, error: null, hasSnapshot: cached !== null });
     const ref = doc(db, ...(segments as [string, ...string[]]));
     const unsubscribe = onSnapshot(
       ref,
@@ -208,11 +212,13 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
           data,
           loading: false,
           error: null,
+          hasSnapshot: true,
+          pendingWrites: snapshot.metadata.hasPendingWrites,
         });
       },
       (err) => {
         if (!active) return;
-        const denied = err.code === 'permission-denied';
+        const denied = err.code === 'permission-denied' || err.code === 'unauthenticated';
         if (denied) forgetDocument(ownerUid, pathKey);
         setResult((current) => ({
           pathKey,
@@ -220,6 +226,7 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
           data: denied ? null : current.pathKey === pathKey && current.ownerUid === ownerUid ? current.data : cached?.data as T | null ?? null,
           loading: false,
           error: err,
+          hasSnapshot: !denied && (current.pathKey === pathKey && current.ownerUid === ownerUid ? current.hasSnapshot : cached !== null),
         }));
       }
     );
@@ -228,15 +235,19 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
       active = false;
       unsubscribe();
     };
-  }, [pathKey, ownerUid]);
+  }, [pathKey, ownerUid, revision]);
 
   const isCurrentPath = result.pathKey === pathKey && result.ownerUid === ownerUid;
   const currentCache = !isCurrentPath ? getCachedDocument(ownerUid, pathKey) : null;
   const waiting = isCurrentPath ? result.loading : Boolean(pathKey && currentCache === null);
   return {
     data: isCurrentPath ? result.data : currentCache?.data as T | null ?? null,
+    hasSnapshot: isCurrentPath ? result.hasSnapshot : currentCache !== null,
+    pendingWrites: isCurrentPath && Boolean(result.pendingWrites),
     loading: waiting && online,
+    online,
     error: (isCurrentPath ? result.error : null) || (waiting && !online ? OFFLINE_ERROR : null),
+    refresh,
   };
 };
 

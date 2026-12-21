@@ -538,7 +538,7 @@ export async function fetchExerciseById(exerciseId: string): Promise<QueryResult
   }
 }
 
-function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout {
+export function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout {
   const workout: UserWorkout = {
     id,
     nomeDoTreino: data.nomeDoTreino || 'Treino',
