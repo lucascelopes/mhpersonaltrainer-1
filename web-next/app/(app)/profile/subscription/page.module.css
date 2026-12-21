@@ -1,0 +1,27 @@
+.layout,
+.billing,
+.plans { display: grid; gap: 16px; }
+
+.layout { max-width: 64rem; margin-inline: auto; }
+
+.billing :is(h2, p, dl, dd), .plans :is(h2, h3, p) { margin: 0; }
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+}
+
+.details > div, .confirm {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.details dt { color: var(--text-secondary); }
+.details dd { font-weight: 700; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions button { min-height: 44px; }
+.confirm { display: grid; gap: 10px; }

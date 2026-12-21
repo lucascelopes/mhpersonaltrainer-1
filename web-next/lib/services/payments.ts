@@ -2,7 +2,10 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || process.env.EXPO_PUBLIC_
 const STRIPE_PUBLISHABLE_KEY =
   process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '';
 const STRIPE_FUNCTIONS_BASE_URL =
-  process.env.NEXT_PUBLIC_STRIPE_FUNCTIONS_URL || process.env.EXPO_PUBLIC_STRIPE_FUNCTIONS_URL || '';
+  process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true' &&
+  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === 'demo-mhportal-qa'
+    ? 'http://127.0.0.1:5001/demo-mhportal-qa/southamerica-east1'
+    : process.env.NEXT_PUBLIC_STRIPE_FUNCTIONS_URL || process.env.EXPO_PUBLIC_STRIPE_FUNCTIONS_URL || '';
 const STRIPE_SUBSCRIPTION_ENDPOINT =
   process.env.NEXT_PUBLIC_STRIPE_SUBSCRIPTION_ENDPOINT ||
   process.env.EXPO_PUBLIC_STRIPE_SUBSCRIPTION_ENDPOINT ||
@@ -264,8 +267,8 @@ export async function cancelSubscription(
       body: JSON.stringify({ subscriptionId }),
     });
 
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.success !== true || data.cancelAtPeriodEnd !== true) {
       throw new Error(data.error || 'Não foi possível cancelar a assinatura.');
     }
 
@@ -275,16 +278,20 @@ export async function cancelSubscription(
   }
 }
 
-export async function openBillingPortal(subscriptionId: string): Promise<string> {
+export async function openBillingPortal(): Promise<string> {
   const token = await getFirebaseAuth().currentUser?.getIdToken();
   if (!token || !STRIPE_FUNCTIONS_BASE_URL) throw new Error('Entre na conta para gerenciar a cobrança.');
   const response = await fetch(buildStripeFunctionUrl(STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT), {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ subscriptionId, action: 'portal' }),
+    body: JSON.stringify({ action: 'portal' }),
   });
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.url) throw new Error(data.error || 'Não foi possível abrir o portal.');
-  return data.url;
+  const url = new URL(data.url);
+  if (url.protocol !== 'https:' || url.hostname !== 'billing.stripe.com') {
+    throw new Error('O endereço de gerenciamento de cobrança está indisponível.');
+  }
+  return url.href;
 }
 
 export async function getSubscriptionStatus(
@@ -306,8 +313,8 @@ export async function getSubscriptionStatus(
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ userId }),
       });
-      if (!response.ok) throw new Error('Failed to get subscription status');
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Não foi possível consultar a assinatura.');
       return { data, error: null };
     }
 
