@@ -1,13 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { db } from '@/lib/firebaseClient';
-import { useUserScope } from '@/lib/firestoreHooks';
+import { useCollectionData, useUserScope } from '@/lib/firestoreHooks';
 import { clearAgendaCache } from '@/lib/agendaCache';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { createAppointment, fetchAppointmentsByDate, getAppointmentTypeLabel } from '@/lib/services/scheduling';
@@ -26,6 +26,86 @@ const hasConflict = (appointments: Appointment[], start: string, end: string) =>
   && start < item.horaFim && item.horaInicio < end,
 );
 
+type DirectoryProfile = {
+  id: string;
+  displayName?: string;
+  display_name?: string;
+  email?: string;
+  accountType?: string;
+  admin?: unknown;
+  academyAccount?: unknown;
+  professorAccount?: unknown;
+  acessoSuspenso?: unknown;
+  personalAccountId?: unknown;
+  personalAccount?: unknown;
+  nameDoSeuPersonal?: unknown;
+};
+
+function directoryRole(profile?: Omit<DirectoryProfile, 'id'>) {
+  const type = String(profile?.accountType || '').trim().toLowerCase();
+  if (!profile || isEnabled(profile.admin) || isEnabled(profile.academyAccount) ||
+      type === 'admin' || type === 'academy' || type === 'academia') return null;
+  const linkedStudent = type === 'aluno' || profile.personalAccountId || profile.personalAccount || profile.nameDoSeuPersonal;
+  return !linkedStudent && (type === 'personal' || isEnabled(profile.professorAccount)) ? 'personal' : 'aluno';
+}
+
+function profileName(profile: Omit<DirectoryProfile, 'id'>, fallback: string) {
+  return profile.displayName?.trim() || profile.display_name?.trim() || profile.email?.trim() || fallback;
+}
+
+const normalizeSearch = (value: string) => value.trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+
+function ParticipantPicker({ label, profiles, selected, onSelect, disabled, loading }: {
+  label: 'Aluno' | 'Personal';
+  profiles: DirectoryProfile[];
+  selected?: DirectoryProfile;
+  onSelect: (id: string) => void;
+  disabled: boolean;
+  loading: boolean;
+}) {
+  const id = useId();
+  const [search, setSearch] = useState('');
+  const term = normalizeSearch(search);
+  const results = term.length < 2 ? [] : profiles.filter((profile) =>
+    [profileName(profile, ''), profile.email, profile.id].some((value) => value && normalizeSearch(value).includes(term)),
+  );
+
+  return (
+    <fieldset className={styles.participant} disabled={disabled}>
+      <legend>{label}</legend>
+      {selected ? (
+        <div className={styles.selection}>
+          <div><strong>{profileName(selected, label)}</strong>{selected.email && <small>{selected.email}</small>}</div>
+          <button type="button" className="button secondary" aria-label={`Trocar ${label.toLowerCase()}`} onClick={() => onSelect('')}>Trocar</button>
+        </div>
+      ) : (
+        <>
+          <label htmlFor={id}>Buscar {label.toLowerCase()} por nome ou e-mail</label>
+          <input id={id} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+          {term.length >= 2 && (
+            results.length > 0 ? (
+              <>
+                <ul className={styles.results} aria-label={`Resultados de ${label.toLowerCase()}`}>
+                  {results.slice(0, 6).map((profile) => (
+                    <li key={profile.id}>
+                      <button type="button" onClick={() => { setSearch(''); onSelect(profile.id); }}>
+                        <strong>{profileName(profile, label)}</strong>
+                        {profile.email && <small>{profile.email}</small>}
+                        {isEnabled(profile.acessoSuspenso) && <small>Suspenso</small>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {results.length > 6 && <small>Digite mais caracteres para refinar a busca.</small>}
+              </>
+            ) : <p role="status">{loading ? 'Buscando usuários…' : 'Nenhum resultado para esta busca.'}</p>
+          )}
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 export default function ScheduleCreatePage() {
   const { user, role } = useAuth();
   const { userId } = useUserScope();
@@ -34,6 +114,9 @@ export default function ScheduleCreatePage() {
   const isStudent = role === 'aluno';
   const isAdmin = role === 'admin';
   const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '');
+  const directory = useCollectionData<DirectoryProfile>(isAdmin ? ['users'] : []);
+  const studentProfiles = useMemo(() => directory.data.filter((profile) => directoryRole(profile) === 'aluno'), [directory.data]);
+  const personalProfiles = useMemo(() => directory.data.filter((profile) => directoryRole(profile) === 'personal'), [directory.data]);
   const [type, setType] = useState<AppointmentType>('treino');
   const [date, setDate] = useState(() => params.get('date') || '');
   const [start, setStart] = useState('');
@@ -53,8 +136,10 @@ export default function ScheduleCreatePage() {
   const linkedPersonalName = user?.nameDoSeuPersonal || legacy?.name || 'Seu personal vinculado';
   const requestedStudent = studentInput ?? params.get('studentId') ?? (isAdmin ? userId : '');
   const rosterStudent = roster.students.find((student) => (student.uid || student.id) === requestedStudent);
-  const studentId = isPersonal ? rosterStudent?.uid || rosterStudent?.id || '' : isStudent ? user?.uid || '' : requestedStudent.trim();
-  const personalId = isPersonal ? user?.uid || '' : isStudent ? linkedPersonalId : personalInput.trim();
+  const adminStudent = studentProfiles.find((profile) => profile.id === requestedStudent);
+  const adminPersonal = personalProfiles.find((profile) => profile.id === personalInput);
+  const studentId = isPersonal ? rosterStudent?.uid || rosterStudent?.id || '' : isStudent ? user?.uid || '' : adminStudent?.id || '';
+  const personalId = isPersonal ? user?.uid || '' : isStudent ? linkedPersonalId : adminPersonal?.id || '';
 
   useEffect(() => {
     if (!isStudent || user?.personalAccountId || !personalCode || personalCode === '0') return;
@@ -107,13 +192,13 @@ export default function ScheduleCreatePage() {
         const [student, personal] = await Promise.all([studentId, personalId].map((id) => getDocFromServer(doc(db, 'users', id))));
         const studentAccount = student.data();
         const personalAccount = personal.data();
-        if (!studentAccount || [studentAccount.admin, studentAccount.academyAccount, studentAccount.professorAccount].some(isEnabled)
-          || !personalAccount || !isEnabled(personalAccount.professorAccount)) {
-          setError('Confira os UIDs. O compromisso precisa de um aluno e um personal.');
+        if (!studentAccount || directoryRole(studentAccount) !== 'aluno' ||
+            !personalAccount || directoryRole(personalAccount) !== 'personal') {
+          setError('Um dos cadastros mudou. Selecione novamente o aluno e o personal.');
           return;
         }
-        studentName = studentAccount.displayName || studentAccount.display_name || 'Aluno';
-        personalName = personalAccount.displayName || personalAccount.display_name || 'Personal';
+        studentName = profileName(studentAccount, 'Aluno');
+        personalName = profileName(personalAccount, 'Personal');
       }
 
       const checks = await Promise.all([
@@ -196,10 +281,12 @@ export default function ScheduleCreatePage() {
             </div>
           )}
           {isAdmin && (
-            <div className={styles.times}>
-              <label>UID do aluno<input required value={requestedStudent} disabled={saving} onChange={(event) => setStudentInput(event.target.value)} /></label>
-              <label>UID do personal<input required value={personalInput} disabled={saving} onChange={(event) => setPersonalInput(event.target.value)} /></label>
-            </div>
+            <>
+              {directory.loading && !directory.data.length && <p role="status">Buscando usuários…</p>}
+              {directory.error && <p role="alert">Não foi possível atualizar a lista de usuários. <button type="button" className="button secondary" onClick={() => window.location.reload()}>Recarregar página</button></p>}
+              <ParticipantPicker label="Aluno" profiles={studentProfiles} selected={adminStudent} onSelect={setStudentInput} disabled={saving} loading={directory.loading} />
+              <ParticipantPicker label="Personal" profiles={personalProfiles} selected={adminPersonal} onSelect={setPersonalInput} disabled={saving} loading={directory.loading} />
+            </>
           )}
           <label>
             Tipo de compromisso

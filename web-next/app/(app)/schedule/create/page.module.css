@@ -25,3 +25,56 @@
 .form textarea { resize: vertical; }
 .form p { margin: 4px 0 0; }
 .times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+.participant {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.participant legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+
+.participant label { font-size: .9rem; }
+.participant small { display: block; overflow-wrap: anywhere; }
+
+.selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.selection > div { min-width: 0; overflow-wrap: anywhere; }
+
+.results {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.results button {
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  gap: 3px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.results button:is(:hover, :focus-visible) { border-color: currentColor; }
