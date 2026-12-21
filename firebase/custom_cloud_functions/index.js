@@ -29,6 +29,7 @@ const stripeWebhook = require("./stripe_webhook.js");
 exports.stripeWebhook = stripeWebhook.stripeWebhook;
 
 const openRouterAi = require("./openrouter_ai.js");
+exports.webAssistantReply = openRouterAi.webAssistantReply;
 exports.openrouterGenerateText = openRouterAi.openrouterGenerateText;
 exports.openrouterCountTokens = openRouterAi.openrouterCountTokens;
 exports.openrouterTextFromImage = openRouterAi.openrouterTextFromImage;

@@ -288,13 +288,13 @@ export default function ChatPage() {
           </label>
         </div>
 
-        <Link href="/chat/ai" className="student-card student-chat-ai-row">
+        <Link href="/ai/assistant" className="student-card student-chat-ai-row">
           <div className="student-chat-ai-icon">
             <IconSpark />
           </div>
           <div className="student-chat-ai-meta">
             <strong>Assistente IA</strong>
-            <span>Peca ajuda para montar treinos e tirar duvidas.</span>
+            <span>Tire dúvidas sobre seu treino.</span>
           </div>
           <span className="student-chat-ai-next">{'>'}</span>
         </Link>

@@ -1,21 +1,18 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
 import { usePersonalStudentOptions } from '@/lib/hooks/usePersonalStudentOptions';
-import { chatWithAI, generateAssistantSuggestions, type AssistantSuggestionTile } from '@/lib/services/ai';
+import { askWebAssistant } from '@/lib/services/ai';
 import { createUserWorkout, fetchAvailableExercises } from '@/lib/services/workouts';
 import {
   getAssistantUsage,
   recordAssistantUsage,
-  getCachedAssistantSuggestions,
-  saveAssistantSuggestions,
   type AssistantUsageItem,
-  type AssistantSuggestionsCache,
 } from '@/lib/services/assistantSuggestions';
 import type { Exercise } from '@/lib/types/workout';
 
@@ -282,7 +279,7 @@ const buildLocalSuggestions = (params: {
   usage: AssistantUsageItem[];
   studentGoal?: string;
   evaluationType?: string;
-}): { quickPrompts: string[]; tiles: AssistantSuggestionTile[] } => {
+}): string[] => {
   const goal = params.studentGoal?.trim();
   const evaluationType =
     params.evaluationType && params.evaluationType !== 'nenhuma' ? params.evaluationType : '';
@@ -303,46 +300,18 @@ const buildLocalSuggestions = (params: {
     }
   });
 
-  const tilesFromUsage = params.usage.slice(0, 3).map((item, index) => {
-    const title = item.text.split(' ').slice(0, 3).join(' ') || `Sugestao ${index + 1}`;
-    return {
-      title,
-      description: 'Baseado no seu historico recente.',
-      prompt: item.text,
-    };
-  });
-
-  const tilesFallback: AssistantSuggestionTile[] = [
-    {
-      title: goal ? `Treino ${goal}` : 'Treino objetivo',
-      description: 'Plano direto com series e reps.',
-      prompt: goal ? `Crie um treino com foco em ${goal}.` : 'Crie um treino com foco em hipertrofia.',
-    },
-    {
-      title: 'Feedback do aluno',
-      description: 'Mensagem curta para engajamento.',
-      prompt: 'Escreva uma mensagem motivacional curta para o aluno continuar.',
-    },
-    {
-      title: evaluationType ? `Resumo ${evaluationType}` : 'Resumo evolucao',
-      description: 'Resumo dos ultimos treinos e progresso.',
-      prompt: evaluationType
-        ? `Gere um resumo da avaliacao ${evaluationType} com pontos de atencao.`
-        : 'Resumo rapido da evolucao do aluno nas ultimas 4 semanas.',
-    },
-  ];
-
-  const tiles = [...tilesFromUsage];
-  tilesFallback.forEach((item) => {
-    if (tiles.length < 3) {
-      tiles.push(item);
-    }
-  });
-
-  return { quickPrompts, tiles };
+  return [...new Set(quickPrompts)];
 };
 
 export default function AiAssistantPage() {
+  return (
+    <Suspense fallback={<p role="status">Abrindo assistente…</p>}>
+      <AiAssistantContent />
+    </Suspense>
+  );
+}
+
+function AiAssistantContent() {
   const { user, role } = useAuth();
   const aiAccess = useAiAccessStatus();
   const searchParams = useSearchParams();
@@ -351,6 +320,7 @@ export default function AiAssistantPage() {
   const [prompt, setPrompt] = useState(presetPrompt);
   const [answers, setAnswers] = useState<AssistantAnswer[]>([]);
   const [loading, setLoading] = useState(false);
+  const pending = useRef(false);
   const [error, setError] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -368,17 +338,8 @@ export default function AiAssistantPage() {
   const [exerciseLoadError, setExerciseLoadError] = useState('');
   const [showExerciseModal, setShowExerciseModal] = useState(false);
   const [exerciseTargetId, setExerciseTargetId] = useState<string | null>(null);
-  const [quickPrompts, setQuickPrompts] = useState<string[]>([]);
-  const [suggestionTiles, setSuggestionTiles] = useState<AssistantSuggestionTile[]>([]);
-  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
-  const [suggestionsError, setSuggestionsError] = useState('');
-  const [usageHistory, setUsageHistory] = useState<AssistantUsageItem[]>([]);
-  const [cachedSuggestions, setCachedSuggestions] = useState<AssistantSuggestionsCache | null>(null);
-  const openRouterKey =
-    process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY;
-  const hasOpenRouter = Boolean(openRouterKey);
-  const allowRemoteSuggestions = hasOpenRouter && aiAccess.premium;
   const isPersonal = role === 'personal' || role === 'professor' || role === 'admin';
+  const [usageHistory, setUsageHistory] = useState<AssistantUsageItem[]>([]);
   const students = usePersonalStudentOptions(user?.uid || '', isPersonal);
   const selectedStudent = useMemo(
     () =>
@@ -407,10 +368,6 @@ export default function AiAssistantPage() {
     getAssistantUsage(user.uid).then((items) => {
       if (!active) return;
       setUsageHistory(items);
-    });
-    getCachedAssistantSuggestions(user.uid).then((cache) => {
-      if (!active) return;
-      setCachedSuggestions(cache);
     });
     return () => {
       active = false;
@@ -452,8 +409,6 @@ export default function AiAssistantPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showExerciseModal]);
 
-  const studentLabel =
-    selectedStudent?.nome || selectedStudent?.email || user?.displayName || user?.email || '';
   const normalizedGoal = studentGoal.trim();
   const goalForSuggestions = normalizedGoal.length >= 3 ? normalizedGoal : '';
   const activeDraft = editingWorkoutId ? workoutDrafts[editingWorkoutId] : null;
@@ -480,25 +435,16 @@ export default function AiAssistantPage() {
     });
   }, [availableExercises, exerciseSearch, selectedCategory]);
 
-  const topUsage = useMemo(() => usageHistory.map((item) => item.text).slice(0, 8), [usageHistory]);
   const localSuggestions = useMemo(
-    () =>
-      buildLocalSuggestions({
-        usage: usageHistory,
-        studentGoal: goalForSuggestions,
-        evaluationType,
-      }),
+    () => buildLocalSuggestions({ usage: usageHistory, studentGoal: goalForSuggestions, evaluationType }),
     [evaluationType, goalForSuggestions, usageHistory]
   );
-  const statusLabel = hasOpenRouter ? 'IA ativa' : 'IA indisponivel';
-  const statusHint = hasOpenRouter
-    ? 'Sugestoes inteligentes liberadas para voce.'
-    : 'Conecte o OpenRouter para liberar sugestoes.';
-  const contextSummary = [
-    { label: 'Aluno', value: studentLabel || 'Nao definido' },
-    { label: 'Objetivo', value: studentGoal.trim() ? studentGoal.trim() : 'Nao definido' },
-    { label: 'Avaliacao', value: evaluationType === 'nenhuma' ? 'Nenhuma' : evaluationType },
+  const quickPrompts = isPersonal ? localSuggestions : [
+    'Como posso organizar meus dias de treino?',
+    'Qual a diferença entre série e repetição?',
+    'Como entender a rotina que meu personal enviou?',
   ];
+  const creditsExhausted = !aiAccess.loading && aiAccess.exhausted;
 
   const recordPromptUsage = async (value: string) => {
     const trimmed = value.trim();
@@ -514,166 +460,28 @@ export default function AiAssistantPage() {
 
   const buildPrompt = (basePrompt: string) => {
     const context: string[] = [];
-    const wantsWorkout = /treino|rotina|ficha/i.test(basePrompt);
-    if (studentLabel) {
-      context.push(`Aluno: ${studentLabel}.`);
-    }
     if (studentGoal.trim()) {
       context.push(`Objetivo: ${studentGoal.trim()}.`);
     }
     if (evaluationType !== 'nenhuma') {
       context.push(`Avaliacao: ${evaluationType}.`);
     }
-    if (wantsWorkout) {
-      context.push('Use exercicios da colecao treinors quando montar o treino.');
-    }
     return context.length ? `${context.join(' ')}\n${basePrompt}` : basePrompt;
   };
 
-  useEffect(() => {
-    const currentContext = {
-      studentGoal: goalForSuggestions || undefined,
-      evaluationType,
-      studentLabel: studentLabel || undefined,
-    };
-    const hasCache = Boolean(
-      cachedSuggestions?.quickPrompts?.length || cachedSuggestions?.tiles?.length
-    );
-    const cacheAgeMs = cachedSuggestions?.updatedAt
-      ? Date.now() - cachedSuggestions.updatedAt.getTime()
-      : Number.POSITIVE_INFINITY;
-    const cacheFresh = cacheAgeMs < 24 * 60 * 60 * 1000;
-    const cacheContext = cachedSuggestions?.context;
-    const cacheMatches =
-      Boolean(cacheContext) &&
-      (cacheContext?.studentGoal || '') === (currentContext.studentGoal || '') &&
-      (cacheContext?.evaluationType || '') === (currentContext.evaluationType || '') &&
-      (cacheContext?.studentLabel || '') === (currentContext.studentLabel || '');
-
-    if (!allowRemoteSuggestions) {
-      if (hasCache) {
-        setQuickPrompts(cachedSuggestions?.quickPrompts || []);
-        setSuggestionTiles(cachedSuggestions?.tiles || []);
-        setSuggestionsError('');
-      } else {
-        setQuickPrompts(localSuggestions.quickPrompts);
-        setSuggestionTiles(localSuggestions.tiles);
-        setSuggestionsError(
-          hasOpenRouter
-            ? 'Sugestoes automaticas disponiveis apenas no Premium.'
-            : 'IA indisponivel no momento.'
-        );
-      }
-      setSuggestionsLoading(false);
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const trimmed = prompt.trim();
+    if (!trimmed || !user || creditsExhausted || pending.current) return;
+    if (!navigator.onLine) {
+      setError('Sem conexão. Sua pergunta continua no campo.');
       return;
     }
-
-    if (hasCache) {
-      setQuickPrompts(cachedSuggestions?.quickPrompts || []);
-      setSuggestionTiles(cachedSuggestions?.tiles || []);
-    } else if (localSuggestions.quickPrompts.length || localSuggestions.tiles.length) {
-      setQuickPrompts(localSuggestions.quickPrompts);
-      setSuggestionTiles(localSuggestions.tiles);
-    }
-
-    if (hasCache && cacheFresh && cacheMatches) {
-      setSuggestionsLoading(false);
-      setSuggestionsError('');
-      return;
-    }
-
-    let active = true;
-    setSuggestionsLoading(true);
-    setSuggestionsError('');
-    const timer = window.setTimeout(async () => {
-      try {
-        const response = await generateAssistantSuggestions({
-          usage: topUsage,
-          studentGoal: goalForSuggestions,
-          evaluationType,
-          studentLabel,
-        });
-        if (!active) return;
-        setQuickPrompts(response.quickPrompts);
-        setSuggestionTiles(response.tiles);
-        if (user?.uid) {
-          await saveAssistantSuggestions(user.uid, {
-            quickPrompts: response.quickPrompts,
-            tiles: response.tiles,
-            context: currentContext,
-            source: 'openrouter',
-          });
-          setCachedSuggestions({
-            quickPrompts: response.quickPrompts,
-            tiles: response.tiles,
-            updatedAt: new Date(),
-            context: currentContext,
-            source: 'openrouter',
-          });
-        }
-      } catch (err: any) {
-        if (!active) return;
-        setSuggestionsError(err.message || 'Erro ao carregar sugestoes.');
-        if (hasCache) {
-          setQuickPrompts(cachedSuggestions?.quickPrompts || []);
-          setSuggestionTiles(cachedSuggestions?.tiles || []);
-        } else {
-          setQuickPrompts(localSuggestions.quickPrompts);
-          setSuggestionTiles(localSuggestions.tiles);
-          if (user?.uid) {
-            await saveAssistantSuggestions(user.uid, {
-              quickPrompts: localSuggestions.quickPrompts,
-              tiles: localSuggestions.tiles,
-              context: currentContext,
-              source: 'local-ml',
-            });
-          }
-        }
-      } finally {
-        if (active) {
-          setSuggestionsLoading(false);
-        }
-      }
-    }, 450);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [
-    cachedSuggestions,
-    evaluationType,
-    allowRemoteSuggestions,
-    hasOpenRouter,
-    localSuggestions,
-    goalForSuggestions,
-    studentLabel,
-    topUsage,
-    user?.uid,
-  ]);
-
-  const handlePromptRequest = async (basePrompt: string, clearPrompt: boolean) => {
-    const trimmed = basePrompt.trim();
-    if (!trimmed) return;
-    if (isPersonal && !selectedStudent) {
-      setError('Selecione um aluno para contextualizar o treino.');
-      return;
-    }
-    const promptLower = trimmed.toLowerCase();
-    const needsEvaluationType = ['avaliacao', 'postural', 'fisica', 'online', 'personalizada'].some(
-      (term) => promptLower.includes(term)
-    );
-    if (needsEvaluationType && evaluationType === 'nenhuma') {
-      setError('Selecione o tipo de avaliacao desejada.');
-      return;
-    }
-    if (!hasOpenRouter) {
-      setError('IA indisponivel no momento.');
-      return;
-    }
+    pending.current = true;
     setLoading(true);
     setError('');
     try {
-      const response = await chatWithAI(buildPrompt(trimmed));
+      const response = await askWebAssistant(buildPrompt(trimmed));
       setAnswers((prev) => [
         {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -684,20 +492,17 @@ export default function AiAssistantPage() {
         },
         ...prev,
       ]);
-      await recordPromptUsage(trimmed);
-      if (clearPrompt) {
-        setPrompt('');
-      }
-    } catch (err: any) {
-      setError(err.message || 'Erro ao gerar resposta.');
+      setPrompt('');
+      if (isPersonal) void recordPromptUsage(trimmed);
+    } catch (err) {
+      const code = typeof err === 'object' && err && 'code' in err ? err.code : '';
+      setError(code === 'functions/resource-exhausted' ? 'Seus créditos de IA de hoje acabaram.'
+        : code === 'functions/invalid-argument' && err instanceof Error ? err.message
+        : 'O assistente não conseguiu responder agora. Sua pergunta continua no campo para tentar novamente.');
     } finally {
+      pending.current = false;
       setLoading(false);
     }
-  };
-
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    await handlePromptRequest(prompt, true);
   };
 
   const startWorkoutEdit = async (answer: AssistantAnswer) => {
@@ -920,52 +725,16 @@ export default function AiAssistantPage() {
   return (
     <PageShell
       title="Assistente MH"
-      description="Chat inteligente para treinos, duvidas e sugestoes."
-      breadcrumbs={[{ label: 'MH Assistente', href: '/ai' }]}
+      description={isPersonal ? 'Crie rascunhos de treinos e avaliações ou faça uma pergunta.' : 'Tire dúvidas sobre seus treinos e a rotina na academia.'}
+      breadcrumbs={[isPersonal ? { label: 'MH Assistente', href: '/ai' } : { label: 'Conversas', href: '/chat' }]}
     >
       <section className="ai-page ai-assistant-page">
-        <div className="ai-assistant-hero assistant-hero">
-          <div className="assistant-hero-main">
-            <span className="assistant-pill">Assistente MH</span>
-            <h2>Planeje treinos e mensagens com respostas diretas.</h2>
-            <p className="subtle">
-              O assistente organiza o contexto do aluno e entrega respostas prontas para voce ajustar e salvar.
-            </p>
-            <p className="subtle" style={{ marginTop: 6 }}>
-              {aiAccess.premium
-                ? 'Plano Premium: uso ilimitado.'
-                : 'Plano gratuito: cada solicitacao no chat IA consome 1 credito.'}
-            </p>
-            <div className="assistant-hero-badges">
-              <span>Treinos com IA</span>
-              <span>Mensagens prontas</span>
-              <span>Resumo de evolucao</span>
-            </div>
-          </div>
-          <div className="assistant-hero-panel">
-            <div className="assistant-hero-card">
-              <p className="assistant-hero-label">Como pedir o prompt</p>
-              <ul className="assistant-hero-list">
-                <li>Descreva o aluno, objetivo e tempo disponivel.</li>
-                <li>Peca resumos, mensagens ou ajustes de treino.</li>
-                <li>Use as respostas como base da rotina.</li>
-              </ul>
-            </div>
-            <div className="assistant-hero-card assistant-hero-card--status">
-              <span className={`assistant-status ${hasOpenRouter ? 'is-live' : 'is-offline'}`}>
-                {statusLabel}
-              </span>
-              <p>{statusHint}</p>
-            </div>
-          </div>
-        </div>
-
         <div className="ai-assistant-grid assistant-grid">
           <div className="card ai-prompt-card assistant-prompt-card">
             <div className="assistant-card-header">
               <div>
-                <h3>Prompt principal</h3>
-                <p className="subtle">O contexto abaixo e aplicado automaticamente no envio.</p>
+                <h3>Faça uma pergunta</h3>
+                <p className="subtle">{aiAccess.loading ? 'Consultando créditos…' : aiAccess.premium ? 'Plano Premium' : `${aiAccess.remaining} de ${aiAccess.dailyLimit} créditos disponíveis hoje`}</p>
               </div>
               <button
                 className="button secondary sm"
@@ -976,19 +745,12 @@ export default function AiAssistantPage() {
                 Limpar
               </button>
             </div>
-            <div className="assistant-context-summary">
-              {contextSummary.map((item) => (
-                <div key={item.label} className="assistant-context-pill">
-                  <span>{item.label}</span>
-                  <strong>{item.value}</strong>
-                </div>
-              ))}
-            </div>
             <form className="ai-form assistant-form" onSubmit={handleSubmit}>
-              <div className="ai-context-grid assistant-context-grid">
+              {isPersonal && <details>
+                <summary>Contexto do treino ou da avaliação</summary>
+                <div className="ai-context-grid assistant-context-grid">
                 <label>
                   Aluno
-                  {isPersonal ? (
                     <select
                       value={selectedStudentId}
                       onChange={(event) => setSelectedStudentId(event.target.value)}
@@ -1000,13 +762,6 @@ export default function AiAssistantPage() {
                         </option>
                       ))}
                     </select>
-                  ) : (
-                    <input
-                      type="text"
-                      value={user?.displayName || user?.email || ''}
-                      disabled
-                    />
-                  )}
                 </label>
                 <label>
                   Objetivo
@@ -1027,51 +782,35 @@ export default function AiAssistantPage() {
                     <option value="personalizada">Personalizada</option>
                   </select>
                 </label>
-              </div>
+                </div>
+              </details>}
               <label className="assistant-prompt-label">
                 Pergunta
-                <span>Ex: Crie um treino ABC com 4 exercicios por dia.</span>
                 <textarea
+                  aria-label="Pergunta"
                   value={prompt}
                   onChange={(event) => setPrompt(event.target.value)}
-                  placeholder="Digite sua pergunta aqui..."
+                  placeholder={isPersonal ? 'Ex.: Monte um treino com quatro exercícios.' : 'Ex.: O que é intervalo entre séries?'}
                   rows={4}
+                  maxLength={4000}
+                  disabled={loading}
                 />
               </label>
+              {error && <p className="ai-alert" role="alert">{error}</p>}
+              {copyMessage && <p className="ai-alert" role="status">{copyMessage}</p>}
+              <button className="button primary assistant-submit" type="submit" disabled={loading || !prompt.trim() || creditsExhausted}>
+                {loading ? 'Gerando…' : 'Enviar pergunta'}
+              </button>
               <div className="assistant-suggestions">
-                <div className="assistant-suggestions-header">
-                  <strong>Sugestoes rapidas</strong>
-                  {suggestionsLoading && <span>Atualizando...</span>}
-                </div>
+                <strong>Exemplos de pergunta</strong>
                 <div className="ai-chip-row assistant-chip-row">
-                  {suggestionsLoading && !quickPrompts.length ? (
-                    <span className="subtle">Carregando sugestoes...</span>
-                  ) : quickPrompts.length ? (
-                    quickPrompts.map((item) => (
-                      <button
-                        key={item}
-                        className="ai-chip assistant-chip"
-                        type="button"
-                        onClick={() => {
-                          setPrompt(item);
-                          handlePromptRequest(item, false);
-                        }}
-                      >
-                        {item}
-                      </button>
-                    ))
-                  ) : suggestionsError ? (
-                    <span className="subtle">{suggestionsError}</span>
-                  ) : (
-                    <span className="subtle">Nenhuma sugestao disponivel.</span>
-                  )}
+                  {quickPrompts.map((item) => (
+                    <button key={item} className="ai-chip assistant-chip" type="button" disabled={loading} onClick={() => { setError(''); setPrompt(item); }}>
+                      {item}
+                    </button>
+                  ))}
                 </div>
               </div>
-              {error && <p className="ai-alert">{error}</p>}
-              {copyMessage && <p className="ai-alert">{copyMessage}</p>}
-              <button className="button assistant-submit" type="submit" disabled={loading || !hasOpenRouter}>
-                {loading ? 'Gerando...' : 'Enviar'}
-              </button>
             </form>
           </div>
 
@@ -1081,7 +820,7 @@ export default function AiAssistantPage() {
                 <h3>Respostas recentes</h3>
                 <p className="subtle">Conteudos gerados para voce reutilizar.</p>
               </div>
-              <span className="assistant-pill assistant-pill--soft">Historico local</span>
+              <span className="assistant-pill assistant-pill--soft">Nesta sessão</span>
             </div>
             {answers.length ? (
               <div className="ai-response-list">
@@ -1450,38 +1189,6 @@ export default function AiAssistantPage() {
           </div>
         </div>
 
-        <div className="ai-section assistant-section">
-          <div className="assistant-section-header">
-            <div>
-              <h3>Sugestoes de hoje</h3>
-              <p className="subtle">Ideias rapidas para mensagens e ajustes.</p>
-            </div>
-          </div>
-          {suggestionsError && <p className="ai-alert">{suggestionsError}</p>}
-          {suggestionTiles.length ? (
-            <div className="ai-suggestion-grid assistant-suggestion-grid">
-              {suggestionTiles.map((item) => (
-                <button
-                  key={item.title}
-                  className="ai-suggestion-card assistant-suggestion-card"
-                  type="button"
-                  onClick={() => {
-                    setPrompt(item.prompt);
-                    handlePromptRequest(item.prompt, false);
-                  }}
-                >
-                  <strong>{item.title}</strong>
-                  <span>{item.description}</span>
-                  <p>Usar sugestao</p>
-                </button>
-              ))}
-            </div>
-          ) : suggestionsLoading ? (
-            <p className="subtle">Carregando sugestoes personalizadas...</p>
-          ) : (
-            <p className="subtle">Nenhuma sugestao disponivel no momento.</p>
-          )}
-        </div>
         {showExerciseModal && (
           <div
             className="exercise-modal"

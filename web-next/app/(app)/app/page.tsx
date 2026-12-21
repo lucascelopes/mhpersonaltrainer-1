@@ -1048,7 +1048,7 @@ export default function DashboardPage() {
               </div>
               <IconSpark />
             </div>
-            <Link href="/chat/ai" className="student-inline-button is-accent">
+            <Link href="/ai/assistant" className="student-inline-button is-accent">
               Falar com IA
             </Link>
           </div>

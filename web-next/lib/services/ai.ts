@@ -1,4 +1,6 @@
 import { EvaluationType } from '../types/evaluation';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import { getFirebaseApp } from './firebase';
 import { refundAiCredit, reserveAiCredit } from './aiAccess';
 
 const OPENROUTER_API_URL =
@@ -389,7 +391,26 @@ export async function chatWithAI(
     responseFormat: { type: 'json_object' },
   });
 
-  const raw = data?.choices?.[0]?.message?.content ?? '';
+  return parseAssistantReply(data?.choices?.[0]?.message?.content ?? '');
+}
+
+let webAssistantEmulatorConnected = false;
+
+export async function askWebAssistant(prompt: string) {
+  const app = getFirebaseApp();
+  const functions = getFunctions(app, 'southamerica-east1');
+  if (typeof window !== 'undefined' && process.env.NODE_ENV === 'development' &&
+      process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true' && app.options.projectId === 'demo-mhportal-qa' &&
+      !webAssistantEmulatorConnected) {
+    connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+    webAssistantEmulatorConnected = true;
+  }
+  const ask = httpsCallable<{ prompt: string }, { text: string }>(functions, 'webAssistantReply', { timeout: 55000 });
+  const { data } = await ask({ prompt });
+  return parseAssistantReply(data.text);
+}
+
+function parseAssistantReply(raw: string): { text: string; workout?: AIWorkoutResponse; evaluation?: AIEvaluationResponse } {
   const sanitized = stripCodeFences(raw);
   const parsed =
     (extractFirstJsonObject(sanitized) as AIResponse | null) ||
