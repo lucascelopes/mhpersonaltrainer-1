@@ -198,14 +198,15 @@ const coerceDate = (value: any): Date | null => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
-const resolveDate = (data: DocumentData): Date =>
+const resolveStoredDate = (data: DocumentData): Date | null =>
   coerceDate(data.data) ||
   coerceDate(data.dataDaAvaliacao) ||
   coerceDate(data.date) ||
   coerceDate(data.createdAt) ||
   coerceDate(data.dateForAvaliacaoPostural) ||
-  coerceDate(data.dataAvaliacao) ||
-  new Date();
+  coerceDate(data.dataAvaliacao);
+
+const resolveDate = (data: DocumentData) => resolveStoredDate(data) || new Date();
 
 const resolveUserId = (data: DocumentData, fallback?: string): string =>
   String(data.uid || data.userId || fallback || '');
@@ -328,19 +329,20 @@ const mapPhysicalData = (
     toNumber(data.percentualDeGordura) ??
     toNumber(data.percentualGordura) ??
     toNumber(composition.percentualGordura) ??
-    toNumber(data.percentualGorduraSiri) ??
-    toNumber(data.percentualGorduraBrozek);
+    toNumber(data.percentualGorduraSiri ?? composition.percentualGorduraSiri) ??
+    toNumber(data.percentualGorduraBrozek ?? composition.percentualGorduraBrozek);
+  const storedFolds = composition.dobrasCutaneas || {};
   const dobrasCutaneas: SkinFolds = {
-    triceps: toNumber(data.tricipital),
-    biceps: toNumber(data.bicipital ?? data.biceps),
-    subescapular: toNumber(data.subescapular),
-    suprailiacas: toNumber(data.supraIlaca),
-    abdominal: toNumber(data.abdominalAntropometria),
-    peitoral: toNumber(data.peitoralAntropometria),
-    coxaMedial: toNumber(data.coxaAntropometria),
-    axilarMedia: toNumber(data.axilarMdia),
+    triceps: toNumber(data.tricipital ?? storedFolds.triceps),
+    biceps: toNumber(data.bicipital ?? data.biceps ?? storedFolds.biceps),
+    subescapular: toNumber(data.subescapular ?? storedFolds.subescapular),
+    suprailiacas: toNumber(data.supraIlaca ?? storedFolds.suprailiacas),
+    abdominal: toNumber(data.abdominalAntropometria ?? storedFolds.abdominal),
+    peitoral: toNumber(data.peitoralAntropometria ?? storedFolds.peitoral),
+    coxaMedial: toNumber(data.coxaAntropometria ?? storedFolds.coxaMedial),
+    axilarMedia: toNumber(data.axilarMdia ?? storedFolds.axilarMedia),
     panturrilhaMedial: toNumber(
-      data.panturrilhaMedial ?? data.panturrilhaMedialAntropometria ?? data.panturrilhaAntropometria
+      data.panturrilhaMedial ?? data.panturrilhaMedialAntropometria ?? data.panturrilhaAntropometria ?? storedFolds.panturrilhaMedial
     ),
   };
   const hasDobras = Object.values(dobrasCutaneas).some((value) => typeof value === 'number' && value > 0);
@@ -373,12 +375,13 @@ const mapPhysicalData = (
     (peso > 0 && typeof massaGorda === 'number'
       ? Number((peso - massaGorda).toFixed(2))
       : undefined);
-  const taxaMetabolicaBasal = toNumber(data.taxaMetabolicaBasal);
-  const densidadeCorporal = toNumber(data.densidadeCorporal);
-  const percentualGorduraSiri = toNumber(data.percentualGorduraSiri);
-  const percentualGorduraBrozek = toNumber(data.percentualGorduraBrozek);
-  const protocoloDobras = isSkinfoldProtocolId(data.protocoloDobras)
-    ? data.protocoloDobras
+  const taxaMetabolicaBasal = toNumber(data.taxaMetabolicaBasal ?? composition.taxaMetabolicaBasal);
+  const densidadeCorporal = toNumber(data.densidadeCorporal ?? composition.densidadeCorporal);
+  const percentualGorduraSiri = toNumber(data.percentualGorduraSiri ?? composition.percentualGorduraSiri);
+  const percentualGorduraBrozek = toNumber(data.percentualGorduraBrozek ?? composition.percentualGorduraBrozek);
+  const protocol = data.protocoloDobras ?? composition.protocoloDobras;
+  const protocoloDobras = isSkinfoldProtocolId(protocol)
+    ? protocol
     : undefined;
   const dobrasMaturacao = isSkinfoldMaturacao(data.dobrasMaturacao)
     ? data.dobrasMaturacao
@@ -418,6 +421,7 @@ const mapPhysicalData = (
 
   return {
     ...(base as PhysicalTestEvaluation),
+    dataRegistrada: resolveStoredDate(data),
     composicaoCorporal,
     testes: Array.isArray(data.testes) ? data.testes : [],
     resultados: Array.isArray(data.resultados) ? data.resultados : [],
@@ -430,6 +434,10 @@ const mapPhysicalData = (
     idade: typeof idade === 'number' && idade > 0 ? idade : undefined,
   };
 };
+
+export function readPhysicalEvaluation(id: string, data: DocumentData, owner: string) {
+  return mapEvaluationDoc('fisica', id, data, owner) as PhysicalTestEvaluation;
+}
 
 const mapEvaluationDoc = (
   type: EvaluationType,
@@ -878,6 +886,7 @@ export async function createPhysicalTestEvaluation(
       ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
       peso: evaluation.composicaoCorporal?.peso || null,
       estatura: evaluation.composicaoCorporal?.altura || null,
+      imc: evaluation.composicaoCorporal?.imc ?? null,
       porcentualDeGordura: evaluation.composicaoCorporal?.percentualGordura || null,
       massaMagra: evaluation.composicaoCorporal?.massaMagra || null,
       massaGorda: evaluation.composicaoCorporal?.massaGorda || null,

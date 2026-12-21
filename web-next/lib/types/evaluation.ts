@@ -67,6 +67,7 @@ export interface PosturalEvaluation extends PhysicalEvaluation {
 
 export interface PhysicalTestEvaluation extends PhysicalEvaluation {
   type: 'fisica';
+  dataRegistrada?: Date | null;
   testes: PhysicalTest[];
   resultados?: TestResult[];
   composicaoCorporal?: BodyComposition;

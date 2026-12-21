@@ -7,6 +7,7 @@ import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { formatDate, useUserScope } from '@/lib/firestoreHooks';
 import { hasEvaluationAnswer } from '@/lib/evaluationStatus';
+import { physicalCompositionMetrics, skinfoldLabels } from '@/lib/physicalEvaluationDisplay';
 import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import {
   confirmPersonalizedEvaluation,
@@ -14,6 +15,7 @@ import {
   getEvaluationStatusColor,
   getEvaluationStatusLabel,
   getEvaluationTypeLabel,
+  getSkinfoldProtocolLabel,
   submitPersonalizedAnswers,
 } from '@/lib/services/evaluations';
 import type {
@@ -303,8 +305,9 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   const typeLabel = evaluation ? getEvaluationTypeLabel(evaluation.type) : '';
   const statusLabel = evaluation ? getEvaluationStatusLabel(evaluation.status) : '';
   const statusColor = evaluation ? getEvaluationStatusColor(evaluation.status) : '#6b7280';
-  const evaluationDate = evaluation ? formatDate(evaluation.date) : '-';
-  const updatedDate = evaluation ? formatDate(evaluation.updatedAt || evaluation.createdAt) : '-';
+  const recordedPhysicalDate = evaluation?.type === 'fisica' ? (evaluation as PhysicalTestEvaluation).dataRegistrada : undefined;
+  const evaluationDate = recordedPhysicalDate === null ? 'Data não registrada' : evaluation ? formatDate(evaluation.date) : '-';
+  const updatedDate = evaluation ? formatDate(evaluation.updatedAt || (recordedPhysicalDate === null ? undefined : evaluation.createdAt)) : '-';
 
   const onlineData = evaluation?.type === 'online' ? (evaluation as OnlineEvaluation) : null;
   const posturalData = evaluation?.type === 'postural' ? (evaluation as PosturalEvaluation) : null;
@@ -312,6 +315,14 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
     evaluation?.type === 'personalizada' ? (evaluation as PersonalizedEvaluation) : null;
   const physicalData =
     evaluation?.type === 'fisica' ? (evaluation as PhysicalTestEvaluation) : null;
+  const physicalComposition = physicalData?.composicaoCorporal;
+  const physicalMetrics = physicalCompositionMetrics(physicalComposition);
+  const physicalFolds = (Object.keys(skinfoldLabels) as (keyof typeof skinfoldLabels)[])
+    .flatMap((key) => {
+      const value = physicalComposition?.dobrasCutaneas?.[key];
+      return typeof value === 'number' && Number.isFinite(value) && value > 0
+        ? [{ label: skinfoldLabels[key], value }] : [];
+    });
 
   const onlineCirc = useMemo(
     () => mapCircumferenceEntries(onlineData?.circunferencias),
@@ -514,31 +525,14 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
       {physicalData && (
         <section className="student-section-card">
           <h3>Avaliação física</h3>
+          {physicalComposition?.protocoloDobras && <p>{getSkinfoldProtocolLabel(physicalComposition.protocoloDobras)}</p>}
           <div className="student-eval-detail-grid">
-            {typeof physicalData.composicaoCorporal?.peso === 'number' && physicalData.composicaoCorporal.peso > 0 && (
-              <div className="student-eval-detail-metric">
-                <span>Peso</span>
-                <strong>{formatMetric(physicalData.composicaoCorporal.peso, 'kg')}</strong>
+            {physicalMetrics.map(({ label, text }) => (
+              <div key={label} className="student-eval-detail-metric">
+                <span>{label}</span>
+                <strong>{text}</strong>
               </div>
-            )}
-            {typeof physicalData.composicaoCorporal?.imc === 'number' && physicalData.composicaoCorporal.imc > 0 && (
-              <div className="student-eval-detail-metric">
-                <span>IMC</span>
-                <strong>{formatMetric(physicalData.composicaoCorporal.imc)}</strong>
-              </div>
-            )}
-            {typeof physicalData.composicaoCorporal?.percentualGordura === 'number' && (
-              <div className="student-eval-detail-metric">
-                <span>% Gordura</span>
-                <strong>{formatMetric(physicalData.composicaoCorporal.percentualGordura, '%')}</strong>
-              </div>
-            )}
-            {typeof physicalData.composicaoCorporal?.massaMagra === 'number' && physicalData.composicaoCorporal.massaMagra > 0 && (
-              <div className="student-eval-detail-metric">
-                <span>Massa magra</span>
-                <strong>{formatMetric(physicalData.composicaoCorporal.massaMagra, 'kg')}</strong>
-              </div>
-            )}
+            ))}
             {!!physicalData.testes?.length && (
               <div className="student-eval-detail-metric">
                 <span>Testes</span>
@@ -556,9 +550,19 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
             <div className="student-eval-detail-tags">
               {physicalCirc.slice(0, 10).map((item) => (
                 <span key={`fisica-${item.label}`} className="student-eval-detail-tag">
-                  {item.label}: {formatMetric(item.value)}
+                  {item.label}: {formatMetric(item.value, 'cm')}
                 </span>
               ))}
+            </div>
+          )}
+          {!!physicalFolds.length && (
+            <div>
+              <h4>Dobras medidas</h4>
+              <div className="student-eval-detail-tags">
+                {physicalFolds.map(({ label, value }) => (
+                  <span key={label} className="student-eval-detail-tag">{label}: {formatMetric(value, 'mm')}</span>
+                ))}
+              </div>
             </div>
           )}
           {physicalData.resultado && (

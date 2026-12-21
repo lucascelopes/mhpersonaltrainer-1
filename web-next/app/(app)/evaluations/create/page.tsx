@@ -184,6 +184,11 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
               <option value="personalizada">Personalizada</option>
             </select>
           </label>
+          {type === 'fisica' && (
+            <Link className="button secondary" href={'/evaluations/fisica' + (!isAdmin && targetId ? '?studentId=' + encodeURIComponent(targetId) : '')}>
+              Calcular composição corporal
+            </Link>
+          )}
           {type === 'personalizada' && (
             <fieldset className={styles.questions} disabled={saving}>
               <legend>Perguntas para o aluno</legend>

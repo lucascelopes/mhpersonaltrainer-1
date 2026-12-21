@@ -1,0 +1,67 @@
+.form,
+.result {
+  display: grid;
+  gap: 14px;
+}
+
+.form :is(h2, h3, p, dl, dd) { margin: 0; }
+
+.fields,
+.result dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.fields {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.full { grid-column: 1 / -1; }
+
+.fields label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-weight: 600;
+}
+
+.fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-strong);
+  color: var(--text-primary);
+  font-size: 1rem;
+}
+
+.result dl > div {
+  padding: 10px;
+  background: var(--surface);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.result dd { font-weight: 700; }
+
+.form button,
+.actions a {
+  min-height: 44px;
+  justify-self: start;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 375px) {
+  .fields { grid-template-columns: minmax(0, 1fr); }
+}
