@@ -225,7 +225,7 @@ service cloud.firestore {
       return signedIn() &&
         request.auth.uid == uid &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'admin', 'academyAccount', 'assinatura', 'planoChatGPT', 'subscriptionStatus',
+          'admin', 'academyAccount', 'acessoSuspenso', 'assinatura', 'planoChatGPT', 'subscriptionStatus',
           'statusAssinatura', 'stripeSubscriptionStatus', 'stripeCustomerId', 'customer',
           'customerId', 'subscribeId', 'subscriptionId', 'stripePriceId',
           'stripeCurrentPeriodEnd', 'stripeCancelAtPeriodEnd', 'stripeAtivo'
@@ -378,13 +378,25 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function canAccessLegacyWorkout(data) {
+      return isAdmin() ||
+        (hasString(data, 'uid')
+          ? canAccessUser(data.uid)
+          : (hasString(data, 'userId') && canAccessUser(data.userId)));
+    }
+
     match /treinos/{workoutId} {
-      allow read: if canAccessOwnerData(resource.data);
-      allow create: if canWriteOwnerData(request.resource.data);
-      allow update, delete: if canAccessOwnerData(resource.data);
+      // The web and mobile lists query uid. Older documents without uid can still open by ID.
+      allow list: if isAdmin() || (hasString(resource.data, 'uid') && canAccessUser(resource.data.uid));
+      allow get, delete: if canAccessLegacyWorkout(resource.data);
+      allow create: if canAccessLegacyWorkout(request.resource.data) &&
+        (!hasString(request.resource.data, 'uid') || !hasString(request.resource.data, 'userId') ||
+          request.resource.data.uid == request.resource.data.userId);
+      allow update: if isAdmin() || (canAccessLegacyWorkout(resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'userId']));
 
       match /exercicios/{exerciseId} {
-        allow read, write: if canAccessOwnerData(
+        allow read, write: if canAccessLegacyWorkout(
           get(/databases/$(database)/documents/treinos/$(workoutId)).data
         );
       }
@@ -460,7 +472,8 @@ service cloud.firestore {
     match /conversations/{conversationId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid in resource.data.participants);
       allow create: if isAdmin() || isParticipant(request.resource.data);
-      allow update: if isAdmin() || isParticipant(resource.data);
+      allow update: if isAdmin() || (isParticipant(resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['participants']));
       allow delete: if isAdmin();
 
       match /messages/{messageId} {
