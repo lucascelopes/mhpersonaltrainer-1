@@ -138,7 +138,7 @@ const buildWorkoutAgendaItems = (
 
 export default function AcademyAgendaPage() {
   const { user } = useAuth();
-  const { academyStudents, loadingAcademy, academyError } = useAcademyData();
+  const { academyStudents, loadingAcademy, academyError } = useAcademyData({ includeBilling: false });
   const agendaScope = `academy:agenda:${academyStudents.map((student) => student.id).sort().join(',')}`;
   const searchParams = useSearchParams();
   const dateParam = searchParams.get('date');

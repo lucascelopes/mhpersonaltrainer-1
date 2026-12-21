@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import PageShell from '@/components/PageShell';
 import AcademyGate from '@/components/AcademyGate';
-import { useAcademyData } from '@/lib/hooks/useAcademyData';
 import { getFirebaseDb } from '@/lib/services/firebase';
 import { useAuth } from '@/lib/auth';
 import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
@@ -65,7 +64,7 @@ const normalizeSearch = (value: string) =>
 
 export default function AcademyCheckinsPage() {
   const { user } = useAuth();
-  const { academyCodeRaw } = useAcademyData();
+  const academyCodeRaw = user?.codigoAcademia ?? '';
   const initialEntries = user?.uid && academyCodeRaw
     ? getCachedMemoryList<CheckinEntry>(user.uid, `academy-checkins:${academyCodeRaw}`)
     : null;

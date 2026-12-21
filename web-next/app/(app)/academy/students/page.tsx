@@ -107,7 +107,7 @@ export default function AcademyStudentsPage() {
     loadingAcademy,
     academyError,
     reloadAcademy,
-  } = useAcademyData();
+  } = useAcademyData({ includeBilling: false });
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 

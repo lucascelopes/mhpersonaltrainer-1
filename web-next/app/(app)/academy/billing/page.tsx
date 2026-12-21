@@ -80,6 +80,7 @@ export default function AcademyBillingPage() {
     reloadPlans,
     reloadInvoices,
   } = useAcademyData();
+  const invoiceMetric = loadingInvoices ? '…' : invoicesError && invoices.length === 0 ? '—' : null;
 
   const [planName, setPlanName] = useState('');
   const [planValue, setPlanValue] = useState('');
@@ -387,8 +388,8 @@ export default function AcademyBillingPage() {
     }
   };
 
-  const handleToggleInvoicePaid = async (invoiceId: string) => {
-    const target = invoices.find((item) => item.id === invoiceId);
+  const handleToggleInvoicePaid = async (paymentPath: string) => {
+    const target = invoices.find((item) => item.paymentPath === paymentPath);
     if (!target?.paymentPath) {
       setInvoiceMessage('Nao foi possivel atualizar esta fatura.');
       return;
@@ -532,22 +533,22 @@ export default function AcademyBillingPage() {
           <section className="billing-v10-kpis">
             <div className="billing-v10-kpi" data-tone="success">
               <span>Recebido</span>
-              <strong>{loadingInvoices ? '...' : formatCurrency(totals.totalPaid)}</strong>
+              <strong>{invoiceMetric ?? formatCurrency(totals.totalPaid)}</strong>
               <small>Faturas pagas</small>
             </div>
             <div className="billing-v10-kpi" data-tone="warning">
               <span>Pendente</span>
-              <strong>{loadingInvoices ? '...' : formatCurrency(totals.totalPending)}</strong>
+              <strong>{invoiceMetric ?? formatCurrency(totals.totalPending)}</strong>
               <small>Em aberto</small>
             </div>
             <div className="billing-v10-kpi" data-tone="danger">
               <span>Atrasadas</span>
-              <strong>{loadingInvoices ? '...' : overdueCount}</strong>
+              <strong>{invoiceMetric ?? overdueCount}</strong>
               <small>Vencidas</small>
             </div>
             <div className="billing-v10-kpi" data-tone="info">
               <span>Taxa de pagamento</span>
-              <strong>{loadingInvoices ? '...' : `${paidRate}%`}</strong>
+              <strong>{invoiceMetric ?? `${paidRate}%`}</strong>
               <small>Nos ultimos registros</small>
             </div>
           </section>
@@ -561,23 +562,23 @@ export default function AcademyBillingPage() {
                   <p>Filtre por status e aluno para operar rapido.</p>
                 </div>
               </div>
-              {invoicesError && <p className="billing-v10-alert" role="alert">{getInvoiceReadErrorMessage(invoicesError)}</p>}
+              {invoicesError && <p className="billing-v10-alert" role="alert">{getInvoiceReadErrorMessage(invoicesError)}{invoices.length > 0 ? ' Os totais exibidos são da última consulta concluída.' : ''}</p>}
               <div className="billing-v10-summary">
                 <div className="billing-v10-chip">
                   <span>Total</span>
-                  <strong>{loadingInvoices ? '...' : totals.total}</strong>
+                  <strong>{invoiceMetric ?? totals.total}</strong>
                 </div>
                 <div className="billing-v10-chip">
                   <span>Pagos</span>
-                  <strong>{loadingInvoices ? '...' : paidCount}</strong>
+                  <strong>{invoiceMetric ?? paidCount}</strong>
                 </div>
                 <div className="billing-v10-chip">
                   <span>Pendentes</span>
-                  <strong>{loadingInvoices ? '...' : pendingCount}</strong>
+                  <strong>{invoiceMetric ?? pendingCount}</strong>
                 </div>
                 <div className="billing-v10-chip">
                   <span>Ticket medio</span>
-                  <strong>{loadingInvoices ? '...' : formatCurrency(avgTicket)}</strong>
+                  <strong>{invoiceMetric ?? formatCurrency(avgTicket)}</strong>
                 </div>
               </div>
               <div className="billing-v10-toolbar">
@@ -638,7 +639,7 @@ export default function AcademyBillingPage() {
                     const dueDay = invoice.todoDiaDoMes ?? invoice.diaDoPagamento;
                     const dueLabel = dueDay ? `Dia ${dueDay}` : 'Sem vencimento';
                     return (
-                      <div key={invoice.id} className="billing-v10-row">
+                      <div key={invoice.paymentPath || invoice.id} className="billing-v10-row">
                         <div className="billing-v10-cell is-main">
                           <strong>{invoice.planName || invoice.descricao || 'Cobranca'}</strong>
                           <span className="billing-v10-muted">
@@ -656,7 +657,7 @@ export default function AcademyBillingPage() {
                           <button
                             type="button"
                             className="button secondary sm"
-                            onClick={() => handleToggleInvoicePaid(invoice.id)}
+                            onClick={() => void handleToggleInvoicePaid(invoice.paymentPath || '')}
                             disabled={!invoice.paymentPath}
                           >
                             {invoice.pago ? 'Marcar pendente' : 'Marcar pago'}
