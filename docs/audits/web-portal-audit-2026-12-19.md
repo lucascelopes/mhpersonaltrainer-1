@@ -273,6 +273,8 @@ A fila de suporte do administrador agora exige texto para enviar uma resposta. M
 
 O diretório administrativo, o resumo de cadastros recentes e a ficha de aluno passaram a classificar perfis com a mesma regra de apresentação. No Chromium com Firebase local, o administrador encontrou uma aluna antiga marcada como professora por um campo legado e encontrou, no filtro Personal, um cadastro identificado apenas pelo tipo de conta. A ficha da aluna abriu pelo próprio diretório, exibiu cidade, estado e data de atividade do formato antigo, e coube em 390 e 1280 px. A ficha de aluno mostrou uma orientação para um cadastro de personal. Os contadores agregados do resumo ainda usam as marcações principais dos documentos e podem divergir nos cadastros legados.
 
+A revisão [`eca42167`](https://github.com/lucascelopes/mhpersonaltrainer-1/commit/eca4216711db8436c17cf17345d0d42b055a6311) passou na checagem de tipos e repetiu a exportação de 110 páginas com a configuração pública do projeto. O emulador de Hosting conferiu quatro redirecionamentos e 16 rotas da saída recém-gerada, incluindo as listas administrativas de alunos e usuários. A sessão autenticada descrita acima usou contas fictícias e o Firebase local.
+
 A compilação estática de Hosting gerou 109 páginas após o ajuste dos atalhos `/chat/ai`, `/documents/aluno`, `/financeiro/subscription` e `/settings/notifications`. O resultado inclui o catálogo e a ficha de exercício usada pelo rewrite do Hosting. O export mais recente gerou 110 páginas e incluiu `/workout/templates`.
 
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
