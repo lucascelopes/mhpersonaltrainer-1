@@ -16,10 +16,10 @@
     ],
     "cleanUrls": true,
     "redirects": [
-      { "source": "/me", "destination": "/", "type": 302 },
-      { "source": "/funcionalidades", "destination": "/beneficios", "type": 301 },
-      { "source": "/planos", "destination": "/#planos", "type": 301 },
-      { "source": "/sobre", "destination": "/equipe", "type": 301 }
+      { "regex": "^/me$", "destination": "/", "type": 302 },
+      { "regex": "^/funcionalidades$", "destination": "/beneficios", "type": 301 },
+      { "regex": "^/planos$", "destination": "/#planos", "type": 301 },
+      { "regex": "^/sobre$", "destination": "/equipe", "type": 301 }
     ],
     "headers": [
       {

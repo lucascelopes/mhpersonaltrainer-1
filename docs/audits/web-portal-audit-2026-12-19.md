@@ -23,6 +23,12 @@ As evidências por fluxo, incluindo as limitações e os dados de teste, estão 
 - **Aplicativos.** A sincronização de séries foi exercitada nos serviços web e React Native contra o mesmo Firestore local. O Android SDK, o `adb` e um emulador Android não foram localizados nos caminhos padrão deste Windows. As telas instaladas em Android e iPhone e as versões das lojas permanecem pendentes de validação.
 - **Acesso em produção.** A revisão contém verificações de papel, vínculo e titularidade. Os testes no Firebase local cobrem operações legítimas dos três perfis. O comportamento dos clientes e das regras efetivamente publicados continua sendo uma verificação separada.
 
+### Preparação da próxima publicação web
+
+- O GitHub confirmou que `main` em `768ce77f` e a branch da revisão web têm históricos sem ancestral comum. O último commit da `main` também contém alterações de monitoramento, presença, autenticação e aplicativos. A revisão web parte de `codex/deploy-atual` em `572ccee4`. A branch histórica `codex/web-production-20261215` acrescentava apenas o redirecionamento temporário de `/me` nessa base. A revisão incorporou esse redirecionamento sem integrar os históricos.
+- Nas duas URLs públicas consultadas, `/me` respondeu com 404. No emulador de Hosting, os quatro redirecionamentos de endereço exato foram validados com as regras atualizadas. O teste confirmou o 302 de `/me`, a preservação da consulta na URL e os 301 de `/funcionalidades`, `/planos` e `/sobre`. As nove reescritas dinâmicas serviram seus arquivos de destino e as rotas fixas de criação de treino e horário abriram seus próprios arquivos HTML.
+- Os caminhos `/api/invite/personal`, `/api/mobile-auth/start` e `/api/mobile-auth/consume` constam na configuração da `main`. As funções correspondentes aparecem no inventário do Firebase, mas as três consultas HTTP HEAD ao domínio público retornaram 404. Esta etapa verificou a configuração de Hosting da revisão com o último export local disponível. A publicação e a validação autenticada da revisão em produção seguem pendentes.
+
 ## Escopo e evidência da inspeção inicial
 
 Base examinada inicialmente: `841bf5bb6bf4e7a9d483ec9d891143de3f061cfc` (`codex/progress-redesign-20261218`). Os achados abaixo registram o comportamento observado naquela versão.
