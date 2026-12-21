@@ -819,15 +819,9 @@ export default function DashboardPage() {
     const displayName = user?.displayName || user?.email || 'Aluno';
     const initial = displayName.trim().charAt(0).toUpperCase() || 'A';
     const personalName = user?.nameDoSeuPersonal || 'Seu personal';
-    const hasPersonal =
-      user?.codigoPersonal !== undefined &&
-      user?.codigoPersonal !== null &&
-      String(user.codigoPersonal).trim() !== '' &&
-      String(user.codigoPersonal).trim() !== '0';
-    const personalLink = hasPersonal
-      ? `/personal/profile?code=${user?.codigoPersonal}`
-      : '/personal/change-code';
-    const personalCodeLabel = hasPersonal ? user?.codigoPersonal : '-';
+    const personalCode = String(user?.codigoPersonal ?? '').trim();
+    const personalCodeLabel = personalCode && personalCode !== '0' ? personalCode : '';
+    const hasPersonal = Boolean(user?.personalAccountId || personalCodeLabel);
     const personalInitial = personalName.trim().charAt(0).toUpperCase() || 'P';
     const sortedEvaluations = [...dashboard.avaliacoes].sort(
       (a, b) => (toDate(b.data)?.getTime() || 0) - (toDate(a.data)?.getTime() || 0)
@@ -916,15 +910,15 @@ export default function DashboardPage() {
               {hasPersonal ? (
                 <>
                   <Link href="/personal/change-code" className="student-link">
-                    Alterar
+                    Alterar vínculo
                   </Link>
-                  <Link href={personalLink} className="student-link">
+                  <Link href="/personal/profile" className="student-link">
                     Ver perfil
                   </Link>
                 </>
               ) : (
                 <Link href="/personal/change-code" className="student-link">
-                  Adicionar codigo
+                  Adicionar código
                 </Link>
               )}
             </div>
@@ -935,7 +929,7 @@ export default function DashboardPage() {
                 <div className="student-personal-avatar">{personalInitial}</div>
                 <div className="student-personal-info">
                   <strong>{personalName}</strong>
-                  <span>Codigo {personalCodeLabel}</span>
+                  {personalCodeLabel && <span>Código {personalCodeLabel}</span>}
                 </div>
                 <Link href="/chat" className="student-inline-button">
                   Abrir chat

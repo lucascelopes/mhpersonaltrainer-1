@@ -641,6 +641,38 @@ async function getPersonalAccount(uid: string): Promise<PersonalAccount | null> 
   }
 }
 
+function mapPersonalProfile(uid: string, data: Record<string, any>): PersonalProfile {
+  return {
+    id: uid,
+    uid,
+    displayName: data.display_name || data.displayName || 'Personal',
+    photoUrl: data.photo_url || data.photoUrl,
+    bio: data.bio || data.biografia,
+    especializacao: data.especializacao,
+    codigoPersonal: data.codigoPersonal,
+    phoneNumber: data.phone_number,
+    cref: data.cref,
+    instagram: data.instagram,
+    linkedin: data.linkedin,
+    cidade: data.cidade || data.city || data.cidadeAtual,
+    estado: data.estado || data.uf || data.state,
+    location: data.location || (data.latitude && data.longitude ? { latitude: data.latitude, longitude: data.longitude } : undefined),
+    servicos: normalizeServicos(data.servicos),
+    horarioAtendimento: normalizeHorario(data.horarioAtendimento),
+  };
+}
+
+async function getPersonalProfileById(uid: string): Promise<PersonalProfile | null> {
+  const snapshot = await getDoc(doc(getFirebaseDb(), 'users', uid));
+  if (!snapshot.exists()) return null;
+  const data = snapshot.data();
+  if (
+    (!toBool(data.professorAccount) && data.accountType !== 'personal') ||
+    data.accountType === 'aluno' || data.personalAccountId || data.personalAccount || data.nameDoSeuPersonal
+  ) return null;
+  return mapPersonalProfile(snapshot.id, data);
+}
+
 async function getPersonalProfileByCode(code: number | string): Promise<PersonalProfile | null> {
   try {
     const db = getFirebaseDb();
@@ -659,24 +691,7 @@ async function getPersonalProfileByCode(code: number | string): Promise<Personal
       for (const docSnap of usersSnapshot.docs) {
         const data = docSnap.data();
         if (!toBool(data.professorAccount)) continue;
-          return {
-            id: docSnap.id,
-            uid: docSnap.id,
-            displayName: data.display_name || data.displayName || 'Personal',
-            photoUrl: data.photo_url,
-            bio: data.bio,
-            especializacao: data.especializacao,
-            codigoPersonal: data.codigoPersonal,
-            phoneNumber: data.phone_number,
-            cref: data.cref,
-            instagram: data.instagram,
-            linkedin: data.linkedin,
-            cidade: data.cidade || data.city || data.cidadeAtual,
-            estado: data.estado || data.uf || data.state,
-            location: data.location || (data.latitude && data.longitude ? { latitude: data.latitude, longitude: data.longitude } : undefined),
-            servicos: normalizeServicos(data.servicos),
-            horarioAtendimento: normalizeHorario(data.horarioAtendimento),
-          };
+        return mapPersonalProfile(docSnap.id, data);
       }
     }
 
@@ -1060,6 +1075,7 @@ export const firestoreService = {
   getAvaliacoesDoAluno,
   getPersonalAccount,
   getPersonalProfileByCode,
+  getPersonalProfileById,
   fetchPersonals,
   getDashboardStatsForAluno,
   getDashboardStatsForPersonal,

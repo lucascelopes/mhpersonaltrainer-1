@@ -179,7 +179,7 @@ export default function AcademyPersonalsPage() {
 
                       <div className="academy-squad-card-actions">
                         <Link
-                          href={`/personal/profile?code=${personal.codigoPersonal ?? ''}`}
+                          href={`/personal/profile?id=${encodeURIComponent(personal.uid)}`}
                           className="button secondary sm"
                         >
                           Ver perfil

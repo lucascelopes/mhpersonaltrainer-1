@@ -2047,8 +2047,7 @@ export default function MhAgendaFitPage() {
             <div className="agenda-fit-ranking-list">
               {spotlightPersonals.map((personal, index) => {
                 const studentsCount = getStudentsCountForPersonal(personal);
-                const code = personal.codigoPersonal;
-                const profileHref = code ? `/personal/profile?code=${String(code)}` : '/personal/profile';
+                const profileHref = `/personal/profile?id=${encodeURIComponent(personal.uid)}`;
                 const locationLabel = getPersonalLocationLabel(personal);
                 const firstService = personal.servicos?.[0]?.servicos || '';
                 return (
