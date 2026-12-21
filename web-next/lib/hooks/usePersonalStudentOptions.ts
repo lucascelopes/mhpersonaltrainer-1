@@ -8,7 +8,7 @@ export function usePersonalStudentOptions(uid: string, enabled: boolean): Person
   return usePersonalStudentRoster(enabled ? uid : '').students;
 }
 
-export function usePersonalStudentRoster(uid: string) {
+export function usePersonalStudentRoster(uid: string, requireDirectLink = false) {
   const [result, setResult] = useState<{
     uid: string;
     students: PersonalStudentOption[];
@@ -22,7 +22,7 @@ export function usePersonalStudentRoster(uid: string) {
     firestoreService.getAlunosDoPersonal(uid, { throwOnError: true }).then((rows) => {
       if (!active) return;
       rememberPersonalStudents(uid, rows);
-      setResult({ uid, students: rows.map(({ id, nome, email }) => ({ id, nome, email })), error: '' });
+      setResult({ uid, students: rows.map(({ id, nome, email, vinculoDireto }) => ({ id, nome, email, vinculoDireto })), error: '' });
     }).catch((error) => {
       if (!active) return;
       if (error?.code === 'permission-denied') clearPersonalStudentsCache();
@@ -36,8 +36,11 @@ export function usePersonalStudentRoster(uid: string) {
   }, [uid, attempt]);
 
   const current = result?.uid === uid ? result : null;
+  const roster = current?.students ?? (uid ? getCachedPersonalStudentOptions(uid) ?? [] : []);
+  const students = requireDirectLink ? roster.filter((student) => student.vinculoDireto === true) : roster;
   return {
-    students: current?.students ?? (uid ? getCachedPersonalStudentOptions(uid) ?? [] : []),
+    students,
+    hasUnconfirmedLinks: requireDirectLink && roster.some((student) => student.vinculoDireto === false),
     loading: Boolean(uid && !current),
     error: current?.error ?? '',
     retry: () => {

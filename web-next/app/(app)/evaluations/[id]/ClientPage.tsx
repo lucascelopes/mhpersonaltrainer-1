@@ -403,7 +403,7 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
             </div>
             <div className="student-eval-detail-metric">
               <span>Altura</span>
-              <strong>{formatMetric(onlineData.altura, 'm')}</strong>
+              <strong>{formatMetric(onlineData.altura, 'cm')}</strong>
             </div>
             <div className="student-eval-detail-metric">
               <span>IMC</span>

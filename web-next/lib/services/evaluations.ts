@@ -222,7 +222,8 @@ const mapOnlineData = (
 ): OnlineEvaluation => {
   const peso = toNumber(data.peso);
   const altura = toNumber(data.estatura) ?? toNumber(data.altura);
-  const imc = data.imc ? toNumber(data.imc) : peso && altura ? calculateIMC(peso, altura) : undefined;
+  const alturaCm = altura !== undefined && altura < 3 ? altura * 100 : altura;
+  const imc = toNumber(data.imc) ?? (peso && alturaCm ? calculateIMC(peso, alturaCm) : undefined);
 
   const circunferencias: Circumferences = {
     pescoco: toNumber(data.pescoco),
@@ -252,7 +253,7 @@ const mapOnlineData = (
   return {
     ...(base as OnlineEvaluation),
     peso,
-    altura,
+    altura: alturaCm,
     imc,
     circunferencias,
     fotos,
@@ -732,8 +733,9 @@ export async function createOnlineEvaluation(
     const docRef = await addDoc(evalRef, {
       uid: evaluation.userId,
       status: evaluation.status,
-      peso: evaluation.peso,
-      estatura: evaluation.altura,
+      ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
+      peso: evaluation.peso ?? null,
+      estatura: evaluation.altura ?? null,
       fotoDeFrente: evaluation.fotos?.frente || null,
       fotoDeCostas: evaluation.fotos?.costas || null,
       fotoDeLado: evaluation.fotos?.ladoDireito || evaluation.fotos?.ladoEsquerdo || null,
@@ -846,6 +848,7 @@ export async function createPosturalEvaluation(
       dateForAvaliacaoPostural: Timestamp.fromDate(evaluation.date || new Date()),
       ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
       status: evaluation.status,
+      ...(evaluation.recomendacoes?.length ? { recomendacoes: evaluation.recomendacoes } : {}),
       observacoes: !hasFrontal && !hasPosterior && !hasLateral ? observacoes : null,
       fotoFrontal: evaluation.fotosPostura?.anterior || null,
       fotoPosterior: evaluation.fotosPostura?.posterior || null,

@@ -9,12 +9,27 @@ import { useAuth } from '@/lib/auth';
 import { db } from '@/lib/firebaseClient';
 import { useUserScope } from '@/lib/firestoreHooks';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
-import { createPersonalizedEvaluation, createPhysicalTestEvaluation, createPosturalEvaluation } from '@/lib/services/evaluations';
+import { createOnlineEvaluation, createPersonalizedEvaluation, createPhysicalTestEvaluation, createPosturalEvaluation } from '@/lib/services/evaluations';
 import { firestoreService } from '@/lib/services/firestoreService';
 import type { EvaluationQuestion } from '@/lib/types/evaluation';
 import styles from './page.module.css';
 
-type CreateType = 'fisica' | 'postural' | 'personalizada';
+const evaluationTypes = [
+  { value: 'postural', label: 'Postural' },
+  { value: 'fisica', label: 'Física' },
+  { value: 'personalizada', label: 'Personalizada' },
+  { value: 'online', label: 'Online' },
+] as const;
+type CreateType = (typeof evaluationTypes)[number]['value'];
+
+const onlineFields = [
+  { key: 'peso', label: 'Peso (kg)' },
+  { key: 'altura', label: 'Altura (cm)' },
+  { key: 'torax', label: 'Tórax (cm)' },
+  { key: 'cintura', label: 'Cintura (cm)' },
+  { key: 'quadril', label: 'Quadril (cm)' },
+] as const;
+type OnlineField = (typeof onlineFields)[number]['key'];
 type QuestionDraft = Omit<EvaluationQuestion, 'opcoes'> & { optionsText: string };
 const blankQuestion = (id: number): QuestionDraft => ({
   id: String(id), pergunta: '', tipo: 'texto', obrigatoria: true, optionsText: '',
@@ -40,12 +55,16 @@ const isEnabled = (value: unknown) => value === true || value === 'true' || valu
 function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolean }) {
   const searchParams = useSearchParams();
   const { userId: adminScope } = useUserScope();
-  const roster = usePersonalStudentRoster(isAdmin ? '' : actorId);
+  const roster = usePersonalStudentRoster(isAdmin ? '' : actorId, true);
   const [pickedStudent, setPickedStudent] = useState<string | null>(null);
   const requestedStudent = pickedStudent ?? searchParams.get('studentId') ?? (isAdmin ? adminScope : '');
   const selectedStudent = roster.students.find((student) => student.id === requestedStudent);
   const targetId = isAdmin ? requestedStudent.trim() : selectedStudent?.id ?? '';
-  const [type, setType] = useState<CreateType>('postural');
+  const [type, setType] = useState<CreateType>(() =>
+    evaluationTypes.find((option) => option.value === searchParams.get('type'))?.value ?? 'postural'
+  );
+  const [measurements, setMeasurements] = useState<Partial<Record<OnlineField, string>>>({});
+  const [recommendations, setRecommendations] = useState('');
   const [notes, setNotes] = useState('');
   const [deadline, setDeadline] = useState('');
   const [questions, setQuestions] = useState<QuestionDraft[]>(() => [blankQuestion(1)]);
@@ -85,6 +104,19 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
       return;
     }
 
+    const measure = (key: OnlineField) => measurements[key] ? Number(measurements[key]) : undefined;
+    if (type === 'online') {
+      const values = onlineFields.map(({ key }) => measure(key)).filter((value) => value !== undefined);
+      if (values.some((value) => !Number.isFinite(value) || value <= 0)) {
+        setError('Preencha as medidas com valores maiores que zero.');
+        return;
+      }
+      if (!values.length && !notes.trim()) {
+        setError('Informe pelo menos uma medida ou uma observação.');
+        return;
+      }
+    }
+
     pending.current = true;
     setSaving(true);
     setError('');
@@ -101,7 +133,7 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
         name = account.displayName || account.display_name || 'Aluno';
       } else {
         const currentRoster = await firestoreService.getAlunosDoPersonal(actorId, { throwOnError: true });
-        const student = currentRoster.find((item) => item.id === targetId);
+        const student = currentRoster.find((item) => item.id === targetId && item.vinculoDireto === true);
         if (!student) {
           setError('Esse aluno não está mais vinculado à sua conta. Atualize a lista para escolher outro aluno.');
           roster.retry();
@@ -117,11 +149,36 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
         status: 'pendente' as const,
       };
       const text = notes.trim();
-      const result = type === 'postural'
-        ? await createPosturalEvaluation({ ...base, type, fotosPostura: {}, analise: { observacoes: text } })
-        : type === 'fisica'
-          ? await createPhysicalTestEvaluation({ ...base, type, testes: [], resultado: text })
-          : await createPersonalizedEvaluation({ ...base, type, perguntas: preparedQuestions, prazoResposta: deadlineDate, resultado: text });
+      let result;
+      switch (type) {
+        case 'online': {
+          result = await createOnlineEvaluation({
+            ...base,
+            type,
+            status: 'concluida',
+            peso: measure('peso'),
+            altura: measure('altura'),
+            circunferencias: { torax: measure('torax'), cintura: measure('cintura'), quadril: measure('quadril') },
+            observacoes: text,
+          });
+          break;
+        }
+        case 'postural':
+          result = await createPosturalEvaluation({
+            ...base,
+            type,
+            fotosPostura: {},
+            analise: { observacoes: text },
+            recomendacoes: recommendations.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
+          });
+          break;
+        case 'fisica':
+          result = await createPhysicalTestEvaluation({ ...base, type, testes: [], resultado: text });
+          break;
+        case 'personalizada':
+          result = await createPersonalizedEvaluation({ ...base, type, perguntas: preparedQuestions, prazoResposta: deadlineDate, resultado: text });
+          break;
+      }
       if (result.error || !result.data) {
         setError('Não foi possível criar a avaliação. Os dados do formulário foram mantidos.');
         return;
@@ -138,7 +195,7 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
   return (
     <PageShell
       title="Nova avaliação"
-      description="Abra um registro pendente no perfil do aluno."
+      description="Registre uma avaliação no perfil do aluno."
       breadcrumbs={[{ label: 'Avaliações', href: historyUrl(targetId) }]}
     >
       <div className={styles.layout}>
@@ -171,6 +228,7 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
                   <button type="button" className="button secondary" onClick={roster.retry}>Atualizar lista</button>
                 </div>
               )}
+              {roster.hasUnconfirmedLinks && <p>Cadastros com vínculo antigo precisam confirmar o vínculo para receber avaliações.</p>}
               {!roster.loading && !roster.error && !roster.students.length && (
                 <p>Nenhum aluno vinculado. <Link href="/students">Abrir lista de alunos</Link></p>
               )}
@@ -179,9 +237,7 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
           <label>
             Tipo de avaliação
             <select value={type} onChange={(event) => setType(event.target.value as CreateType)} disabled={saving}>
-              <option value="postural">Postural</option>
-              <option value="fisica">Física</option>
-              <option value="personalizada">Personalizada</option>
+              {evaluationTypes.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           {type === 'fisica' && (
@@ -227,8 +283,30 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
               }}>Adicionar pergunta</button>
             </fieldset>
           )}
+          {type === 'online' && (
+            <fieldset className={styles.questions} disabled={saving}>
+              <legend>Medidas registradas</legend>
+              {onlineFields.map(({ key, label }) => (
+                <label key={key}>{label}
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    inputMode="decimal"
+                    value={measurements[key] ?? ''}
+                    onChange={(event) => setMeasurements((current) => ({ ...current, [key]: event.target.value }))}
+                  />
+                </label>
+              ))}
+            </fieldset>
+          )}
+          {type === 'postural' && (
+            <label>Recomendações, uma por linha
+              <textarea rows={3} value={recommendations} onChange={(event) => setRecommendations(event.target.value)} disabled={saving} />
+            </label>
+          )}
           <label>
-            Observações iniciais
+            Observações
             <textarea rows={4} value={notes} onChange={(event) => setNotes(event.target.value)} disabled={saving} />
           </label>
           {error && <p role="alert">{error}</p>}
@@ -242,6 +320,8 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
                 <Link className="button secondary" href={historyUrl(saved.studentId)}>Ver histórico</Link>
                 <button type="button" className="button secondary" onClick={() => {
                   setNotes('');
+                  setRecommendations('');
+                  setMeasurements({});
                   setDeadline('');
                   setQuestions([blankQuestion(nextQuestionId.current++)]);
                   setSaved(null);

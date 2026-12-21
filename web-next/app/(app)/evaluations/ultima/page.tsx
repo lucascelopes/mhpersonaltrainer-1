@@ -82,7 +82,7 @@ export default function UltimaAvaliacaoPage() {
   const { role, user } = useAuth();
   const requestedId = useSearchParams().get('studentId') || '';
   const isPersonal = role === 'personal' || role === 'professor';
-  const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '');
+  const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '', true);
   const userId = isPersonal
     ? roster.students.find((student) => student.id === requestedId)?.id || ''
     : role === 'admin' && requestedId && !requestedId.includes('/') ? requestedId : ownScope;
