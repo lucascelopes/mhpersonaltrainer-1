@@ -8,7 +8,7 @@ const entries = new Map<string, unknown[]>();
 type StoredEntry = { ownerUid: string; scope: string; savedAt: number; items: unknown[] };
 
 const persistsInSession = (scope: string) =>
-  scope === 'notifications' || scope.startsWith('feedback:') || scope.startsWith('evaluations:') ||
+  scope === 'notifications:history' || scope.startsWith('feedback:') || scope.startsWith('evaluations:') ||
   scope === 'chat:personal-conversations' || scope === 'chat:student-conversations' ||
   scope.startsWith('chat:personal:') || scope === 'academy:plans' ||
   scope === 'academy:personal-directory' || scope.startsWith('academy:agenda:') ||

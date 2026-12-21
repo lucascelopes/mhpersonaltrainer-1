@@ -129,6 +129,16 @@ const assistantDrafts: AssistantDraft[] = [
 type TableScope = 'all' | 'broadcast' | 'direct';
 
 export default function AdminNotificationsPage() {
+  return (
+    <PageShell title="Notificações admin" breadcrumbs={[{ label: 'Notificações', href: '/notifications' }]}>
+      <AdminGate>
+        <NotificationComposer />
+      </AdminGate>
+    </PageShell>
+  );
+}
+
+function NotificationComposer() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
   const linkedUserId = searchParams.get('userId')?.trim() || '';
@@ -397,27 +407,13 @@ export default function AdminNotificationsPage() {
   };
 
   return (
-    <PageShell
-      title="Notificacoes admin"
-      description="Central de comunicados, campanhas e historico de envio."
-      breadcrumbs={[{ label: 'Notificacoes', href: '/notifications' }]}
-    >
-      <AdminGate>
         <section className="notifications-admin">
           <header className="notifications-admin-hero">
             <div className="notifications-admin-hero-copy">
-              <span className="notifications-admin-kicker">Central de comunicados</span>
-              <h2>Notifique a base com campanhas mais inteligentes.</h2>
+              <h2>Comunicados</h2>
               <p className="subtle">
-                Organize publico, estilo e frequencia. Use rascunhos do assistente e acompanhe o
-                historico de envios no painel.
+                Envie um aviso para um usuário ou para todas as contas.
               </p>
-              <div className="notifications-admin-pill-row">
-                <span className="notifications-admin-pill">Push</span>
-                <span className="notifications-admin-pill">In-app</span>
-                <span className="notifications-admin-pill">Operacional</span>
-                <span className="notifications-admin-pill">Promocoes</span>
-              </div>
             </div>
             <div className="notifications-admin-hero-stats">
               <div className="notifications-admin-stat is-primary">
@@ -464,10 +460,8 @@ export default function AdminNotificationsPage() {
               >
                 <div className="notifications-admin-card-header">
                   <div>
-                    <h3>Nova notificacao</h3>
-                    <p className="subtle">Defina titulo, mensagem e publico alvo.</p>
+                    <h3>Nova notificação</h3>
                   </div>
-                  <span className="notifications-admin-pill">Envio rapido</span>
                 </div>
                 <form className="notifications-admin-form" onSubmit={handleSubmit}>
                   <fieldset
@@ -476,7 +470,7 @@ export default function AdminNotificationsPage() {
                   >
                   <div className="notifications-admin-row">
                     <label className="notifications-admin-field">
-                      Titulo
+                      Título
                       <input
                         className="notifications-admin-input"
                         type="text"
@@ -827,7 +821,5 @@ export default function AdminNotificationsPage() {
             </div>
           </div>
         </section>
-      </AdminGate>
-    </PageShell>
   );
 }

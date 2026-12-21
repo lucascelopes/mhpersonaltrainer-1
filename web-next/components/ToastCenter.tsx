@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { useDocumentData } from '@/lib/firestoreHooks';
 import { allowsNotificationType, isNotificationQuietTime, readNotificationPreferences } from '@/lib/notificationPreferences';
@@ -41,6 +42,7 @@ const normalizeDate = (value?: any) => {
 
 export default function ToastCenter() {
   const { user, role } = useAuth();
+  const isInbox = usePathname()?.replace(/\/$/, '') === '/notifications';
   const { data: profile } = useDocumentData<Record<string, unknown>>(user?.uid ? ['users', user.uid] : []);
   const preferences = useMemo(() => readNotificationPreferences(profile), [profile]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -53,6 +55,10 @@ export default function ToastCenter() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const askedTauriPermissionRef = useRef(false);
   const isAdmin = role === 'admin';
+
+  useEffect(() => {
+    if (isInbox) setToasts((items) => items.filter((item) => item.critical || !item.id.startsWith('notif-')));
+  }, [isInbox]);
 
   const playToastSound = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -231,6 +237,7 @@ export default function ToastCenter() {
         if (!isNotificationFresh(item)) return;
         if ((item.publico || '').toLowerCase() === 'chat') return;
         seenNotificationRef.current.add(item.id);
+        if (isInbox && !item.securityEvent) return;
         if (!item.securityEvent && !allowsNotificationType(preferences, item.tipo)) return;
         const date = normalizeDate(item.data);
         pushToast({
@@ -243,7 +250,7 @@ export default function ToastCenter() {
         });
       });
     },
-    [preferences, pushToast, user?.uid]
+    [isInbox, preferences, pushToast, user?.uid]
   );
 
   useEffect(() => {
