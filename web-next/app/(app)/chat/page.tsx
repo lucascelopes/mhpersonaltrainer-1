@@ -14,7 +14,10 @@ interface ConversationRow {
   id: string;
   lastMessage?: string;
   updatedAt?: unknown;
+  lastMessageAt?: unknown;
   type?: string;
+  participants?: string[];
+  participantInfo?: Record<string, { name?: string; photoUrl?: string }>;
 }
 
 interface StudentConversationItem {
@@ -64,6 +67,8 @@ export default function ChatPage() {
   const router = useRouter();
   const isStudent = role === 'aluno';
   const [studentSearch, setStudentSearch] = useState('');
+  const [openingId, setOpeningId] = useState('');
+  const [openError, setOpenError] = useState('');
   const conversationScope = 'chat:student-conversations';
   const contactScope = `chat:personal:${user?.personalAccountId || user?.codigoPersonal || ''}`;
   const linkedPersonalContact = user?.personalAccountId
@@ -82,7 +87,13 @@ export default function ChatPage() {
     () => (user?.uid ? [firestoreHelpers.where('participants', 'array-contains', user.uid)] : []),
     [user?.uid]
   );
-  const { data: portalConversations } = useCollectionData<ConversationRow>(['conversations'], constraints);
+  const { data: portalConversations, loading: portalLoading, error: portalError } = useCollectionData<ConversationRow>(
+    user?.uid && !isStudent ? ['conversations'] : [], constraints,
+  );
+  const portalRows = [...portalConversations].sort((a, b) =>
+    Number((b.lastMessageAt as { toMillis?: () => number })?.toMillis?.() || 0) -
+    Number((a.lastMessageAt as { toMillis?: () => number })?.toMillis?.() || 0),
+  );
 
   useEffect(() => {
     if (!isStudent || !user?.uid) {
@@ -224,12 +235,14 @@ export default function ChatPage() {
   }, [studentMergedContacts, studentSearch]);
 
   const handleOpenStudentConversation = async (item: StudentConversationItem) => {
-    if (!user?.uid) return;
+    if (!user?.uid || openingId) return;
+    setOpenError('');
     if (item.conversationId) {
       router.push(`/chat/${item.conversationId}`);
       return;
     }
 
+    setOpeningId(item.id);
     try {
       const conversation = await ensureConversation({
         userId: user.uid,
@@ -241,8 +254,10 @@ export default function ChatPage() {
         type: item.isSupport ? 'support' : 'direct',
       });
       router.push(`/chat/${conversation.id}`);
-    } catch (error) {
-      console.error('Nao foi possivel abrir conversa:', error);
+    } catch {
+      setOpenError('Não foi possível abrir a conversa. Confira a conexão e tente novamente.');
+    } finally {
+      setOpeningId('');
     }
   };
 
@@ -289,6 +304,7 @@ export default function ChatPage() {
             <strong>Minhas conversas</strong>
             <span>{filteredStudentContacts.length} contatos</span>
           </div>
+          {openError && <p role="alert">{openError}</p>}
           <div className="student-chat-list">
             {filteredStudentContacts.length ? (
               filteredStudentContacts.map((item) => {
@@ -299,6 +315,7 @@ export default function ChatPage() {
                     type="button"
                     className="student-chat-item"
                     onClick={() => handleOpenStudentConversation(item)}
+                    disabled={Boolean(openingId)}
                   >
                     <div className="student-chat-avatar">
                       {item.avatar ? (
@@ -316,7 +333,7 @@ export default function ChatPage() {
                         <span className="student-chat-time">{item.time || ''}</span>
                       </div>
                       <div className="student-chat-foot">
-                        <p>{item.lastMessage || 'Sem mensagens'}</p>
+                        <p>{openingId === item.id ? 'Abrindo conversa…' : item.lastMessage || 'Sem mensagens'}</p>
                         {hasUnread ? (
                           <span className="student-chat-unread-dot" aria-label="Mensagens nao lidas" />
                         ) : null}
@@ -343,19 +360,26 @@ export default function ChatPage() {
     <PageShell title="Chat" description="Conversas com alunos e grupos.">
       <div className="chat-shell">
         <div className="chat-list">
-          {portalConversations.length ? (
-            portalConversations.map((row) => (
+          {portalError && <p role="alert">Não foi possível carregar as conversas.</p>}
+          {portalRows.length ? (
+            portalRows.map((row) => {
+              const contactId = row.participants?.find((id) => id !== user?.uid);
+              const contact = contactId ? row.participantInfo?.[contactId] : undefined;
+              return (
               <Link key={row.id} href={`/chat/${row.id}`} className="chat-card">
                 <div>
-                  <strong>{typeLabel(row.type)}</strong>
+                  <strong>{contact?.name || typeLabel(row.type)}</strong>
                   <p>{row.lastMessage || 'Sem mensagens ainda.'}</p>
                 </div>
                 <div className="chat-meta">
                   <span>{typeLabel(row.type)}</span>
-                  <span>{formatDate(row.updatedAt)}</span>
+                  <span>{formatDate(row.lastMessageAt || row.updatedAt)}</span>
                 </div>
               </Link>
-            ))
+              );
+            })
+          ) : portalLoading ? (
+            <p role="status">Buscando conversas…</p>
           ) : (
             <div className="chat-empty">
               <p>Nenhuma conversa encontrada.</p>

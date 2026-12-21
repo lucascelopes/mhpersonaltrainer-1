@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { firestoreHelpers, useCollectionData } from '@/lib/firestoreHooks';
-import { getParticipantInfo, markConversationAsRead, sendMessage } from '@/lib/services/chat';
+import { fetchConversation, markConversationAsRead, sendMessage } from '@/lib/services/chat';
 
 interface MessageRow {
   id: string;
@@ -80,28 +80,30 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
   }, [pathname, params.id]);
 
   const messagesQuery = useMemo(() => [firestoreHelpers.orderBy('createdAt', 'asc')], []);
-  const { data } = useCollectionData<MessageRow>(['conversations', conversationId, 'messages'], messagesQuery);
+  const { data, loading, error } = useCollectionData<MessageRow>(['conversations', conversationId, 'messages'], messagesQuery);
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
-  const [headerName, setHeaderName] = useState('Conversa');
-  const [headerAvatar, setHeaderAvatar] = useState<string | undefined>(undefined);
+  const [sendError, setSendError] = useState('');
+  const [header, setHeader] = useState<{ scope: string; name: string; avatar?: string } | null>(null);
+  const scope = user?.uid + ':' + conversationId;
+  const headerName = header?.scope === scope ? header.name : 'Conversa';
+  const headerAvatar = header?.scope === scope ? header.avatar : undefined;
   const threadRef = useRef<HTMLDivElement>(null);
+  const pending = useRef(false);
 
   useEffect(() => {
     if (!user?.uid || !conversationId) return;
-    getParticipantInfo(conversationId).then((info) => {
-      if (!info) return;
-      const otherId = Object.keys(info).find((item) => item !== user.uid);
-      if (!otherId) return;
-      const participant = info[otherId];
-      if (participant?.name) {
-        setHeaderName(participant.name);
-      }
-      if (participant?.photoUrl) {
-        setHeaderAvatar(participant.photoUrl);
-      }
-    });
-  }, [conversationId, user?.uid]);
+    let current = true;
+    const uid = user.uid;
+    void fetchConversation(conversationId).then((conversation) => {
+      if (!current || !conversation) return;
+      const otherId = conversation.participants.find((item) => item !== uid);
+      const participant = otherId ? conversation.participantInfo?.[otherId] : undefined;
+      const name = participant?.name || (conversation.type === 'support' ? 'Suporte MH' : 'Conversa');
+      setHeader({ scope, name, avatar: participant?.photoUrl });
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [conversationId, user?.uid, scope]);
 
   useEffect(() => {
     if (!user?.uid || !conversationId) return;
@@ -115,8 +117,14 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
 
   const handleSend = async (event: FormEvent) => {
     event.preventDefault();
-    if (!user?.uid || !message.trim()) return;
+    if (!user?.uid || !message.trim() || pending.current) return;
+    if (!navigator.onLine) {
+      setSendError('Sem conexão. Sua mensagem continua no campo.');
+      return;
+    }
+    pending.current = true;
     setSending(true);
+    setSendError('');
     try {
       await sendMessage({
         conversationId,
@@ -126,7 +134,10 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
         content: message.trim(),
       });
       setMessage('');
+    } catch {
+      setSendError('Não foi possível enviar. Sua mensagem continua no campo.');
     } finally {
+      pending.current = false;
       setSending(false);
     }
   };
@@ -135,7 +146,7 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
     return (
       <section className="student-chat-detail">
         <header className="student-chat-detail-header">
-          <button type="button" className="student-chat-back" onClick={() => router.back()}>
+          <button type="button" className="student-chat-back" aria-label="Voltar às conversas" onClick={() => router.push('/chat')}>
             <IconBack />
           </button>
           <div className="student-chat-detail-avatar">
@@ -173,19 +184,24 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
             })
           ) : (
             <div className="student-empty-state">
-              <p>Nenhuma mensagem ainda.</p>
+              <p role={error ? 'alert' : loading ? 'status' : undefined}>
+                {error ? 'Não foi possível abrir as mensagens.' : loading ? 'Buscando mensagens…' : 'Nenhuma mensagem ainda.'}
+              </p>
             </div>
           )}
         </div>
 
+        {sendError && <p role="alert">{sendError}</p>}
         <form className="student-chat-compose" onSubmit={handleSend}>
           <input
             type="text"
             placeholder="Digite sua mensagem..."
+            aria-label="Mensagem"
             value={message}
+            disabled={sending || Boolean(error)}
             onChange={(event) => setMessage(event.target.value)}
           />
-          <button type="submit" disabled={sending || !message.trim()}>
+          <button type="submit" aria-label="Enviar mensagem" disabled={sending || Boolean(error) || !message.trim()}>
             <IconSend />
           </button>
         </form>
@@ -195,8 +211,7 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
 
   return (
     <PageShell
-      title={`Conversa ${conversationId}`}
-      description="Mensagens e anexos da conversa."
+      title={headerName}
       breadcrumbs={[{ label: 'Chat', href: '/chat' }]}
     >
       <div className="card" style={{ display: 'grid', gap: 12 }}>
@@ -223,18 +238,23 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
             );
           })
         ) : (
-          <p className="subtle">Sem mensagens ainda.</p>
+          <p className="subtle" role={error ? 'alert' : loading ? 'status' : undefined}>
+            {error ? 'Não foi possível abrir as mensagens.' : loading ? 'Buscando mensagens…' : 'Sem mensagens ainda.'}
+          </p>
         )}
       </div>
-      <form style={{ marginTop: 16, display: 'flex', gap: 12 }} onSubmit={handleSend}>
+      {sendError && <p role="alert">{sendError}</p>}
+      <form style={{ marginTop: 16, display: 'flex', flexWrap: 'wrap', gap: 12 }} onSubmit={handleSend}>
         <input
           type="text"
           placeholder="Digite sua mensagem"
+          aria-label="Mensagem"
           value={message}
+          disabled={sending || Boolean(error)}
           onChange={(event) => setMessage(event.target.value)}
-          style={{ flex: 1, padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
+          style={{ flex: '1 1 12rem', minWidth: 0, padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
         />
-        <button className="button" type="submit" disabled={sending || !message.trim()}>
+        <button className="button" type="submit" disabled={sending || Boolean(error) || !message.trim()}>
           {sending ? 'Enviando...' : 'Enviar'}
         </button>
       </form>
