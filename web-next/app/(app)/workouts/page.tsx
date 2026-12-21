@@ -8,8 +8,8 @@ import { firestoreHelpers, formatDate, useCollectionData, useUserScope } from '@
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
-import { fetchAerobicWorkouts, fetchUserWorkouts } from '@/lib/services/workouts';
-import { getCachedAerobicWorkouts, getCachedUserWorkouts, subscribeAerobicWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import { refreshAerobicWorkoutsNow, refreshUserWorkoutsNow } from '@/lib/services/workouts';
+import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, subscribeAerobicWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { AerobicWorkout, UserWorkout } from '@/lib/types/workout';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { fetchFeedbacksByPersonalCode } from '@/lib/services/feedback';
@@ -25,6 +25,8 @@ interface WorkoutRow {
   updatedAt?: any;
   uid?: string;
 }
+
+const isAccessDenied = (error: string) => /permission|permissão|acesso negado/i.test(error);
 
 const IconBarbell = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="student-icon">
@@ -82,11 +84,11 @@ export default function WorkoutsPage() {
   const router = useRouter();
   const isPersonal = role === 'personal' || role === 'professor';
   const isStudent = role === 'aluno';
-  const publicWorkoutsPath = useMemo(() => (isPersonal ? [] : ['treinos']), [isPersonal]);
+  const publicWorkoutsPath = useMemo(() => (isPersonal || isStudent ? [] : ['treinos']), [isPersonal, isStudent]);
   const publicWorkoutsConstraints = useMemo(() => (isPersonal ? [] : [firestoreHelpers.limit(20)]), [isPersonal]);
   const userWorkoutsPath = useMemo(
-    () => (isPersonal || !userId ? [] : ['users', userId, 'createTreinos']),
-    [isPersonal, userId]
+    () => (isPersonal || isStudent || !userId ? [] : ['users', userId, 'createTreinos']),
+    [isPersonal, isStudent, userId]
   );
   const userWorkoutsConstraints = useMemo(() => (isPersonal ? [] : [firestoreHelpers.limit(20)]), [isPersonal]);
   const { data: publicWorkouts } = useCollectionData<WorkoutRow>(publicWorkoutsPath, publicWorkoutsConstraints);
@@ -100,6 +102,9 @@ export default function WorkoutsPage() {
   const [workoutsError, setWorkoutsError] = useState('');
   const [studentAerobicWorkouts, setStudentAerobicWorkouts] = useState<AerobicWorkout[]>(() => user?.uid && role === 'aluno' ? getCachedAerobicWorkouts(user.uid, user.uid)?.items || [] : []);
   const [studentLoading, setStudentLoading] = useState(() => !(user?.uid && role === 'aluno' && (getCachedUserWorkouts(user.uid, user.uid, false) || getCachedAerobicWorkouts(user.uid, user.uid))));
+  const [studentSyncing, setStudentSyncing] = useState(true);
+  const [studentWorkoutErrors, setStudentWorkoutErrors] = useState<string[]>([]);
+  const [workoutsAttempt, setWorkoutsAttempt] = useState(0);
   const feedbackCacheScope = user?.codigoPersonal ? `feedback:personal:${user.codigoPersonal}` : '';
   const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>(() => user?.uid && feedbackCacheScope ? getCachedMemoryList<FeedbackItem>(user.uid, feedbackCacheScope) || [] : []);
   const [feedbacksOwner, setFeedbacksOwner] = useState(user?.uid || '');
@@ -154,10 +159,12 @@ export default function WorkoutsPage() {
       setLoadingWorkouts(!cached);
       setWorkoutsError('');
       try {
-        const result = await fetchUserWorkouts(effectiveStudentId, false);
+        const result = await refreshUserWorkoutsNow(effectiveStudentId, false);
         if (!active) return;
-        setStudentWorkouts(result.data || cached?.items || []);
-        setWorkoutsError(result.error || '');
+        const denied = result.error && isAccessDenied(result.error);
+        if (denied && user?.uid) invalidateUserWorkouts(user.uid, effectiveStudentId);
+        setStudentWorkouts(result.data || (!denied ? cached?.items : undefined) || []);
+        setWorkoutsError(result.error ? 'Não foi possível atualizar os treinos deste aluno.' : '');
       } catch {
         if (!active) return;
         setStudentWorkouts(cached?.items || []);
@@ -174,7 +181,7 @@ export default function WorkoutsPage() {
       active = false;
       unsubscribe();
     };
-  }, [isPersonal, effectiveStudentId, user?.uid]);
+  }, [isPersonal, effectiveStudentId, user?.uid, workoutsAttempt]);
 
   useEffect(() => {
     if (!isStudent) return;
@@ -195,24 +202,43 @@ export default function WorkoutsPage() {
     const unsubscribeAerobic = subscribeAerobicWorkouts(user.uid, user.uid, (items) => {
       if (active) setStudentAerobicWorkouts(items);
     });
-    const load = async () => {
-      setStudentLoading(!cached && !cachedAerobic);
-      const [strengthResult, aerobicResult] = await Promise.all([
-        fetchUserWorkouts(user.uid, false),
-        fetchAerobicWorkouts(user.uid),
-      ]);
+    setStudentLoading(!cached && !cachedAerobic);
+    setStudentSyncing(true);
+    setStudentWorkoutErrors([]);
+    const uid = user.uid;
+    const strength = refreshUserWorkoutsNow(uid).then((result) => {
       if (!active) return;
-      setStudentWorkouts(strengthResult.data || cached?.items || []);
-      setStudentAerobicWorkouts(aerobicResult.data || cachedAerobic?.items || []);
+      if (result.data) setStudentWorkouts(result.data);
+      if (result.error && isAccessDenied(result.error)) {
+        invalidateUserWorkouts(uid, uid);
+        setStudentWorkouts([]);
+      }
+      return Boolean(result.error);
+    });
+    const aerobic = refreshAerobicWorkoutsNow(uid).then((result) => {
+      if (!active) return;
+      if (result.data) setStudentAerobicWorkouts(result.data);
+      if (result.error && isAccessDenied(result.error)) {
+        invalidateAerobicWorkouts(uid, uid);
+        setStudentAerobicWorkouts([]);
+      }
+      return Boolean(result.error);
+    });
+    void Promise.allSettled([strength, aerobic]).then(([weights, cardio]) => {
+      if (!active) return;
+      setStudentWorkoutErrors([
+        ...(weights.status === 'rejected' || weights.value ? ['musculação'] : []),
+        ...(cardio.status === 'rejected' || cardio.value ? ['cárdio'] : []),
+      ]);
       setStudentLoading(false);
-    };
-    load();
+      setStudentSyncing(false);
+    });
     return () => {
       active = false;
       unsubscribe();
       unsubscribeAerobic();
     };
-  }, [isStudent, user?.uid]);
+  }, [isStudent, user?.uid, workoutsAttempt]);
 
   useEffect(() => {
     const rawCode = user?.codigoPersonal;
@@ -269,7 +295,7 @@ export default function WorkoutsPage() {
     () => activeStudents.find((aluno) => aluno.id === effectiveStudentId) || null,
     [activeStudents, effectiveStudentId]
   );
-  const loadingStudents = !dashboard.hasLoadedOnce;
+  const loadingStudents = !dashboard.hasLoadedOnce && !activeStudents.length;
   const cachedSelectedWorkouts = user?.uid && effectiveStudentId ? getCachedUserWorkouts(user.uid, effectiveStudentId, false) : null;
   const visiblePersonalWorkouts = loadedWorkoutsStudentId === effectiveStudentId ? studentWorkouts : cachedSelectedWorkouts?.items || [];
   const workoutsPending = Boolean(effectiveStudentId) && !cachedSelectedWorkouts && (loadingWorkouts || loadedWorkoutsStudentId !== effectiveStudentId);
@@ -342,17 +368,18 @@ export default function WorkoutsPage() {
         </header>
 
         <div className="student-workouts-list">
-          {studentLoading ? (
-            <div className="student-loading">
-              <p className="student-home-kicker">Carregando treinos</p>
-              <p className="student-home-sub">Buscando suas rotinas.</p>
+          {studentWorkoutErrors.length > 0 && (
+            <div className="student-workouts-empty">
+              <p role="status">Não foi possível atualizar os treinos de {studentWorkoutErrors.join(' e ')}.</p>
+              <button type="button" className="button secondary" onClick={() => setWorkoutsAttempt((attempt) => attempt + 1)}>Tentar novamente</button>
             </div>
-          ) : studentItems.length ? (
+          )}
+          {studentItems.length ? (
             studentItems.map((item) => {
               if (item.kind === 'strength') {
                 const workout = item.data;
                 const completedToday = isCompletedToday(workout);
-                const intervalCount = Array.isArray(workout.intervalo) ? workout.intervalo.length : 0;
+                const duration = String(workout.duracao || '').trim();
                 const exerciseCount = Array.isArray(workout.treino) ? workout.treino.length : 0;
                 return (
                   <Link key={workout.id} href={`/workout/${workout.id}`} className="student-workout-card">
@@ -382,7 +409,7 @@ export default function WorkoutsPage() {
                       </div>
                       <div className="student-meta-item">
                         <IconTime />
-                        <span>{intervalCount ? `${intervalCount * 2} min` : 'Tempo livre'}</span>
+                        <span>{/^\d+$/.test(duration) ? `${duration} min` : duration || 'Sem duração prevista'}</span>
                       </div>
                     </div>
                   </Link>
@@ -427,7 +454,9 @@ export default function WorkoutsPage() {
                 </Link>
               );
             })
-          ) : (
+          ) : studentLoading || studentSyncing ? (
+            <p className="student-workouts-empty" role="status">Buscando suas rotinas…</p>
+          ) : studentWorkoutErrors.length ? null : (
             <div className="student-workouts-empty">
               <p>Nenhum treino encontrado.</p>
               <Link href="/chat" className="student-link">
@@ -453,7 +482,8 @@ export default function WorkoutsPage() {
         loadingStudents={loadingStudents}
         studentsError={dashboard.error}
         loadingWorkouts={workoutsPending}
-        workoutsError={workoutsError}
+        workoutsError={loadedWorkoutsStudentId === effectiveStudentId ? workoutsError : ''}
+        onRetryWorkouts={() => setWorkoutsAttempt((attempt) => attempt + 1)}
         feedbacks={recentFeedbacks}
         onAssistant={handleAssistantPrompt}
       />

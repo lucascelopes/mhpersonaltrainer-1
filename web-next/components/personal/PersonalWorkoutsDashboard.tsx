@@ -19,6 +19,7 @@ type Props = {
   studentsError: string | null;
   loadingWorkouts: boolean;
   workoutsError: string;
+  onRetryWorkouts: () => void;
   feedbacks: FeedbackItem[];
   onAssistant: (prompt: string) => void;
 };
@@ -60,6 +61,7 @@ export default function PersonalWorkoutsDashboard({
   studentsError,
   loadingWorkouts,
   workoutsError,
+  onRetryWorkouts,
   feedbacks,
   onAssistant,
 }: Props) {
@@ -116,7 +118,7 @@ export default function PersonalWorkoutsDashboard({
             </div>
             <div className="personal-workouts-student-copy">
               <strong>{selectedStudent?.nome || (loadingStudents ? 'Carregando alunos...' : 'Selecione um aluno')}</strong>
-              <span>{selectedStudent ? `${selectedStudent.treinosConcluidos ?? 0} treinos concluídos` : loadingStudents ? 'Buscando sua carteira no Firebase.' : 'Escolha uma pessoa para montar o plano.'}</span>
+              <span>{selectedStudent ? `${selectedStudent.treinosConcluidos ?? 0} treinos concluídos` : loadingStudents ? 'Buscando seus alunos.' : 'Escolha uma pessoa para montar o plano.'}</span>
             </div>
             <label className="sr-only" htmlFor="workouts-student-select">Trocar aluno</label>
             <select
@@ -137,7 +139,14 @@ export default function PersonalWorkoutsDashboard({
                 <p>{selectedStudent ? `Plano ativo de ${firstName}` : 'Organize os treinos programados ao longo da semana.'}</p>
               </div>
             </div>
-            <div className={`personal-workouts-week-grid${selectedStudent && !loadingWorkouts && !workoutsError ? '' : ' is-empty'}`}>
+            {selectedStudent && workoutsError && (
+              <div className="personal-workouts-week-empty" role="status">
+                <strong>{workoutsError}</strong>
+                {workouts.length > 0 && <span>Mostrando a última lista disponível.</span>}
+                <button type="button" className="button secondary" onClick={onRetryWorkouts}>Tentar novamente</button>
+              </div>
+            )}
+            <div className={`personal-workouts-week-grid${selectedStudent && !loadingWorkouts && (!workoutsError || workouts.length) ? '' : ' is-empty'}`}>
               {loadingStudents ? (
                 <div className="personal-workouts-week-empty" role="status">
                   <strong>Carregando alunos</strong>
@@ -153,12 +162,8 @@ export default function PersonalWorkoutsDashboard({
                   <strong>Carregando plano semanal</strong>
                   <span>Buscando os treinos de {firstName}.</span>
                 </div>
-              ) : selectedStudent && workoutsError ? (
-                <div className="personal-workouts-week-empty" role="alert">
-                  <strong>Não foi possível carregar os treinos</strong>
-                  <span>{workoutsError}</span>
-                </div>
-              ) : selectedStudent ? week.map(({ label, date, workout }) => (
+              ) : selectedStudent && workoutsError && !workouts.length ? null
+              : selectedStudent ? week.map(({ label, date, workout }) => (
                 <article key={label} className={`personal-workouts-day${workout ? '' : ' is-rest'}${date.toDateString() === new Date().toDateString() ? ' is-today' : ''}`}>
                   <small>{label}<em>{displayDate(date)}</em></small>
                   {workout ? (
@@ -197,8 +202,8 @@ export default function PersonalWorkoutsDashboard({
           <p className="personal-workouts-empty" role="alert">Não foi possível carregar os alunos. Atualize a página para tentar novamente.</p>
         ) : loadingWorkouts ? (
           <p className="personal-workouts-empty" role="status">Carregando os treinos do aluno...</p>
-        ) : selectedStudent && workoutsError ? (
-          <p className="personal-workouts-empty" role="alert">{workoutsError}</p>
+        ) : selectedStudent && workoutsError && !workouts.length ? (
+          <p className="personal-workouts-empty">Os treinos recentes estão indisponíveis.</p>
         ) : workouts.length ? (
           <div className="personal-workouts-recent-list">
             {workouts.slice(0, 4).map((workout) => (

@@ -27,6 +27,8 @@ Em 21/12/2026, a branch `codex/web-portal-improvements-20261221` iniciou a corre
 
 Para WEB-19, a gravação de treinos atribuídos agora usa um objeto por exercício para guardar suas séries. O SDK do Firestore rejeitou localmente a estrutura anterior com arrays aninhados diretamente e aceitou a nova em criação e atualização, sem enviar as operações. A leitura preserva a ordem das séries e aceita treinos antigos sem esse campo. O detalhe e a execução passaram a exibir os valores por série, e o editor mantém as séries alinhadas ao exercício ao editar, remover ou reordenar. Falta validar a gravação e a reabertura no navegador com personal e aluno.
 
+Na tela de Treinos, as listas já disponíveis são exibidas durante a atualização em segundo plano. A lista do aluno não informa que está vazia enquanto aguarda a resposta, e cada cartão usa a duração cadastrada. No painel do personal, o plano semanal e os treinos recentes usam a lista já disponível enquanto consultam o Firebase. Em Criar treino, o seletor permite usar as opções locais e confirma o vínculo ao salvar se a lista ainda estiver sendo verificada. A sessão de aluno no Edge local apresentou a lista e os cartões com a duração corrigida. Falta verificar a recuperação de falhas no navegador e o fluxo com uma sessão de personal.
+
 ## Achados confirmados
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |

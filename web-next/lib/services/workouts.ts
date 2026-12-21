@@ -880,6 +880,11 @@ const refreshAerobicWorkouts = (ownerUid: string, targetUid: string): Promise<Qu
   return request;
 };
 
+export function refreshAerobicWorkoutsNow(userId: string): Promise<QueryResult<AerobicWorkout[]>> {
+  const ownerUid = auth.currentUser?.uid;
+  return ownerUid ? refreshAerobicWorkouts(ownerUid, userId) : fetchAerobicWorkoutsFromServer(userId);
+}
+
 export async function fetchAerobicWorkouts(userId: string): Promise<QueryResult<AerobicWorkout[]>> {
   const ownerUid = auth.currentUser?.uid;
   if (!ownerUid) return fetchAerobicWorkoutsFromServer(userId);
