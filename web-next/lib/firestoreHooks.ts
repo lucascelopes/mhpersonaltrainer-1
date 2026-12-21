@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   collection,
   doc,
@@ -20,6 +20,19 @@ import { forgetCollection, forgetDocument, forgetPersistedCollection, getCachedC
 export type FirestorePath = (string | undefined | null)[];
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
 const USER_SCOPE_CHANGED_EVENT = 'mh-user-scope-changed';
+const OFFLINE_ERROR = new Error('Sem conexão. Reconecte-se para carregar os dados.');
+
+function subscribeToConnection(onChange: () => void) {
+  window.addEventListener('online', onChange);
+  window.addEventListener('offline', onChange);
+  return () => {
+    window.removeEventListener('online', onChange);
+    window.removeEventListener('offline', onChange);
+  };
+}
+
+const isOnline = () => navigator.onLine;
+const assumeOnline = () => true;
 
 const buildPath = (segments: FirestorePath) => {
   if (segments.some((segment) => segment === '' || segment === undefined || segment === null)) {
@@ -44,12 +57,13 @@ export const useCollectionData = <T extends DocumentData>(
 ) => {
   const { user } = useAuth();
   const ownerUid = user?.uid || '';
+  const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
   const currentQuery = useMemo(() => {
-    if (!pathKey) return null;
+    if (!ownerUid || !pathKey) return null;
     const ref = collection(db, ...(pathKey.split('/') as [string, ...string[]]));
     return constraints.length ? query(ref, ...constraints) : ref;
-  }, [pathKey, constraints]);
+  }, [ownerUid, pathKey, constraints]);
   type CollectionResult = {
     ownerUid: string;
     query: typeof currentQuery;
@@ -81,14 +95,16 @@ export const useCollectionData = <T extends DocumentData>(
       { includeMetadataChanges: true },
       (snapshot) => {
         if (!active) return;
-        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && snapshot.empty && cached === null) return;
-        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && snapshot.empty && cached?.length) return;
+        // SDK cache entries can form a partial list. Keep the last scoped, server-backed snapshot.
+        if (snapshot.metadata.fromCache) return;
         const items = snapshot.docs.map((docSnap) => ({
           id: docSnap.id,
           ...docSnap.data(),
         })) as unknown as T[];
-        rememberCollection(ownerUid, currentQuery, items);
-        if (constraints.length === 0) rememberPersistedCollection(ownerUid, pathKey, items);
+        if (!snapshot.metadata.hasPendingWrites) {
+          rememberCollection(ownerUid, currentQuery, items);
+          if (constraints.length === 0) rememberPersistedCollection(ownerUid, pathKey, items);
+        }
         setResult({ ownerUid, query: currentQuery, data: items, loading: false, error: null });
       },
       (err) => {
@@ -112,17 +128,18 @@ export const useCollectionData = <T extends DocumentData>(
       active = false;
       unsubscribe();
     };
-  }, [ownerUid, currentQuery]);
+  }, [ownerUid, currentQuery, pathKey, constraints.length]);
 
   const isCurrentPath = result.ownerUid === ownerUid && (
     currentQuery === null ? result.query === null : result.query !== null && queryEqual(result.query, currentQuery)
   );
   const currentCache = !isCurrentPath && currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
     (constraints.length === 0 ? getPersistedCollection(ownerUid, pathKey) : null)) as T[] | null : null;
+  const waiting = isCurrentPath ? result.loading : currentQuery !== null && currentCache === null;
   return {
     data: isCurrentPath ? result.data : currentCache || [],
-    loading: isCurrentPath ? result.loading : currentQuery !== null && currentCache === null,
-    error: isCurrentPath ? result.error : null,
+    loading: waiting && online,
+    error: (isCurrentPath ? result.error : null) || (waiting && !online ? OFFLINE_ERROR : null),
   };
 };
 
@@ -137,7 +154,8 @@ export const useCollectionCount = (
 export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => {
   const { user } = useAuth();
   const ownerUid = user?.uid || '';
-  const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
+  const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
+  const pathKey = useMemo(() => ownerUid ? buildPath(path).join('/') : '', [ownerUid, path]);
   type DocumentResult = {
     pathKey: string;
     ownerUid: string;
@@ -153,7 +171,7 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
   useEffect(() => {
     let active = true;
     const segments = buildPath(path);
-    if (segments.length < 2) {
+    if (!ownerUid || segments.length < 2) {
       setResult({ pathKey, ownerUid, data: null, loading: false, error: null });
       return () => {
         active = false;
@@ -170,10 +188,9 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
       { includeMetadataChanges: true },
       (snapshot) => {
         if (!active) return;
-        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && !snapshot.exists() && cached === null) return;
-        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && !snapshot.exists() && cached?.data) return;
+        if (snapshot.metadata.fromCache) return;
         const data = snapshot.exists() ? ({ id: snapshot.id, ...snapshot.data() } as unknown as T) : null;
-        rememberDocument(ownerUid, pathKey, data);
+        if (!snapshot.metadata.hasPendingWrites) rememberDocument(ownerUid, pathKey, data);
         setResult({
           pathKey,
           ownerUid,
@@ -204,10 +221,11 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
 
   const isCurrentPath = result.pathKey === pathKey && result.ownerUid === ownerUid;
   const currentCache = !isCurrentPath ? getCachedDocument(ownerUid, pathKey) : null;
+  const waiting = isCurrentPath ? result.loading : Boolean(pathKey && currentCache === null);
   return {
     data: isCurrentPath ? result.data : currentCache?.data as T | null ?? null,
-    loading: isCurrentPath ? result.loading : currentCache === null,
-    error: isCurrentPath ? result.error : null,
+    loading: waiting && online,
+    error: (isCurrentPath ? result.error : null) || (waiting && !online ? OFFLINE_ERROR : null),
   };
 };
 

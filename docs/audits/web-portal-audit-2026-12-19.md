@@ -59,6 +59,8 @@ Para WEB-14, o portal declara o tema claro no documento antes da execução de J
 
 Para WEB-06 e WEB-18, a tela inicial de sessão usa um aviso compacto. A atualização de último acesso e o preenchimento de código pendente deixaram de bloquear a abertura do portal. Os formulários de treino, avaliação e documentos mostram os alunos do cache da sessão e aceitam a lista de vínculos diretos assim que a primeira consulta online retorna. Ao salvar, consultam somente o cadastro do aluno escolhido para confirmar o vínculo. A lista completa continua atualizando os vínculos legados em segundo plano.
 
+As listas e detalhes que usam os hooks compartilhados preservam o último resultado confirmado da sessão quando o SDK retorna uma resposta provisória do cache interno. Gravações pendentes aparecem durante uma sessão online, mas só entram no cache do portal depois da confirmação. Uma primeira abertura sem conexão retorna um estado de erro recuperável. Os testes dos hooks simularam cache parcial, confirmação, consulta vazia, ausência de rede e retorno online. Um teste separado do SDK no emulador confirmou a entrega de uma resposta local vazia seguida da consulta online com dois registros e da atualização após remover um deles.
+
 ## Achados confirmados
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |
