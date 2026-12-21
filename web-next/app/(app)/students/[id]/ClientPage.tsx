@@ -3,7 +3,7 @@
 import { exportedRouteId } from '@/lib/exportedRouteId';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import AiInsightsPanel from '@/components/AiInsightsPanel';
@@ -14,10 +14,12 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from '@/lib/firebaseClient';
 import { getStorageErrorMessage } from '@/lib/services/firebaseErrors';
 import { firestoreService } from '@/lib/services/firestoreService';
+import styles from './page.module.css';
 
 interface StudentDoc {
   id: string;
   display_name?: string;
+  displayName?: string;
   email?: string;
   photo_url?: string;
   personal_photo_url?: string;
@@ -37,7 +39,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
   const pathname = usePathname();
   const router = useRouter();
   const studentId = exportedRouteId(pathname, '/students', params.id);
-  const { data, loading } = useDocumentData<StudentDoc>(['users', studentId]);
+  const { data, loading, error } = useDocumentData<StudentDoc>(['users', studentId]);
   const isPersonal = role === 'personal' || role === 'professor';
   const [personalPhotoFile, setPersonalPhotoFile] = useState<File | null>(null);
   const [personalPhotoPreview, setPersonalPhotoPreview] = useState<string | null>(null);
@@ -48,14 +50,19 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
   const [actionLoading, setActionLoading] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
+  const actionsId = useId();
+  const actionsButton = useRef<HTMLButtonElement>(null);
 
-  const name = data?.display_name || data?.email?.split('@')[0] || 'Aluno';
+  const name = data?.display_name?.trim() || data?.displayName?.trim() || data?.email?.split('@')[0] || 'Aluno';
   const suspended = data?.acessoSuspenso;
   const status = suspended === true || suspended === 'true' || suspended === 1 ? 'inativo' : 'ativo';
   const createdAt = data?.alunoDesde ?? data?.created_time;
   const lastActive = data?.last_active_time;
   const personalPhotoUrl = data?.personal_photo_url;
   const personalPhotoDisplay = personalPhotoPreview || personalPhotoUrl || '';
+  const profilePhoto = personalPhotoUrl || data?.photo_url;
+  const studentQuery = `studentId=${encodeURIComponent(studentId)}`;
+  const statusLabel = status === 'ativo' ? 'Ativo' : 'Inativo';
 
   const handleOpenChat = async () => {
     if (!user?.uid || !data) return;
@@ -76,7 +83,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
     if (!isPersonal || !user?.uid || !data) return;
     const isInactive = status === 'inativo';
     if (!isInactive) {
-      const confirmed = window.confirm('Deseja desativar este aluno? Ele nao acessara o app.');
+      const confirmed = window.confirm('Desativar o acesso deste aluno ao MHPersonal?');
       if (!confirmed) return;
     }
     setActionLoading(true);
@@ -103,9 +110,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
 
   const handleRemoveStudent = async () => {
     if (!isPersonal || !user?.uid || !data) return;
-    const confirmed = window.confirm(
-      'Deseja excluir este aluno da sua lista? A conta dele continuara ativa.'
-    );
+    const confirmed = window.confirm('Remover este aluno da sua lista? A conta dele continuará ativa.');
     if (!confirmed) return;
     setActionLoading(true);
     setActionError('');
@@ -181,175 +186,122 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
   };
 
   return (
-    <PageShell
-      title={name}
-      description="Informacoes do aluno e atalhos rapidos."
-      breadcrumbs={[{ label: 'Alunos', href: '/students' }]}
-    >
-      {loading && (
-        <div className="card">
-          <p className="subtle">Carregando...</p>
-        </div>
-      )}
+    <PageShell title="Ficha do aluno" breadcrumbs={[{ label: 'Alunos', href: '/students' }]}>
+      {loading && <div className="card"><p className="subtle" role="status">Buscando a ficha…</p></div>}
       {!loading && !data && (
         <div className="card">
-          <p className="subtle">Aluno nao encontrado.</p>
+          <p className="subtle" role={error ? 'alert' : 'status'}>
+            {error ? 'Não foi possível abrir a ficha. Volte à lista de alunos e tente novamente.' : 'Aluno não encontrado.'}
+          </p>
         </div>
       )}
       {!loading && data && (
-        <div className="student-profile">
-          <div className="portal-card portal-card--highlight student-profile-hero">
-            <div className="student-profile-hero-main">
-              <div className="student-profile-avatar-stack">
-                <div className="student-profile-avatar is-student">
-                  {data.photo_url ? (
-                    <img src={data.photo_url} alt={name} />
-                  ) : (
-                    <span>{name.charAt(0).toUpperCase()}</span>
-                  )}
-                </div>
-                <div className="student-profile-avatar is-personal">
-                  {personalPhotoDisplay ? (
-                    <img src={personalPhotoDisplay} alt={`${name} personalizado`} />
-                  ) : (
-                    <span>{name.charAt(0).toUpperCase()}</span>
-                  )}
-                </div>
+        <div className={`student-profile ${styles.profile}`}>
+          <section className={`portal-card ${styles.overview}`} aria-labelledby="student-name">
+            <div className={styles.identity}>
+              <div className={styles.avatar} aria-hidden="true">
+                {profilePhoto ? <img src={profilePhoto} alt="" /> : name.charAt(0).toUpperCase()}
               </div>
-              <div className="student-profile-identity">
-                <div className="student-profile-title-row">
-                  <p className="pill">Aluno</p>
-                  <span className={`students-status is-${status}`}>{status}</span>
-                  {data.codigoPersonal && (
-                    <span className="portal-tag">Personal {String(data.codigoPersonal)}</span>
-                  )}
+              <div className={styles.identityText}>
+                <h2 id="student-name">{name}</h2>
+                <div className={styles.status}>
+                  <span className={`students-status is-${status}`}>{statusLabel}</span>
+                  {data.codigoPersonal && <span className="subtle">Personal {String(data.codigoPersonal)}</span>}
                 </div>
-                <h2>{name}</h2>
-                <p className="subtle">{data.email || 'Email nao informado'}</p>
-                <div className="student-profile-avatar-legend">
-                  <span className="student-profile-avatar-dot is-personal">Personal</span>
-                  <span className="student-profile-avatar-dot is-student">Aluno real</span>
-                </div>
+                {data.email && <p className="subtle">{data.email}</p>}
               </div>
-              <div className="student-profile-hero-actions">
-                <Link
-                  href={`/workout/create?studentId=${studentId}`}
-                  className="button"
-                >
-                  Adicionar treino
-                </Link>
-                <Link href={`/evaluations/create?studentId=${encodeURIComponent(studentId)}`} className="button secondary">
-                  Nova avaliação
-                </Link>
-                {isPersonal && (
-                  <button type="button" className="button secondary" onClick={handleOpenChat}>
-                    Abrir chat
-                  </button>
-                )}
-                {isPersonal && (
-                  <div className="student-profile-actions-menu">
+            </div>
+            <div className={styles.actions}>
+              <Link href={`/workout/create?${studentQuery}`} className="button">Criar treino</Link>
+              <Link href={`/evaluations/create?${studentQuery}`} className="button secondary">Nova avaliação</Link>
+              {isPersonal && (
+                <>
+                  <button type="button" className="button secondary" onClick={handleOpenChat}>Conversar</button>
+                  <div className="student-profile-actions-menu" onKeyDown={(event) => {
+                    if (event.key === 'Escape' && actionMenuOpen) {
+                      setActionMenuOpen(false);
+                      actionsButton.current?.focus();
+                    }
+                  }}>
                     <button
+                      ref={actionsButton}
                       type="button"
                       className="button ghost"
+                      aria-controls={actionsId}
+                      aria-expanded={actionMenuOpen}
+                      disabled={actionLoading}
                       onClick={() => setActionMenuOpen((prev) => !prev)}
                     >
-                      Acoes
+                      Mais ações
                     </button>
-                    {actionMenuOpen && (
-                      <div className="student-profile-actions-popover">
-                        <button
-                          type="button"
-                          className={`button ghost sm ${
-                            status === 'inativo' ? 'is-success' : 'is-warning'
-                          }`}
-                          onClick={() => {
-                            setActionMenuOpen(false);
-                            handleToggleStatus();
-                          }}
-                          disabled={actionLoading}
-                        >
-                          {actionLoading ? 'Salvando...' : status === 'inativo' ? 'Ativar' : 'Desativar'}
-                        </button>
-                        <button
-                          type="button"
-                          className="button ghost sm is-danger"
-                          onClick={() => {
-                            setActionMenuOpen(false);
-                            handleRemoveStudent();
-                          }}
-                          disabled={actionLoading}
-                        >
-                          Excluir
-                        </button>
-                      </div>
-                    )}
+                    <div id={actionsId} className={`student-profile-actions-popover ${styles.popover}`} hidden={!actionMenuOpen}>
+                      <button
+                        type="button"
+                        className={`button ghost sm ${status === 'inativo' ? 'is-success' : 'is-warning'}`}
+                        onClick={() => {
+                          setActionMenuOpen(false);
+                          actionsButton.current?.focus();
+                          void handleToggleStatus();
+                        }}
+                      >
+                        {status === 'inativo' ? 'Reativar aluno' : 'Desativar acesso'}
+                      </button>
+                      <button
+                        type="button"
+                        className="button ghost sm is-danger"
+                        onClick={() => {
+                          setActionMenuOpen(false);
+                          actionsButton.current?.focus();
+                          void handleRemoveStudent();
+                        }}
+                      >
+                        Remover da lista
+                      </button>
+                    </div>
                   </div>
-                )}
-                {(actionMessage || actionError) && (
-                  <span className={`student-profile-action-feedback ${actionError ? 'is-error' : ''}`}>
-                    {actionError || actionMessage}
-                  </span>
-                )}
-              </div>
+                </>
+              )}
             </div>
-            <div className="student-profile-hero-metrics">
-              <div className="student-profile-metric">
-                <span>Telefone</span>
-                <strong>{data.phone_number || '-'}</strong>
-              </div>
-              <div className="student-profile-metric">
-                <span>Cidade</span>
-                <strong>
-                  {[data.cidade, data.estado].filter(Boolean).join(' / ') || '-'}
-                </strong>
-              </div>
-              <div className="student-profile-metric">
-                <span>Objetivo</span>
-                <strong>{data.objetivoNoApp || '-'}</strong>
-              </div>
-              <div className="student-profile-metric">
-                <span>Aluno desde</span>
-                <strong>{formatDate(createdAt)}</strong>
-              </div>
-              <div className="student-profile-metric">
-                <span>Ultimo acesso</span>
-                <strong>{formatDate(lastActive)}</strong>
-              </div>
-              <div className="student-profile-metric">
-                <span>UID do aluno</span>
-                <strong>{studentId}</strong>
-              </div>
-            </div>
-          </div>
+            {actionLoading && <p className="subtle" role="status">Atualizando a ficha…</p>}
+            {(actionMessage || actionError) && (
+              <p className={`student-profile-action-feedback ${actionError ? 'is-error' : ''}`} role={actionError ? 'alert' : 'status'}>
+                {actionError || actionMessage}
+              </p>
+            )}
+            <dl className={styles.metrics}>
+              <div><dt>Telefone</dt><dd>{data.phone_number || '—'}</dd></div>
+              <div><dt>Cidade</dt><dd>{[data.cidade, data.estado].filter(Boolean).join(' / ') || '—'}</dd></div>
+              <div><dt>Objetivo</dt><dd>{data.objetivoNoApp || '—'}</dd></div>
+              <div><dt>Aluno desde</dt><dd>{formatDate(createdAt)}</dd></div>
+              <div><dt>Último acesso</dt><dd>{formatDate(lastActive)}</dd></div>
+            </dl>
+          </section>
 
           <div className="student-profile-grid">
             <div className="student-profile-main">
               <div className="portal-card student-profile-card student-profile-actions-card">
                 <div className="student-profile-section-header">
                   <div>
-                    <h3>Operacoes do aluno</h3>
-                    <p className="subtle">
-                      Treinos, avaliacoes, documentos e insights para evoluir o aluno.
-                    </p>
+                    <h3>Acompanhamento</h3>
                   </div>
                 </div>
                 <div className="student-profile-actions-grid">
                   <Link
-                    href={`/workouts?studentId=${studentId}`}
+                    href={`/workouts?${studentQuery}`}
                     className="student-profile-action"
                   >
                     Treinos do aluno
-                    <span>Veja rotina ativa e historico.</span>
+                    <span>Rotinas ativas e histórico.</span>
                   </Link>
-                  <Link href="/evaluations" className="student-profile-action">
-                    Avaliacoes
-                    <span>Acesse o historico e status.</span>
+                  <Link href={`/evaluations?${studentQuery}`} className="student-profile-action">
+                    Avaliações
+                    <span>Histórico e situação das avaliações.</span>
                   </Link>
-                  <Link href={`/documents?studentId=${encodeURIComponent(studentId)}`} className="student-profile-action">
+                  <Link href={`/documents?${studentQuery}`} className="student-profile-action">
                     Documentos
                     <span>Arquivos, laudos e anexos.</span>
                   </Link>
-                  <Link href={`/progress?studentId=${encodeURIComponent(studentId)}`} className="student-profile-action">
+                  <Link href={`/progress?${studentQuery}`} className="student-profile-action">
                     Progresso
                     <span>Treinos praticados, avaliações e medidas.</span>
                   </Link>
@@ -456,32 +408,10 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
                 {personalPhotoSuccess && <p className="student-profile-success">{personalPhotoSuccess}</p>}
               </div>
 
-              <div className="portal-card student-profile-card student-profile-summary-card">
-                <div className="student-profile-section-header">
-                  <div>
-                    <h3>Resumo rapido</h3>
-                    <p className="subtle">Informacoes chave para acompanhar o aluno.</p>
-                  </div>
-                </div>
-                <div className="student-profile-summary-grid">
-                  <div>
-                    <span>Status</span>
-                    <strong className={`students-status is-${status}`}>{status}</strong>
-                  </div>
-                  <div>
-                    <span>Aluno desde</span>
-                    <strong>{formatDate(createdAt)}</strong>
-                  </div>
-                  <div>
-                    <span>Ultimo acesso</span>
-                    <strong>{formatDate(lastActive)}</strong>
-                  </div>
-                  <div>
-                    <span>Objetivo</span>
-                    <strong>{data.objetivoNoApp || '-'}</strong>
-                  </div>
-                </div>
-              </div>
+              <details className={`portal-card ${styles.technical}`}>
+                <summary>Identificador do aluno</summary>
+                <p><code>{studentId}</code></p>
+              </details>
             </div>
           </div>
         </div>

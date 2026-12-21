@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
@@ -14,6 +14,7 @@ import {
   getEvaluationTypeLabel,
 } from '@/lib/services/evaluations';
 import { getEvaluationDate, resolveEvaluationStatus } from '@/lib/evaluationStatus';
+import { confirmLinkedStudent } from '@/lib/services/firestoreService';
 import type { EvaluationType } from '@/lib/types/evaluation';
 import styles from './evaluationMobile.module.css';
 
@@ -84,7 +85,22 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
   const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '', true);
   const [pickedStudentId, setPickedStudentId] = useState<string | null>(null);
   const requestedStudentId = pickedStudentId ?? params.get('studentId') ?? '';
-  const selectedStudent = roster.students.find((student) => student.id === requestedStudentId);
+  const personalId = isPersonal ? user?.uid || '' : '';
+  const [confirmedStudent, setConfirmedStudent] = useState<{ personalId: string; id: string; nome: string } | null>(null);
+  const rosterStudent = roster.students.find((student) => student.id === requestedStudentId);
+  const selectedStudent = rosterStudent ??
+    (confirmedStudent?.personalId === personalId && confirmedStudent.id === requestedStudentId ? confirmedStudent : null);
+
+  useEffect(() => {
+    if (!personalId || !requestedStudentId || rosterStudent) return;
+    let active = true;
+    confirmLinkedStudent(personalId, requestedStudentId).then((student) => {
+      if (active && student) setConfirmedStudent({ personalId, ...student });
+    }).catch(() => {
+      // The roster can still complete the selection or display its retry control.
+    });
+    return () => { active = false; };
+  }, [personalId, requestedStudentId, rosterStudent]);
   const adminTarget = params.get('studentId')?.trim();
   const hasAdminTarget = isAdmin && adminTarget && !adminTarget.includes('/');
   const userId = isPersonal ? selectedStudent?.id || ''
@@ -251,9 +267,10 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
                   className="workout-input"
                   value={selectedStudent?.id || ''}
                   onChange={(event) => setPickedStudentId(event.target.value)}
-                  disabled={!roster.students.length}
+                  disabled={!selectedStudent && !roster.students.length}
                 >
                   <option value="">Selecione um aluno</option>
+                  {selectedStudent && !rosterStudent && <option value={selectedStudent.id}>{selectedStudent.nome}</option>}
                   {roster.students.map((student) => <option value={student.id} key={student.id}>{student.nome}{student.email ? ` · ${student.email}` : ''}</option>)}
                 </select>
               </label>
