@@ -26,7 +26,7 @@ interface StudentDoc {
   alunoDesde?: any;
   created_time?: any;
   last_active_time?: any;
-  acessoSuspenso?: boolean;
+  acessoSuspenso?: boolean | string | number;
   codigoPersonal?: string | number;
 }
 
@@ -52,7 +52,8 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
   const [actionError, setActionError] = useState('');
 
   const name = data?.display_name || data?.email?.split('@')[0] || 'Aluno';
-  const status = data?.acessoSuspenso ? 'inativo' : 'ativo';
+  const suspended = data?.acessoSuspenso;
+  const status = suspended === true || suspended === 'true' || suspended === 1 ? 'inativo' : 'ativo';
   const createdAt = data?.alunoDesde ?? data?.created_time;
   const lastActive = data?.last_active_time;
   const personalPhotoUrl = data?.personal_photo_url;

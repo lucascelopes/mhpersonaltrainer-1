@@ -29,6 +29,12 @@ type PersonalStudentsDashboardProps = {
   onCopyLink: () => void;
   onCopyMessage: () => void;
   feedback: string;
+  actionId: string;
+  actionMessage: string;
+  actionError: string;
+  onToggleStatus: (student: PersonalStudentRow) => void;
+  loadError: string | null;
+  onRetry: () => void;
 };
 
 type Filter = 'todos' | 'ativos' | 'atencao' | 'novos';
@@ -39,11 +45,11 @@ function getInitials(value?: string | null) {
 }
 
 function formatActivity(value?: Date) {
-  if (!value) return 'Sem treino registrado';
+  if (!value) return 'Sem acesso registrado';
   const days = Math.max(0, Math.floor((Date.now() - value.getTime()) / 86400000));
-  if (days === 0) return 'Treino concluído hoje';
-  if (days === 1) return 'Treino concluído ontem';
-  return `Último treino há ${days} dias`;
+  if (days === 0) return 'Hoje';
+  if (days === 1) return 'Ontem';
+  return `Há ${days} dias`;
 }
 
 function statusFor(student: PersonalStudentRow) {
@@ -67,6 +73,12 @@ export default function PersonalStudentsDashboard({
   onCopyLink,
   onCopyMessage,
   feedback,
+  actionId,
+  actionMessage,
+  actionError,
+  onToggleStatus,
+  loadError,
+  onRetry,
 }: PersonalStudentsDashboardProps) {
   const [filter, setFilter] = useState<Filter>('todos');
   const visibleStudents = useMemo(() => {
@@ -134,28 +146,52 @@ export default function PersonalStudentsDashboard({
                 </button>
               ))}
             </div>
-            {loading ? <p className="personal-students-loading">Carregando alunos...</p> : visibleStudents.length ? (
+            {loadError && (
+              <div className="personal-students-action-feedback">
+                <p role="alert">{loadError}</p>
+                <button type="button" className="button secondary" onClick={onRetry}>Atualizar lista</button>
+              </div>
+            )}
+            {actionError && <p className="personal-students-action-feedback" role="alert">{actionError}</p>}
+            {actionMessage && <p className="personal-students-action-feedback" role="status">{actionMessage}</p>}
+            {loading && !students.length ? <p className="personal-students-loading" role="status">Buscando alunos…</p> : visibleStudents.length ? (
               <div className="personal-students-table" role="table" aria-label="Lista de alunos">
-                <div className="personal-students-table-header" role="row"><span>Aluno</span><span>Plano atual</span><span>Última atividade</span><span>Status</span></div>
+                <div className="personal-students-table-header" role="row">
+                  <span role="columnheader">Aluno</span><span role="columnheader">Último acesso</span><span role="columnheader">Status e ações</span>
+                </div>
                 {visibleStudents.map((student) => {
                   const status = statusFor(student);
                   return (
-                    <Link
-                      href={`/students/${student.id}`}
-                      key={student.id}
-                      className="personal-students-row"
-                      role="row"
-                      aria-label={`Ver ficha de ${student.name}`}
-                    >
-                      <span className="personal-students-person"><i>{student.photoUrl ? <img src={student.photoUrl} alt="" /> : getInitials(student.name)}</i><em><strong>{student.name}</strong><small>{student.email || 'Aluno MH Personal'}</small></em></span>
-                      <span className="personal-students-plan"><span className="personal-students-row-label">Plano atual</span><strong>Plano não informado</strong><small>Consulte o perfil do aluno</small></span>
-                      <span className="personal-students-activity"><span className="personal-students-row-label">Última atividade</span><strong>{student.lastActive ? 'Último treino registrado' : 'Sem atividade'}</strong><small>{formatActivity(student.lastActive)}</small></span>
-                      <span className={`personal-students-status is-${status.tone}`} aria-label={`Status: ${status.label}`}>{status.label}</span>
-                    </Link>
+                    <div key={student.id} className="personal-students-row" role="row">
+                      <div role="cell">
+                        <Link href={`/students/${student.id}`} className="personal-students-person" aria-label={`Ver ficha de ${student.name}`}>
+                          <i>{student.photoUrl ? <img src={student.photoUrl} alt="" /> : getInitials(student.name)}</i>
+                          <em><strong>{student.name}</strong><small>{student.email}</small></em>
+                        </Link>
+                      </div>
+                      <span role="cell" className="personal-students-activity">
+                        <span className="personal-students-row-label">Último acesso</span>
+                        <strong>{formatActivity(student.lastActive)}</strong>
+                      </span>
+                      <div className="personal-students-row-actions" role="cell">
+                        <span className={`personal-students-status is-${status.tone}`}>{status.label}</span>
+                        {student.status !== 'pendente' && (
+                          <button
+                            type="button"
+                            className="button secondary sm"
+                            aria-label={`${student.status === 'inativo' ? 'Reativar' : 'Desativar'} ${student.name}`}
+                            disabled={Boolean(actionId)}
+                            onClick={() => onToggleStatus(student)}
+                          >
+                            {actionId === student.id ? 'Salvando…' : student.status === 'inativo' ? 'Reativar' : 'Desativar'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
-            ) : (
+            ) : !loadError && (
               <div className="personal-students-empty"><strong>Nenhum aluno encontrado.</strong><span>{totalSafe ? 'Ajuste a busca ou o filtro para ver os alunos da sua equipe.' : 'Use o convite ao lado para trazer o primeiro aluno para a sua equipe.'}</span></div>
             )}
           </article>
@@ -173,9 +209,9 @@ export default function PersonalStudentsDashboard({
         </section>
 
         <section className="personal-students-insights">
-          <div className="personal-students-chart-copy"><h2>Último treino registrado</h2><p>Distribuição dos registros mais recentes nesta semana.</p></div>
-          <div className="personal-students-chart" role="img" aria-label="Últimos registros de treino por dia nesta semana">
-            {maxActivity ? activityByDay.map((day) => <div key={day.label}><i style={{ height: `${day.count ? Math.max(12, (day.count / maxActivity) * 92) : 0}%` }} /><span>{day.label}</span><small>{day.count || ''}</small></div>) : <div className="personal-students-chart-empty">Sem registros de treino nesta semana.</div>}
+          <div className="personal-students-chart-copy"><h2>Último acesso dos alunos</h2><p>Distribuição dos acessos mais recentes nesta semana.</p></div>
+          <div className="personal-students-chart" role="img" aria-label="Últimos acessos por dia nesta semana">
+            {maxActivity ? activityByDay.map((day) => <div key={day.label}><i style={{ height: `${day.count ? Math.max(12, (day.count / maxActivity) * 92) : 0}%` }} /><span>{day.label}</span><small>{day.count || ''}</small></div>) : <div className="personal-students-chart-empty">Sem acessos registrados nesta semana.</div>}
           </div>
           <div className="personal-students-observations"><h2>Principais observações</h2><p>{activeSafe ? `${activeSafe} ${activeSafe === 1 ? 'aluno segue' : 'alunos seguem'} em acompanhamento ativo.` : 'Convide seu primeiro aluno para iniciar a carteira.'}</p><p>{attentionSafe ? `${attentionSafe} ${attentionSafe === 1 ? 'aluno precisa' : 'alunos precisam'} de uma ação sua.` : 'Nenhuma pendência de retorno no momento.'}</p></div>
         </section>

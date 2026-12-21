@@ -2272,11 +2272,11 @@ export default function StudentsPage() {
     setOpenActionId((prev) => (prev === studentId ? null : studentId));
   };
 
-  const handleToggleStatus = async (student: StudentCard) => {
-    if (!isPersonal || !user?.uid) return;
+  const handleToggleStatus = async (student: Pick<StudentCard, 'id' | 'name' | 'status'>) => {
+    if (!isPersonal || !user?.uid || actionId) return;
     const isInactive = student.status?.toLowerCase() === 'inativo';
     if (!isInactive) {
-      const confirmed = window.confirm('Deseja desativar este aluno? Ele nao acessara o app.');
+      const confirmed = window.confirm(`Desativar o acesso de ${student.name}? O vínculo é mantido e você poderá reativá-lo depois.`);
       if (!confirmed) return;
     }
     setActionId(student.id);
@@ -2292,12 +2292,11 @@ export default function StudentsPage() {
           personalName: user.displayName,
         }
       );
-      setActionMessage(isInactive ? 'Aluno ativado.' : 'Aluno desativado.');
+      setActionMessage(isInactive ? `Acesso de ${student.name} reativado.` : `Acesso de ${student.name} desativado.`);
     } catch (error: any) {
       setActionError(error?.message || 'Erro ao atualizar status.');
     } finally {
       setActionId('');
-      window.setTimeout(() => setActionMessage(''), 2000);
     }
   };
 
@@ -2379,6 +2378,12 @@ export default function StudentsPage() {
         onCopyLink={() => handleCopyInvite(inviteLink, 'Link copiado!')}
         onCopyMessage={() => handleCopyInvite(inviteMessage, 'Mensagem copiada!')}
         feedback={inviteFeedback}
+        actionId={actionId}
+        actionError={actionError}
+        actionMessage={actionMessage}
+        onToggleStatus={handleToggleStatus}
+        loadError={dashboard.error}
+        onRetry={() => void dashboard.refresh()}
       />
     );
   }

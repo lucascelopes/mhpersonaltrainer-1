@@ -277,6 +277,7 @@ async function setPersonalStudentStatus(data, context) {
       throw new functions.https.HttpsError('permission-denied', 'Este aluno não está vinculado a esta conta.');
     }
     transaction.update(studentRef, { acessoSuspenso: !data.active });
+    transaction.update(ownerRef, { inviteRosterVersion: FieldValue.increment(1) });
   });
   return { updated: true, active: data.active };
 }

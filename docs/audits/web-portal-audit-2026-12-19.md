@@ -155,15 +155,17 @@ Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite,
 | Administrador | Registrar devolutiva em outra avaliação fictícia que já havia sido respondida | O painel mostrou a devolutiva gravada e o status **Concluída**. |
 | Personal e aluno | Criar rotina de cárdio com duas atividades, editar a duração e abrir a rotina pelo cartão em Treinos | O personal registrou aquecimento, intensidade, duração, volta à calma e observação. A tela de cárdio do aluno recebeu a nova rotina e a alteração de duração sem recarregar. A rotina abriu pelo cartão de Treinos e a tela de 390 px não apresentou rolagem horizontal. O aplicativo instalado não foi testado. |
 | Administrador | Aplicar o UID do aluno fictício no cárdio, abrir a rotina e seu editor | A lista mostrou a rotina do aluno selecionado e o editor abriu com a duração de 22 minutos já gravada pelo personal. Nenhuma edição foi salva pelo administrador nesse teste. |
+| Personal e aluno | Desativar um aluno vinculado pela lista, abrir o filtro **Inativos** e reativar | A sessão já aberta do aluno mostrou o aviso de suspensão e recuperou o painel após a reativação, sem novo login. Os filtros e contadores foram atualizados. Um cadastro fictício vinculado apenas pelo código também foi reativado em largura de celular e permaneceu na lista **Ativos** após recarregar. |
 
-O ambiente desta etapa cobre autenticação por e-mail, Firestore e Storage. O teste não incluiu OAuth, Cloud Functions, Stripe, notificações enviadas ou comunicação externa. As consultas de vínculos legados que dependem de Functions emitiram um aviso, e o aluno fictício foi carregado pelo vínculo direto do Firestore.
+O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local
 
 Na raiz do repositório, com o Firebase CLI e Java disponíveis:
 
 ```powershell
-firebase --project demo-mhportal-qa --config firebase.qa.json emulators:start --only auth,firestore,storage
+npm ci --prefix firebase/custom_cloud_functions
+firebase --project demo-mhportal-qa --config firebase.qa.json emulators:start --only auth,firestore,storage,functions
 ```
 
 Em outro PowerShell, também na raiz, com as dependências de `web-next` instaladas:
