@@ -3,10 +3,13 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
-import { usePersonalStudentOptions } from '@/lib/hooks/usePersonalStudentOptions';
+import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
+import { db } from '@/lib/firebaseClient';
+import { confirmLinkedStudent } from '@/lib/services/firestoreService';
 import { askWebAssistant } from '@/lib/services/ai';
 import { createUserWorkout, fetchAvailableExercises } from '@/lib/services/workouts';
 import {
@@ -98,18 +101,19 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
 
 const parseExerciseLine = (line: string) => {
   const trimmed = line.trim();
-  const parts = trimmed.split('-').map((part) => part.trim()).filter(Boolean);
+  const normalized = normalizeText(trimmed);
+  const parts = trimmed.split(/\s+[-–—]\s+/).filter(Boolean);
   const name = parts[0] || trimmed;
   let series = 3;
-  let reps = 12;
+  let reps = '12';
   let rest = 60;
   let carga = 0;
 
-  const seriesMatch = trimmed.match(/(\d+)\s*(?:series|s[ei]ries)/i);
+  const seriesMatch = normalized.match(/(\d+)\s*series\b/);
   if (seriesMatch) series = Number(seriesMatch[1]);
 
-  const repsMatch = trimmed.match(/(\d+)\s*(?:reps?|repeti[cВ]oes)/i);
-  if (repsMatch) reps = Number(repsMatch[1]);
+  const repsMatch = normalized.match(/(\d+(?:\s*[-–]\s*\d+)?)\s*(?:reps?|repeticoes)\b/);
+  if (repsMatch) reps = repsMatch[1].trim();
 
   const restMatch =
     trimmed.match(/descanso\s*(\d+)/i) ||
@@ -123,10 +127,10 @@ const parseExerciseLine = (line: string) => {
     carga = Number(String(cargaMatch[1]).replace(',', '.'));
   }
 
-  const compactMatch = trimmed.match(/(\d+)\s*x\s*(\d+)/i);
+  const compactMatch = normalized.match(/(\d+)\s*(?:[x×]|series\s+de)\s*(\d+(?:\s*[-–]\s*\d+)?)/);
   if (compactMatch) {
     series = Number(compactMatch[1]);
-    reps = Number(compactMatch[2]);
+    reps = compactMatch[2].trim();
   }
 
   return { name, series, reps, rest, carga };
@@ -194,9 +198,6 @@ const buildWorkoutItemsFromLines = (lines: string[], catalog?: Exercise[]) => {
     return {
       ...item,
       name: match?.nomeDoTreino || item.name,
-      series: toMetricString(match?.seriesRep, item.series),
-      carga: toMetricString(match?.carga, item.carga),
-      rest: toMetricString(match?.intervalo, item.rest),
     };
   });
 };
@@ -253,9 +254,7 @@ const buildWorkoutPayload = async (workout: AssistantWorkout | WorkoutDraft) => 
     return {
       ...item,
       name: match?.nomeDoTreino || item.name,
-      series: toMetricString(match?.seriesRep, item.series),
-      carga: toMetricString(match?.carga, item.carga),
-      rest: toMetricString(match?.intervalo, item.rest),
+      series: String(Math.min(30, Math.max(1, Number.parseInt(item.series, 10) || 1))),
       videoUrl: resolveExerciseVideo(match),
     };
   });
@@ -267,13 +266,18 @@ const buildWorkoutPayload = async (workout: AssistantWorkout | WorkoutDraft) => 
     repeticoes: resolved.map((item) => item.reps),
     carga: resolved.map((item) => item.carga),
     intervalo: resolved.map((item) => item.rest),
+    seriesValues: resolved.map((item) => Array.from({ length: Number(item.series) }, () => ({
+      reps: item.reps,
+      load: item.carga,
+      interval: item.rest,
+    }))),
     videoUrls: resolved.map((item) => item.videoUrl),
     arquivos: false,
   };
 };
 
 const buildWorkoutRoute = (workoutId: string, studentId?: string) =>
-  studentId ? `/workout/${workoutId}?studentId=${studentId}` : `/workout/${workoutId}`;
+  `/workout/${encodeURIComponent(workoutId)}${studentId ? `?studentId=${encodeURIComponent(studentId)}` : ''}`;
 
 const buildLocalSuggestions = (params: {
   usage: AssistantUsageItem[];
@@ -324,12 +328,13 @@ function AiAssistantContent() {
   const [error, setError] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [workoutRecipients, setWorkoutRecipients] = useState<Record<string, string>>({});
   const [studentGoal, setStudentGoal] = useState('');
   const [evaluationType, setEvaluationType] = useState('nenhuma');
   const [workoutDrafts, setWorkoutDrafts] = useState<Record<string, WorkoutDraft>>({});
   const [editingWorkoutId, setEditingWorkoutId] = useState<string | null>(null);
   const [creatingWorkoutId, setCreatingWorkoutId] = useState<string | null>(null);
+  const savingWorkout = useRef(false);
   const [workoutErrors, setWorkoutErrors] = useState<Record<string, string>>({});
   const [availableExercises, setAvailableExercises] = useState<Exercise[]>([]);
   const [exerciseSearch, setExerciseSearch] = useState('');
@@ -338,16 +343,11 @@ function AiAssistantContent() {
   const [exerciseLoadError, setExerciseLoadError] = useState('');
   const [showExerciseModal, setShowExerciseModal] = useState(false);
   const [exerciseTargetId, setExerciseTargetId] = useState<string | null>(null);
-  const isPersonal = role === 'personal' || role === 'professor' || role === 'admin';
+  const isTrainer = role === 'personal' || role === 'professor';
+  const isAdmin = role === 'admin';
+  const isPersonal = isTrainer || isAdmin;
   const [usageHistory, setUsageHistory] = useState<AssistantUsageItem[]>([]);
-  const students = usePersonalStudentOptions(user?.uid || '', isPersonal);
-  const selectedStudent = useMemo(
-    () =>
-      students.find((student) => (student.uid || student.id) === selectedStudentId) ||
-      students.find((student) => student.id === selectedStudentId) ||
-      null,
-    [students, selectedStudentId]
-  );
+  const roster = usePersonalStudentRoster(isTrainer ? user?.uid || '' : '', true);
 
   useEffect(() => {
     if (presetPrompt) {
@@ -382,11 +382,6 @@ function AiAssistantContent() {
     return () => window.clearTimeout(timer);
   }, [copyMessage]);
 
-  useEffect(() => {
-    if (students.length && !students.some((student) => (student.uid || student.id) === selectedStudentId)) {
-      setSelectedStudentId(students[0].uid || students[0].id);
-    }
-  }, [selectedStudentId, students]);
 
   const loadExercises = async (setLoading = true) => {
     if (setLoading) {
@@ -678,12 +673,10 @@ function AiAssistantContent() {
     answerId: string,
     workout: AssistantWorkout | WorkoutDraft
   ) => {
-    if (!user?.uid) return;
-    const targetUserId = isPersonal
-      ? selectedStudent?.uid || selectedStudent?.id || selectedStudentId
-      : user.uid;
+    if (!user?.uid || savingWorkout.current) return;
+    const targetUserId = isPersonal ? workoutRecipients[answerId]?.trim() : user.uid;
 
-    if (isPersonal && !targetUserId) {
+    if (!targetUserId || targetUserId.includes('/')) {
       setWorkoutErrors((prev) => ({
         ...prev,
         [answerId]: 'Selecione um aluno para criar o treino.',
@@ -703,8 +696,15 @@ function AiAssistantContent() {
     }
 
     setWorkoutErrors((prev) => ({ ...prev, [answerId]: '' }));
+    savingWorkout.current = true;
     setCreatingWorkoutId(answerId);
     try {
+      if (isTrainer) {
+        const linked = await confirmLinkedStudent(user.uid, targetUserId);
+        if (!linked) throw new Error('Selecione um aluno com vínculo confirmado para criar o treino.');
+      } else if (isAdmin && !(await getDocFromServer(doc(db, 'users', targetUserId))).exists()) {
+        throw new Error('Não foi encontrado um cadastro para esse UID.');
+      }
       const payload = await buildWorkoutPayload(workout);
       const result = await createUserWorkout(targetUserId, payload);
       if (result.error || !result.data?.id) {
@@ -718,6 +718,7 @@ function AiAssistantContent() {
         [answerId]: err?.message || 'Nao foi possivel criar o treino.',
       }));
     } finally {
+      savingWorkout.current = false;
       setCreatingWorkoutId((current) => (current === answerId ? null : current));
     }
   };
@@ -752,26 +753,13 @@ function AiAssistantContent() {
                 <summary>Contexto do treino ou da avaliação</summary>
                 <div className="ai-context-grid assistant-context-grid">
                 <label>
-                  Aluno
-                    <select
-                      value={selectedStudentId}
-                      onChange={(event) => setSelectedStudentId(event.target.value)}
-                    >
-                      <option value="">Selecione um aluno</option>
-                      {students.map((student) => (
-                        <option key={student.id} value={student.uid || student.id}>
-                          {student.nome} - {student.email}
-                        </option>
-                      ))}
-                    </select>
-                </label>
-                <label>
                   Objetivo
                   <input
                     type="text"
                     value={studentGoal}
                     onChange={(event) => setStudentGoal(event.target.value)}
                     placeholder="Hipertrofia, emagrecimento..."
+                    maxLength={300}
                   />
                 </label>
                 <label>
@@ -884,6 +872,37 @@ function AiAssistantContent() {
                               </button>
                             )}
                           </div>
+                          {isPersonal && (
+                            <div className="ai-form">
+                              <label>
+                                {isAdmin ? 'UID do aluno que vai receber o treino' : 'Aluno que vai receber o treino'}
+                                {isAdmin ? (
+                                  <input
+                                    aria-label="UID do aluno que vai receber o treino"
+                                    value={workoutRecipients[answer.id] || ''}
+                                    disabled={creatingWorkoutId !== null}
+                                    onChange={(event) => setWorkoutRecipients((prev) => ({ ...prev, [answer.id]: event.target.value }))}
+                                  />
+                                ) : (
+                                  <select
+                                    aria-label="Aluno que vai receber o treino"
+                                    value={workoutRecipients[answer.id] || ''}
+                                    disabled={creatingWorkoutId !== null || !roster.students.length}
+                                    onChange={(event) => setWorkoutRecipients((prev) => ({ ...prev, [answer.id]: event.target.value }))}
+                                  >
+                                    <option value="">{roster.loading && !roster.students.length ? 'Buscando alunos…' : 'Selecione um aluno'}</option>
+                                    {roster.students.map((student) => <option key={student.id} value={student.id}>{student.nome}</option>)}
+                                  </select>
+                                )}
+                              </label>
+                              {isTrainer && roster.error && (
+                                <div role="status">
+                                  {roster.error}
+                                  <button type="button" className="button secondary sm" onClick={roster.retry}>Atualizar alunos</button>
+                                </div>
+                              )}
+                            </div>
+                          )}
                           {isEditingWorkout ? (
                             <div className="ai-form">
                               {workoutDraft ? (
@@ -941,7 +960,7 @@ function AiAssistantContent() {
                                             </div>
                                             <div className="workout-editor-fields">
                                               <label>
-                                                Series
+                                                Séries
                                                 <input
                                                   className="workout-input"
                                                   value={item.series}
@@ -956,7 +975,7 @@ function AiAssistantContent() {
                                                 />
                                               </label>
                                               <label>
-                                                Reps
+                                                Repetições
                                                 <input
                                                   className="workout-input"
                                                   value={item.reps}
@@ -986,7 +1005,7 @@ function AiAssistantContent() {
                                                 />
                                               </label>
                                               <label>
-                                                Intervalo
+                                                Intervalo (s)
                                                 <input
                                                   className="workout-input"
                                                   value={item.rest}
@@ -1059,7 +1078,7 @@ function AiAssistantContent() {
                                       handleCreateWorkout(answer.id, workoutData);
                                     }
                                   }}
-                                  disabled={creatingWorkoutId === answer.id || !workoutDraft}
+                                  disabled={creatingWorkoutId !== null || !workoutDraft || (isPersonal && !workoutRecipients[answer.id]?.trim())}
                                 >
                                   {creatingWorkoutId === answer.id ? 'Criando...' : 'Criar treino agora'}
                                 </button>
@@ -1103,7 +1122,7 @@ function AiAssistantContent() {
                                       handleCreateWorkout(answer.id, workoutData);
                                     }
                                   }}
-                                  disabled={creatingWorkoutId === answer.id}
+                                  disabled={creatingWorkoutId !== null || (isPersonal && !workoutRecipients[answer.id]?.trim())}
                                 >
                                   {creatingWorkoutId === answer.id ? 'Criando...' : 'Criar treino agora'}
                                 </button>
@@ -1117,7 +1136,7 @@ function AiAssistantContent() {
                               </div>
                             </>
                           )}
-                          {workoutErrors[answer.id] && <p className="ai-alert">{workoutErrors[answer.id]}</p>}
+                          {workoutErrors[answer.id] && <p className="ai-alert" role="alert">{workoutErrors[answer.id]}</p>}
                         </div>
                       )}
                       {hasEvaluation && (
