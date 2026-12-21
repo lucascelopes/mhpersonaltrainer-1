@@ -33,6 +33,8 @@ Em Avaliações, lista, resumo e detalhe passaram a compartilhar a interpretaç�
 
 No Admin, a lista e a ficha de usuário passaram a usar o mesmo fluxo de suspensão e reativação, com identificação da conta antes de confirmar a suspensão e retorno de sucesso ou falha. O painel inicial e a lista de alunos montam suas consultas depois de verificar o papel. O portal web acompanha o estado de suspensão do cadastro e substitui o painel por um aviso enquanto o acesso estiver suspenso. A renderização foi verificada localmente com estados simulados. Ainda faltam a operação com duas contas no navegador e a validação das regras e dos aplicativos para esse estado.
 
+Para WEB-26, a execução do treino só exibe a confirmação depois da gravação bem-sucedida. Uma falha preserva o resumo de exercícios e oferece nova tentativa. A verificação do componente com serviço simulado cobriu ausência de conexão, clique repetido, falha, nova tentativa e sucesso. A gravação em uma conta real ainda precisa de teste.
+
 ## Achados confirmados
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |

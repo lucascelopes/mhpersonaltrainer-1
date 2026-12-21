@@ -893,17 +893,20 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   };
 
   const handleComplete = async () => {
-    if (!workout) return;
+    if (!workout || saving) return;
     setSaving(true);
+    setError('');
+    setSaveMessage('');
     try {
-      if (source === 'user' && targetUserId) {
-        await updateUserWorkout(targetUserId, workout.id, { lastCompletedAt: new Date() });
-      } else {
-        await updateWorkout(workout.id, { lastCompletedAt: new Date() } as any);
-      }
-      setWorkout((prev) => (prev ? { ...prev, lastCompletedAt: new Date() } : prev));
-    } catch (err: any) {
-      setError(err.message || 'Erro ao atualizar treino.');
+      const lastCompletedAt = new Date();
+      const result = source === 'user' && targetUserId
+        ? await updateUserWorkout(targetUserId, workout.id, { lastCompletedAt })
+        : await updateWorkout(workout.id, { lastCompletedAt } as any);
+      if (result.error) throw new Error(result.error);
+      setWorkout((prev) => (prev?.id === workout.id ? { ...prev, lastCompletedAt } : prev));
+      setSaveMessage('Conclusão do treino registrada.');
+    } catch {
+      setError('Não foi possível registrar a conclusão. Tente novamente.');
     } finally {
       setSaving(false);
     }
