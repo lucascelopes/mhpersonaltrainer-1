@@ -166,7 +166,7 @@ export default function UltimaAvaliacaoPage() {
             </p>
           ) : !userId ? (
             <div className="student-empty-state">
-              <p>{role === 'admin' ? 'Informe o UID de um aluno para consultar as avaliações.' : 'Não foi possível identificar o perfil atual.'}</p>
+              <p>{role === 'admin' ? 'Selecione um aluno para consultar as avaliações.' : 'Não foi possível identificar o perfil atual.'}</p>
             </div>
           ) : !latest ? (
             <div className="student-empty-state">

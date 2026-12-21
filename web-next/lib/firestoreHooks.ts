@@ -59,6 +59,8 @@ export const useCollectionData = <T extends DocumentData>(
   const ownerUid = user?.uid || '';
   const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
+  const isUserDirectory = pathKey === 'users';
+  const persistedPath = isUserDirectory ? 'users:v2' : pathKey;
   const currentQuery = useMemo(() => {
     if (!ownerUid || !pathKey) return null;
     const ref = collection(db, ...(pathKey.split('/') as [string, ...string[]]));
@@ -73,7 +75,7 @@ export const useCollectionData = <T extends DocumentData>(
   };
   const [result, setResult] = useState<CollectionResult>(() => {
     const cached = currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
-      (constraints.length === 0 ? getPersistedCollection(ownerUid, pathKey) : null)) as T[] | null : null;
+      (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null : null;
     return { ownerUid, query: currentQuery, data: cached || [], loading: currentQuery !== null && cached === null, error: null };
   });
 
@@ -85,7 +87,7 @@ export const useCollectionData = <T extends DocumentData>(
     }
 
     const cached = (getCachedCollection(ownerUid, currentQuery) ||
-      (constraints.length === 0 ? getPersistedCollection(ownerUid, pathKey) : null)) as T[] | null;
+      (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null;
     setResult((current) => current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery)
       ? current
       : { ownerUid, query: currentQuery, data: cached || [], loading: cached === null, error: null });
@@ -97,13 +99,14 @@ export const useCollectionData = <T extends DocumentData>(
         if (!active) return;
         // SDK cache entries can form a partial list. Keep the last scoped, server-backed snapshot.
         if (snapshot.metadata.fromCache) return;
-        const items = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        })) as unknown as T[];
+        // Account selection must use the document's ID, even on old profiles with an id field.
+        const items = snapshot.docs.map((docSnap) => isUserDirectory
+          ? { ...docSnap.data(), id: docSnap.id }
+          : { id: docSnap.id, ...docSnap.data() }
+        ) as unknown as T[];
         if (!snapshot.metadata.hasPendingWrites) {
           rememberCollection(ownerUid, currentQuery, items);
-          if (constraints.length === 0) rememberPersistedCollection(ownerUid, pathKey, items);
+          if (constraints.length === 0) rememberPersistedCollection(ownerUid, persistedPath, items);
         }
         setResult({ ownerUid, query: currentQuery, data: items, loading: false, error: null });
       },
@@ -112,7 +115,7 @@ export const useCollectionData = <T extends DocumentData>(
         const denied = err.code === 'permission-denied';
         if (denied) {
           forgetCollection(ownerUid, currentQuery);
-          if (constraints.length === 0) forgetPersistedCollection(ownerUid, pathKey);
+          if (constraints.length === 0) forgetPersistedCollection(ownerUid, persistedPath);
         }
         setResult((current) => ({
           ownerUid,
@@ -128,13 +131,13 @@ export const useCollectionData = <T extends DocumentData>(
       active = false;
       unsubscribe();
     };
-  }, [ownerUid, currentQuery, pathKey, constraints.length]);
+  }, [ownerUid, currentQuery, isUserDirectory, persistedPath, constraints.length]);
 
   const isCurrentPath = result.ownerUid === ownerUid && (
     currentQuery === null ? result.query === null : result.query !== null && queryEqual(result.query, currentQuery)
   );
   const currentCache = !isCurrentPath && currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
-    (constraints.length === 0 ? getPersistedCollection(ownerUid, pathKey) : null)) as T[] | null : null;
+    (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null : null;
   const waiting = isCurrentPath ? result.loading : currentQuery !== null && currentCache === null;
   return {
     data: isCurrentPath ? result.data : currentCache || [],
@@ -233,23 +236,32 @@ const DEFAULT_USER_ID_KEY = 'mh-web-user-id';
 
 export const useUserScope = () => {
   const { user, role } = useAuth();
-  const [adminUserId, setAdminUserId] = useState('');
+  const [adminSelection, setAdminSelection] = useState<{ ownerUid: string; userId: string } | null>(null);
+  const ownerUid = role === 'admin' ? user?.uid || '' : '';
+  const storageKey = ownerUid ? `${DEFAULT_USER_ID_KEY}:v2:${ownerUid}` : '';
+  const selectedAdminUser = adminSelection && adminSelection.ownerUid === ownerUid ? adminSelection.userId : '';
   // The signed-in user's scope is already known during client navigation.
   // Derive it directly so pages can read their cached lists on the first render.
-  const userId = role === 'admin' ? adminUserId : user?.uid || '';
+  const userId = role === 'admin' ? selectedAdminUser : user?.uid || '';
 
   useEffect(() => {
-    if (role !== 'admin') return;
-    setAdminUserId(window.localStorage.getItem(DEFAULT_USER_ID_KEY) || '');
-  }, [role]);
+    if (!storageKey) return;
+    try {
+      const saved = window.localStorage.getItem(storageKey) || '';
+      setAdminSelection((current) => current?.ownerUid === ownerUid ? current : { ownerUid, userId: saved });
+    } catch { /* The filter remains available in the current tab. */ }
+  }, [ownerUid, storageKey]);
 
   useEffect(() => {
-    if (role !== 'admin') return;
+    if (!storageKey) return;
     const syncScope = (event: Event) => {
-      setAdminUserId((event as CustomEvent<string>).detail || '');
+      const selection = (event as CustomEvent<{ ownerUid: string; userId: string }>).detail;
+      if (selection?.ownerUid === ownerUid) setAdminSelection(selection);
     };
     const syncStorage = (event: StorageEvent) => {
-      if (event.key === DEFAULT_USER_ID_KEY) setAdminUserId(event.newValue || '');
+      if (event.key === storageKey || event.key === null) {
+        setAdminSelection({ ownerUid, userId: event.newValue || '' });
+      }
     };
     window.addEventListener(USER_SCOPE_CHANGED_EVENT, syncScope);
     window.addEventListener('storage', syncStorage);
@@ -257,22 +269,20 @@ export const useUserScope = () => {
       window.removeEventListener(USER_SCOPE_CHANGED_EVENT, syncScope);
       window.removeEventListener('storage', syncStorage);
     };
-  }, [role]);
+  }, [ownerUid, storageKey]);
 
   const updateUserId = useCallback(
     (nextId: string) => {
-      if (role !== 'admin') {
-        return;
-      }
-      setAdminUserId(nextId);
-      if (nextId) {
-        window.localStorage.setItem(DEFAULT_USER_ID_KEY, nextId);
-      } else {
-        window.localStorage.removeItem(DEFAULT_USER_ID_KEY);
-      }
-      window.dispatchEvent(new CustomEvent<string>(USER_SCOPE_CHANGED_EVENT, { detail: nextId }));
+      if (!storageKey) return;
+      const selection = { ownerUid, userId: nextId };
+      setAdminSelection(selection);
+      try {
+        if (nextId) window.localStorage.setItem(storageKey, nextId);
+        else window.localStorage.removeItem(storageKey);
+      } catch { /* The selection can still be shared within the current tab. */ }
+      window.dispatchEvent(new CustomEvent(USER_SCOPE_CHANGED_EVENT, { detail: selection }));
     },
-    [role, user?.uid]
+    [ownerUid, storageKey]
   );
 
   return { userId, setUserId: updateUserId };

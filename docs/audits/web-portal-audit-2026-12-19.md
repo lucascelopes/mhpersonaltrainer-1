@@ -100,6 +100,10 @@ A abertura do painel do aluno passou a mostrar a saudação, o vínculo e os ata
 
 Uma simulação do hook confirmou que treinos ficam disponíveis enquanto avaliações ainda aguardam resposta, que uma falha em avaliações preserva treinos já obtidos, que a reconexão atualiza cada seção e que respostas de uma conta anterior são descartadas após trocar de sessão.
 
+O filtro administrativo compartilhado por Agenda, Treinos, Progresso, Avaliações, Arquivos e Financeiro passou a apresentar resultados por nome ou e-mail. A seleção usa o identificador do documento e fica associada à conta do administrador. Em Treinos arquivados, a troca de cadastro invalida imediatamente a lista anterior, reaproveita apenas os dados salvos para a combinação de administrador e cadastro atual e diferencia falha de consulta de lista vazia.
+
+A simulação do filtro confirmou a busca sem acentos, a escolha entre cadastros com o mesmo nome, a limpeza do filtro e a sincronização entre telas da mesma conta. A seleção de um administrador não apareceu para outro, e a lista de treinos arquivados deixou de exibir o cadastro anterior durante a troca.
+
 ## Achados confirmados na inspeção inicial
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |

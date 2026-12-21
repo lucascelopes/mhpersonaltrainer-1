@@ -289,7 +289,7 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
           {error && filteredEvaluations.length > 0 && <p role="status">Não foi possível atualizar todos os registros.</p>}
           {!userId ? (
             <div className="portal-empty">
-              <strong>{isPersonal ? 'Selecione um aluno para ver o histórico.' : 'Informe o UID do aluno para ver o histórico.'}</strong>
+              <strong>Selecione um aluno para ver o histórico.</strong>
             </div>
           ) : filteredEvaluations.length ? (
             <ul className="portal-list evaluations-list">

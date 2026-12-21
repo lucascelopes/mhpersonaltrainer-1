@@ -547,7 +547,7 @@ export default function SchedulePage() {
     <section aria-label={isStudent ? 'Minha agenda' : 'Agenda'}>
       <div className={styles.page}>
         <div className={styles.scope}><UserScopePicker /></div>
-        {isAdmin && !scopedUserId && <p className={styles.message}>Informe o UID de um aluno ou personal para consultar a agenda.</p>}
+        {isAdmin && !scopedUserId && <p className={styles.message}>Selecione um aluno ou personal para consultar a agenda.</p>}
         <header className={styles.overview}>
           <div className={styles.intro}>
             <h1>{isStudent ? 'Minha agenda' : 'Agenda'}</h1>

@@ -56,7 +56,7 @@ export default function DocumentsPage() {
           {linkedStudent && <h2>Arquivos de {linkedStudent.nome}</h2>}
           {error && <p role="alert">Não foi possível atualizar os documentos. Atualize a página para tentar novamente.</p>}
           {!userId ? (
-            (!(isPersonal && roster.loading) && <p className="subtle">{isPersonal ? 'Escolha um aluno para consultar os arquivos.' : 'Informe o UID do aluno para consultar os arquivos.'}</p>)
+            (!(isPersonal && roster.loading) && <p className="subtle">Escolha um aluno para consultar os arquivos.</p>)
           ) : documents.length > 0 ? (
             <ul className={styles.list} aria-label="Documentos">
               {documents.map((row) => (
