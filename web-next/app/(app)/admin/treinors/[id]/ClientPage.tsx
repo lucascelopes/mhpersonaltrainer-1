@@ -36,6 +36,7 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [initialName, setInitialName] = useState('');
+  const [initialVideoUrl, setInitialVideoUrl] = useState('');
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoPreviewUrl, setVideoPreviewUrl] = useState('');
   const { data: collectionsData } = useCollectionData(['treinors']);
@@ -59,12 +60,13 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
         return;
       }
       const data = result.data;
-      const nome = data.nomeDoTreino || '';
+      const nome = data.nomeOriginal || data.nomeDoTreino;
       setInitialName(nome);
+      setInitialVideoUrl(toStringValue(data.videoUrl).trim());
       setVideoFile(null);
       setForm({
         nomeDoTreino: nome,
-        treinosNoLIst: nome,
+        treinosNoLIst: data.treinosNoLIst && data.treinosNoLIst !== nome ? data.treinosNoLIst : '',
         colecao: data.colecao || 'geral',
         videoUrl: toStringValue(data.videoUrl),
       });
@@ -156,15 +158,19 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
         nomeDoTreino: form.nomeDoTreino.trim(),
         treinosNoLIst: form.treinosNoLIst.trim() || form.nomeDoTreino.trim(),
         colecao: form.colecao.trim() || 'geral',
-        videoUrl: toNullableString(videoUrl),
-        videoUrl1080: null,
-        videoUrl720: null,
+        ...(videoUrl !== initialVideoUrl ? {
+          videoUrl: toNullableString(videoUrl),
+          videoUrl1080: null,
+          videoUrl720: null,
+        } : {}),
       };
       const result = await updateExercise(exerciseId, updates);
       if (result.error) {
         throw new Error(result.error);
       }
-      setSuccess('Treino atualizado com sucesso.');
+      setInitialName(updates.nomeDoTreino);
+      setInitialVideoUrl(videoUrl);
+      setSuccess('Exercício atualizado com sucesso.');
       setForm((prev) => ({
         ...prev,
         videoUrl,
@@ -182,10 +188,10 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
   return (
     <PageShell
       title={title}
-      description="Edite dados do treino na colecao treinors."
+      description="Edite o nome, a coleção e o vídeo do exercício."
       breadcrumbs={[
         { label: 'Admin', href: '/admin' },
-        { label: 'Treinors', href: '/admin/treinors' },
+        { label: 'Exercícios', href: '/admin/treinors' },
       ]}
     >
       <AdminGate>
@@ -195,12 +201,12 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
         {!loading && !error && (
           <form className="card" onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>
             <label>
-              Nome do treino
+              Nome do exercício
               <input
                 type="text"
                 value={form.nomeDoTreino}
                 onChange={(event) => updateField('nomeDoTreino', event.target.value)}
-                placeholder="Nome do treino"
+                placeholder="Nome do exercício"
                 style={{ marginTop: 6, width: '100%', padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
               />
             </label>
@@ -267,16 +273,16 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
               </div>
             </div>
             <label>
-              Campo legacy (treinosNoLIst)
+              Nome exibido na biblioteca
               <input
                 type="text"
                 value={form.treinosNoLIst}
                 onChange={(event) => updateField('treinosNoLIst', event.target.value)}
-                placeholder="Nome antigo"
+                placeholder="Igual ao nome do exercício se ficar em branco"
                 style={{ marginTop: 6, width: '100%', padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
               />
               <p className="subtle" style={{ marginTop: 6 }}>
-                Mantem compatibilidade com dados antigos.
+                Preencha somente se a biblioteca precisar exibir um nome diferente.
               </p>
             </label>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

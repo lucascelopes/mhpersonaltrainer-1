@@ -330,6 +330,7 @@ export default function WorkoutsPage() {
             <p className="student-home-kicker">Treinos</p>
             <h1>Meus treinos</h1>
             <p className="student-home-sub">Acompanhe suas rotinas liberadas.</p>
+            <Link href="/workout/categories" className="student-link">Biblioteca de exercícios</Link>
           </div>
         </header>
 
@@ -651,8 +652,8 @@ export default function WorkoutsPage() {
       <UserScopePicker />
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
         <Link href="/workout/categories" className="card">
-          <h3>Categorias</h3>
-          <p className="subtle" style={{ marginTop: 8 }}>Biblioteca com modelos e objetivos.</p>
+          <h3>Biblioteca de exercícios</h3>
+          <p className="subtle">Busque exercícios e consulte vídeos de demonstração.</p>
         </Link>
         <Link href="/workout/archived" className="card">
           <h3>Treinos arquivados</h3>

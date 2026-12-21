@@ -1,31 +1,128 @@
-import PageShell from '@/components/PageShell';
+'use client';
 
-const categories = [
-  'Hipertrofia',
-  'Emagrecimento',
-  'Resistencia',
-  'Cardio',
-  'Mobilidade',
-  'Treino funcional',
-];
+import { useEffect, useMemo, useState } from 'react';
+import { Barbell } from '@phosphor-icons/react';
+import PageShell from '@/components/PageShell';
+import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
+import { refreshAvailableExercises } from '@/lib/services/workouts';
+import type { Exercise } from '@/lib/types/workout';
+import styles from './page.module.css';
+
+const pageSize = 24;
+const searchKey = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pt-BR').trim();
 
 export default function WorkoutCategoriesPage() {
+  const [snapshot, setSnapshot] = useState(getCachedExerciseCatalog);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [visible, setVisible] = useState(pageSize);
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeExerciseCatalog((items) => {
+      if (active) {
+        setSnapshot({ items, savedAt: Date.now() });
+        setError(false);
+      }
+    });
+    void refreshAvailableExercises().then(({ data }) => {
+      if (!active) return;
+      if (data) setSnapshot({ items: data, savedAt: Date.now() });
+      setError(!data);
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [attempt]);
+
+  const results = useMemo(() => (snapshot?.items || []).map((item) => ({
+    item,
+    group: String(item.colecao || '').trim() || 'Geral',
+    search: searchKey(`${item.nomeDoTreino} ${item.colecao}`),
+  })).sort((a, b) => a.item.nomeDoTreino.localeCompare(b.item.nomeDoTreino, 'pt-BR')), [snapshot]);
+  const groups = [...new Set(results.map(({ group }) => group))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const activeCategory = groups.includes(category) ? category : '';
+  const query = searchKey(search);
+  const filtered = results.filter((row) => (!activeCategory || activeCategory === row.group) && row.search.includes(query));
+
   return (
     <PageShell
-      title="Categorias de treino"
-      description="Explore categorias e modelos para seus alunos."
+      title="Biblioteca de exercícios"
+      description="Encontre exercícios por nome ou grupo muscular e consulte os vídeos disponíveis."
       breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
     >
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-        {categories.map((item) => (
-          <div key={item} className="card">
-            <h3>{item}</h3>
-            <p className="subtle" style={{ marginTop: 8 }}>
-              Modelos prontos com IA e ajustes finos.
-            </p>
+      <section className={styles.catalog} aria-label="Catálogo de exercícios">
+        <div className={`card ${styles.filters}`}>
+          <label>Buscar exercício
+            <input type="search" placeholder="Ex. supino" value={search} onChange={(event) => {
+              setSearch(event.target.value);
+              setVisible(pageSize);
+            }} />
+          </label>
+          <label>Coleção
+            <select value={activeCategory} onChange={(event) => {
+              setCategory(event.target.value);
+              setVisible(pageSize);
+            }}>
+              <option value="">Todas as coleções</option>
+              {groups.map((group) => <option key={group}>{group}</option>)}
+            </select>
+          </label>
+        </div>
+
+        {error && (
+          <div className={`card ${styles.state}`}>
+            <p role="alert">Não foi possível atualizar a biblioteca.</p>
+            <button type="button" className="button secondary" onClick={() => {
+              setError(false);
+              setAttempt((value) => value + 1);
+            }}>Tentar novamente</button>
           </div>
-        ))}
-      </div>
+        )}
+        {!snapshot && !error && <p className="subtle" role="status">Buscando exercícios…</p>}
+        {snapshot && filtered.length === 0 && !error && (
+          <div className={`card ${styles.state}`}>
+            <p>{results.length ? 'Nenhum exercício corresponde aos filtros.' : 'A biblioteca ainda não tem exercícios cadastrados.'}</p>
+            {results.length > 0 && (
+              <button type="button" className="button secondary" onClick={() => {
+                setSearch('');
+                setCategory('');
+                setVisible(pageSize);
+              }}>Limpar filtros</button>
+            )}
+          </div>
+        )}
+        {filtered.length > 0 && (
+          <>
+            <p className="subtle" role="status">{filtered.length} {filtered.length === 1 ? 'exercício' : 'exercícios'}</p>
+            <ul className={styles.results}>
+              {filtered.slice(0, visible).map(({ item, group }) => <ExerciseCard key={item.id} exercise={item} group={group} />)}
+            </ul>
+            {filtered.length > visible && (
+              <button type="button" className={`button secondary ${styles.more}`} onClick={() => setVisible((count) => count + pageSize)}>Mostrar mais exercícios</button>
+            )}
+          </>
+        )}
+      </section>
     </PageShell>
+  );
+}
+
+function ExerciseCard({ exercise, group }: { exercise: Exercise; group: string }) {
+  const image = exercise.fotoDoTreino || (/^[A-Za-z0-9]{20}$/.test(exercise.id) ? `/workout-photos/exercises/${exercise.id}.jpg` : null);
+
+  return (
+    <li>
+      <a className={`card ${styles.exercise}`} href={`/workout/exercise/${encodeURIComponent(exercise.id)}`}>
+        <span className={styles.thumb}>
+          <Barbell size={24} aria-hidden="true" />
+          {image && <img src={image} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} />}
+        </span>
+        <span className={styles.exerciseInfo}>
+          <strong>{exercise.nomeDoTreino}</strong>
+          <small>{group}</small>
+        </span>
+      </a>
+    </li>
   );
 }

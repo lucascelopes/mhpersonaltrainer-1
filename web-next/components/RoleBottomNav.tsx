@@ -59,7 +59,7 @@ const adminPrimary = [
 const adminMore: MoreItem[] = [
   { href: '/admin/dashboard', label: 'Dashboard', section: 'Visão geral' },
   { href: '/admin/manage-students', label: 'Gestão de alunos', section: 'Visão geral' },
-  { href: '/admin/treinors', label: 'Treinadores', section: 'Visão geral' },
+  { href: '/admin/treinors', label: 'Exercícios', section: 'Visão geral' },
   { href: '/admin/support', label: 'Suporte', section: 'Operação' },
   { href: '/admin/instagram', label: 'Posts Instagram (IA)', section: 'Operação' },
   { href: '/admin/emails', label: 'E-mails do domínio', section: 'Operação' },

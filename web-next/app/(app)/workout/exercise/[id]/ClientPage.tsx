@@ -45,47 +45,46 @@ function ExerciseDetailContent({ exerciseId }: { exerciseId: string }) {
     };
   }, [exerciseId]);
 
+  const media = [exercise?.videoUrl1080, exercise?.videoUrl720, exercise?.videoUrl]
+    .find((url) => typeof url === 'string' && /^https?:\/\//i.test(url));
+  const photo = exercise?.fotoDoTreino || (/^[A-Za-z0-9]{20}$/.test(exerciseId) ? `/workout-photos/exercises/${exerciseId}.jpg` : null);
+
   return (
     <PageShell
-      title={exercise?.nomeDoTreino || `Exercicio ${exerciseId}`}
-      description="Detalhes tecnicos, series e observacoes."
-      breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
+      title={exercise?.nomeDoTreino || 'Exercício'}
+      breadcrumbs={[{ label: 'Biblioteca de exercícios', href: '/workout/categories' }]}
     >
-      {loading && <p className="subtle">Carregando exercicio...</p>}
-      {error && <p style={{ color: '#c0392b' }}>{error}</p>}
+      {loading && <p className="subtle" role="status">Buscando exercício…</p>}
+      {error && (
+        <div className="card exercise-detail-state">
+          <p role="alert">{error === 'Exercício não encontrado' ? 'Exercício não encontrado.' : 'Não foi possível consultar o exercício.'}</p>
+          <a className="button secondary" href="/workout/categories">Voltar à biblioteca</a>
+        </div>
+      )}
       {exercise && (
-        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
-          <div className="card">
-            <h3>Descricao</h3>
-            <p className="subtle" style={{ marginTop: 8 }}>
-              Colecao: {exercise.colecao || 'geral'}
-            </p>
-            {exercise.fotoDoTreino && (
+        <div className="exercise-detail">
+          <section className="card exercise-detail-info" aria-label="Dados do exercício">
+            <h2>{exercise.colecao || 'Geral'}</h2>
+            {photo && (
               <img
-                src={exercise.fotoDoTreino}
+                src={photo}
                 alt={exercise.nomeDoTreino}
-                style={{ marginTop: 16, borderRadius: 12, width: '100%' }}
+                onError={(event) => { event.currentTarget.hidden = true; }}
               />
             )}
-          </div>
-          <div className="card">
-            <h3>Series e descanso</h3>
-            <div className="grid" style={{ marginTop: 16, gap: 12 }}>
-              <div className="card">
-                <strong>Series/rep</strong>
-                <p className="subtle">{exercise.seriesRep ?? '-'}</p>
-              </div>
-              <div className="card">
-                <strong>Descanso</strong>
-                <p className="subtle">{exercise.intervalo ?? '-'}</p>
-              </div>
-            </div>
-            {exercise.videoUrl && (
-              <a href={exercise.videoUrl} target="_blank" rel="noreferrer" style={{ marginTop: 16, display: 'inline-flex' }}>
-                Ver video
-              </a>
+            {(exercise.seriesRep != null || exercise.intervalo != null) && (
+              <dl>
+                {exercise.seriesRep != null && <div><dt>Séries e repetições de referência</dt><dd>{exercise.seriesRep}</dd></div>}
+                {exercise.intervalo != null && <div><dt>Descanso de referência</dt><dd>{exercise.intervalo}</dd></div>}
+              </dl>
             )}
-          </div>
+          </section>
+          <section className="card exercise-detail-state" aria-label="Vídeo do exercício">
+            <h2>Vídeo de demonstração</h2>
+            {media
+              ? <a className="button secondary" href={media} target="_blank" rel="noopener noreferrer">Abrir vídeo</a>
+              : <p className="subtle">Ainda não há vídeo cadastrado para este exercício.</p>}
+          </section>
         </div>
       )}
     </PageShell>

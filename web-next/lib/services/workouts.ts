@@ -456,7 +456,7 @@ export async function fetchWorkoutProgress(
   }
 }
 
-const refreshAvailableExercises = (): Promise<QueryResult<Exercise[]>> => {
+export const refreshAvailableExercises = (): Promise<QueryResult<Exercise[]>> => {
   if (catalogRefresh) return catalogRefresh;
   const generation = catalogGeneration;
   const ownerUid = auth.currentUser?.uid;
@@ -506,7 +506,9 @@ export async function fetchAvailableExercises(category?: string): Promise<QueryR
   return { data: result.data.filter((exercise) => exercise.colecao === category), error: result.error };
 }
 
-export async function fetchExerciseById(exerciseId: string): Promise<QueryResult<Exercise>> {
+type ExerciseDetail = Exercise & { nomeOriginal?: string; treinosNoLIst?: string };
+
+export async function fetchExerciseById(exerciseId: string): Promise<QueryResult<ExerciseDetail>> {
   try {
     const ref = doc(db, 'treinors', exerciseId);
     const snapshot = await getDoc(ref);
@@ -514,8 +516,10 @@ export async function fetchExerciseById(exerciseId: string): Promise<QueryResult
       return { data: null, error: 'Exercício não encontrado' };
     }
     const data = snapshot.data();
-    const exercise: Exercise = {
+    const exercise: ExerciseDetail = {
       id: snapshot.id,
+      nomeOriginal: typeof data.nomeDoTreino === 'string' ? data.nomeDoTreino : undefined,
+      treinosNoLIst: typeof data.treinosNoLIst === 'string' ? data.treinosNoLIst : undefined,
       nomeDoTreino: data.treinosNoLIst || data.nomeDoTreino || 'Exercício',
       colecao: data.colecao || 'geral',
       videoUrl: data.videoUrl,

@@ -121,7 +121,7 @@ const adminSections: SidebarSection[] = [
       { href: '/admin/academy', label: 'Academias' },
       { href: '/admin/students', label: 'Alunos' },
       { href: '/admin/manage-students', label: 'Gestão de alunos' },
-      { href: '/admin/treinors', label: 'Treinadores' },
+      { href: '/admin/treinors', label: 'Exercícios' },
     ],
   },
   {
