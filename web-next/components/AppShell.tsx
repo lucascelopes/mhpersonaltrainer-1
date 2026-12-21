@@ -1,10 +1,10 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
-import { Bell, CaretRight } from '@phosphor-icons/react';
+import { Bell, CaretRight, List } from '@phosphor-icons/react';
 import { useAuth } from '@/lib/auth';
 import { getPersonalNavigation } from '@/lib/personalNavigation';
 import AppSidebar from '@/components/AppSidebar';
@@ -23,6 +23,15 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const personalName = user?.displayName?.trim() || 'MH Personal';
   const personalInitials = personalName.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
   const personalPage = isPersonal ? getPersonalNavigation(pathname).title : '';
+  const personalMenuRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (!isPersonal) return;
+    const compact = window.matchMedia('(max-width: 900px)');
+    const closeOnDesktop = () => { if (!compact.matches) personalMenuRef.current?.close(); };
+    compact.addEventListener('change', closeOnDesktop);
+    return () => compact.removeEventListener('change', closeOnDesktop);
+  }, [isPersonal]);
 
   if (isStudent) {
     return (
@@ -37,7 +46,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className={clsx('app-shell', { 'app-shell-personal': isPersonal, 'app-shell-academy': role === 'academy', 'app-shell-admin': isAdmin })}>
-      <AppSidebar />
+      <AppSidebar personalMenuRef={isPersonal ? personalMenuRef : undefined} />
       {isPersonal ? (
         <div className="personal-workspace">
           <header className="personal-workspace-header">
@@ -56,13 +65,26 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <Link className="personal-workspace-notifications" href="/notifications" aria-label="Notificações">
                 <Bell size={22} aria-hidden="true" />
               </Link>
-              <Link className="personal-workspace-user" href="/profile">
+              <Link className="personal-workspace-user" href="/profile" aria-label="Meu perfil">
                 <span className="personal-workspace-avatar">
                   {user?.photoUrl ? <img src={user.photoUrl} alt="" /> : personalInitials}
                   {user?.photoUrl ? <span className="personal-workspace-avatar-initials">{personalInitials}</span> : null}
                 </span>
                 <span><strong>{personalName}</strong><small>Personal trainer</small></span>
               </Link>
+              <button
+                className="personal-workspace-menu"
+                type="button"
+                aria-label="Abrir menu do personal"
+                aria-haspopup="dialog"
+                aria-controls="personal-mobile-menu"
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  personalMenuRef.current?.showModal();
+                }}
+              >
+                <List size={24} aria-hidden="true" />
+              </button>
             </div>
           </header>
           <main className="app-content app-content-personal">{children}</main>

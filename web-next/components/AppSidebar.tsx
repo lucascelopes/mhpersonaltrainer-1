@@ -1,5 +1,6 @@
-﻿'use client';
+'use client';
 
+import { useEffect, type RefObject } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
@@ -9,7 +10,7 @@ import { getPersonalNavigation } from '@/lib/personalNavigation';
 import { portalVersion } from '@/lib/portalVersion';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
 import type { UserRole } from '@/lib/types/user';
-import { Barbell, Bell, BookOpen, Buildings, CalendarDots, ChartBar, ChatCircleDots, ClipboardText, CreditCard, CurrencyDollar, FileText, GearSix, Heart, House, Lifebuoy, Sparkle, SquaresFour, Star, UserCircle, UsersThree } from '@phosphor-icons/react';
+import { Barbell, Bell, BookOpen, Buildings, CalendarDots, ChartBar, ChatCircleDots, ClipboardText, CreditCard, CurrencyDollar, FileText, GearSix, Heart, House, Lifebuoy, Sparkle, SquaresFour, Star, UserCircle, UsersThree, X } from '@phosphor-icons/react';
 
 type SidebarItem = {
   href: string;
@@ -130,6 +131,7 @@ const adminSections: SidebarSection[] = [
     title: 'Operação',
     items: [
       { href: '/admin/users', label: 'Usuários' },
+      { href: '/schedule/create', label: 'Novo compromisso' },
       { href: '/admin/support', label: 'Suporte' },
       { href: '/admin/instagram', label: 'Posts Instagram (IA)' },
       { href: '/admin/emails', label: 'E-mails do domínio' },
@@ -171,7 +173,7 @@ function SidebarIcon({ href }: { href: string }) {
   return <Icon size={18} weight="duotone" aria-hidden="true" />;
 }
 
-export default function AppSidebar() {
+export default function AppSidebar({ personalMenuRef }: { personalMenuRef?: RefObject<HTMLDialogElement> }) {
   const pathname = usePathname();
   const { user, role: rawRole, logout } = useAuth();
   const aiAccess = useAiAccessStatus();
@@ -230,54 +232,12 @@ export default function AppSidebar() {
     ? studentSections
     : personalSections;
 
-  return (
-    <aside className="sidebar">
-      <div className="sidebar-top">
-        <div className="sidebar-brand-row">
-          <Link href={isAcademy ? '/academy' : isAdmin ? '/admin' : '/app'} className="sidebar-brand" aria-label="MH Personal Trainer, início">
-            <BrandLockup width={184} height={52} surface={showPersonalCode ? 'light' : 'dark'} priority />
-          </Link>
-          {showMiniAiStatus ? (
-            <Link
-              href={aiStatusHref}
-              className={clsx('sidebar-brand-ai-mini', {
-                'is-premium': hasPremium || aiAccess.premium,
-              })}
-              title={
-                aiAccess.premium
-                  ? 'Plano Premium: IA ilimitada'
-                  : aiAccess.loading
-                  ? 'Atualizando creditos de IA'
-                  : `${Math.max(0, aiAccess.remaining ?? 0)} creditos de IA restantes hoje`
-              }
-              aria-label="Abrir assinatura e creditos de IA"
-            >
-              <span className="sidebar-brand-ai-mini-icon">
-                <SidebarPremiumStar />
-              </span>
-              <span className="sidebar-brand-ai-mini-label">{miniAiLabel}</span>
-              <span className="sidebar-brand-ai-mini-value">{miniAiValue}</span>
-            </Link>
-          ) : null}
-        </div>
-        <span className="sidebar-brand-subtitle">Portal web</span>
-        {isAcademy && (
-          <div className="sidebar-beta">
-            <span className="sidebar-beta-pill">Beta</span>
-            <span>Portal da academia</span>
-          </div>
-        )}
-      </div>
-      <div className="sidebar-user">
-        <div className="sidebar-avatar">
-          {user?.photoUrl ? <img src={user.photoUrl} alt={displayName} /> : <span>{initial}</span>}
-        </div>
-        <div className="sidebar-user-meta">
-          <p>{displayName}</p>
-          <span>Perfil: {roleLabel}</span>
-          {showPersonalCode && <span>Codigo: {personalCodeLabel}</span>}
-        </div>
-      </div>
+  useEffect(() => {
+    personalMenuRef?.current?.close();
+  }, [pathname, personalMenuRef]);
+
+  const navigation = (
+    <>
       <div className="sidebar-nav">
         {visibleSections.map((section) => (
           <div key={section.title} className="sidebar-section">
@@ -320,11 +280,89 @@ export default function AppSidebar() {
           Sair
         </button>
       </div>
-      <div className="sidebar-footer">
-        <span>Versão web {portalVersion}</span>
-        <span>Desenvolvido por Nagazaki Software</span>
-      </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      <aside className="sidebar">
+        <div className="sidebar-top">
+          <div className="sidebar-brand-row">
+            <Link href={isAcademy ? '/academy' : isAdmin ? '/admin' : '/app'} className="sidebar-brand" aria-label="MH Personal Trainer, início">
+              <BrandLockup width={184} height={52} surface={showPersonalCode ? 'light' : 'dark'} priority />
+            </Link>
+            {showMiniAiStatus ? (
+              <Link
+                href={aiStatusHref}
+                className={clsx('sidebar-brand-ai-mini', {
+                  'is-premium': hasPremium || aiAccess.premium,
+                })}
+                title={
+                  aiAccess.premium
+                    ? 'Plano Premium: IA ilimitada'
+                    : aiAccess.loading
+                    ? 'Atualizando creditos de IA'
+                    : `${Math.max(0, aiAccess.remaining ?? 0)} creditos de IA restantes hoje`
+                }
+                aria-label="Abrir assinatura e creditos de IA"
+              >
+                <span className="sidebar-brand-ai-mini-icon">
+                  <SidebarPremiumStar />
+                </span>
+                <span className="sidebar-brand-ai-mini-label">{miniAiLabel}</span>
+                <span className="sidebar-brand-ai-mini-value">{miniAiValue}</span>
+              </Link>
+            ) : null}
+          </div>
+          <span className="sidebar-brand-subtitle">Portal web</span>
+          {isAcademy && (
+            <div className="sidebar-beta">
+              <span className="sidebar-beta-pill">Beta</span>
+              <span>Portal da academia</span>
+            </div>
+          )}
+        </div>
+        <div className="sidebar-user">
+          <div className="sidebar-avatar">
+            {user?.photoUrl ? <img src={user.photoUrl} alt={displayName} /> : <span>{initial}</span>}
+          </div>
+          <div className="sidebar-user-meta">
+            <p>{displayName}</p>
+            <span>Perfil: {roleLabel}</span>
+            {showPersonalCode && <span>Codigo: {personalCodeLabel}</span>}
+          </div>
+        </div>
+        {navigation}
+        <div className="sidebar-footer">
+          <span>Versão web {portalVersion}</span>
+          <span>Desenvolvido por Nagazaki Software</span>
+        </div>
+      </aside>
+      {showPersonalCode && personalMenuRef && (
+        <dialog
+          ref={personalMenuRef}
+          id="personal-mobile-menu"
+          className="personal-mobile-menu"
+          aria-labelledby="personal-mobile-menu-title"
+          onClick={(event) => {
+            const target = event.target;
+            if (target === event.currentTarget || (target instanceof Element && target.closest('a[href]'))) {
+              event.currentTarget.close();
+            }
+          }}
+        >
+          <div className="personal-mobile-menu-surface">
+            <div className="personal-mobile-menu-header">
+              <h2 id="personal-mobile-menu-title">Menu do personal</h2>
+              <button type="button" aria-label="Fechar menu" onClick={() => personalMenuRef.current?.close()} autoFocus>
+                <X size={22} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="personal-mobile-menu-body">{navigation}</div>
+          </div>
+        </dialog>
+      )}
+    </>
   );
 }
 
