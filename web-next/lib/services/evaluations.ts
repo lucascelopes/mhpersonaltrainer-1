@@ -563,11 +563,12 @@ async function fetchPersonalizedQuestions(userId: string, evaluationId: string, 
 
 async function fetchCollectionByUser(
   userId: string,
-  type: EvaluationType
+  type: EvaluationType,
+  fromServer = false
 ): Promise<PhysicalEvaluation[]> {
   const collectionName = COLLECTION_MAP[type];
   const ref = collection(db, 'users', userId, collectionName);
-  const snapshot = await getDocs(ref);
+  const snapshot = await (fromServer ? getDocsFromServer(ref) : getDocs(ref));
 
   const evaluations: PhysicalEvaluation[] = [];
 
@@ -594,14 +595,16 @@ async function fetchCollectionByUser(
 
 async function fetchLegacyCollectionByUser(
   userId: string,
-  type: EvaluationType
+  type: EvaluationType,
+  fromServer = false
 ): Promise<PhysicalEvaluation[]> {
   const legacyName = LEGACY_COLLECTION_MAP[type];
   const ref = collection(db, legacyName);
+  const read = fromServer ? getDocsFromServer : getDocs;
 
   const snapshots = await Promise.all([
-    getDocs(query(ref, where('userId', '==', userId))),
-    getDocs(query(ref, where('uid', '==', userId))),
+    read(query(ref, where('userId', '==', userId))),
+    read(query(ref, where('uid', '==', userId))),
   ]);
 
   const evaluations: PhysicalEvaluation[] = [];
@@ -615,7 +618,8 @@ async function fetchLegacyCollectionByUser(
 
 export async function fetchEvaluations(
   userId: string,
-  type?: EvaluationType
+  type?: EvaluationType,
+  options?: { fromServer?: boolean }
 ): Promise<QueryResult<PhysicalEvaluation[]>> {
   try {
     const typesToFetch = type
@@ -623,12 +627,12 @@ export async function fetchEvaluations(
       : (['online', 'personalizada', 'postural', 'fisica'] as EvaluationType[]);
 
     const groups = await Promise.all(typesToFetch.map(async (evalType) => {
-      const current = await fetchCollectionByUser(userId, evalType);
+      const current = await fetchCollectionByUser(userId, evalType, options?.fromServer);
 
       // Legacy root collections are optional. A denied legacy query must not
       // hide evaluations stored in the user's current subcollections.
       try {
-        const legacy = await fetchLegacyCollectionByUser(userId, evalType);
+        const legacy = await fetchLegacyCollectionByUser(userId, evalType, options?.fromServer);
         return [...current, ...legacy];
       } catch (error: any) {
         if (error?.code !== 'permission-denied') throw error;

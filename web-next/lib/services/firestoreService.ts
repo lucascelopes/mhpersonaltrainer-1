@@ -277,31 +277,28 @@ async function getUserDocument(uid: string): Promise<User | null> {
   }
 }
 
-async function getTreinosDoAluno(uid: string, fallback: Treino[] = []): Promise<Treino[]> {
+async function getTreinosDoAluno(uid: string): Promise<Treino[]> {
   try {
     const db = getFirebaseDb();
     const treinosRef = collection(db, 'users', uid, 'createTreinos');
 
-    let treinosSnapshot;
-    try {
-      const treinosQuery = query(treinosRef, orderBy('dataCriacao', 'desc'), limit(10));
-      treinosSnapshot = await getDocs(treinosQuery);
-    } catch (error) {
-      const fallbackQuery = query(treinosRef, limit(10));
-      treinosSnapshot = await getDocs(fallbackQuery);
-    }
+    const sorted = await getDocsFromServer(query(treinosRef, orderBy('dataCriacao', 'desc'), limit(10)));
+    const treinosSnapshot = sorted.empty
+      ? await getDocsFromServer(query(treinosRef, limit(10)))
+      : sorted;
 
     const treinos: Treino[] = [];
 
     treinosSnapshot.forEach((doc) => {
       const data = doc.data();
-      const treinoList = Array.isArray(data.treino) ? data.treino : data.exercicios;
+      if (data.arquivos === true || data.arquivos === 'true') return;
+      const treinoList = Array.isArray(data.treino) ? data.treino : Array.isArray(data.exercicios) ? data.exercicios : [];
       treinos.push({
         id: doc.id,
         nome: data.nomeDoTreino || data.nomeDotreino || data.nome || 'Treino',
-        tipo: data.tipoTreino || data.categoria || 'Musculacao',
-        duracao: data.duracao || '45 min',
-        exercicios: treinoList?.length || 0,
+        tipo: data.tipoTreino || data.categoria || 'Treino',
+        duracao: typeof data.duracao === 'string' ? data.duracao.trim() || undefined : undefined,
+        exercicios: treinoList.length,
         concluido: data.concluido || false,
         categoria: data.categoria,
         dataCriacao: data.dataCriacao?.toDate?.() || data.createdAt?.toDate?.(),
@@ -313,7 +310,7 @@ async function getTreinosDoAluno(uid: string, fallback: Treino[] = []): Promise<
     return treinos;
   } catch (error) {
     console.error('Error fetching treinos:', error);
-    return fallback;
+    throw error;
   }
 }
 
@@ -592,11 +589,11 @@ async function listenToAlunosDoPersonal(
   };
 }
 
-async function getAvaliacoesDoAluno(uid: string, fallback: Avaliacao[] = []): Promise<Avaliacao[]> {
+async function getAvaliacoesDoAluno(uid: string): Promise<Avaliacao[]> {
   try {
-    const result = await fetchEvaluations(uid);
+    const result = await fetchEvaluations(uid, undefined, { fromServer: true });
     if (result.error || !result.data) {
-      return fallback;
+      throw new Error(result.error || 'Avaliações indisponíveis.');
     }
     const getNumber = (value: unknown) => (typeof value === 'number' ? value : undefined);
     const getText = (value: unknown) => (typeof value === 'string' ? value : undefined);
@@ -622,7 +619,7 @@ async function getAvaliacoesDoAluno(uid: string, fallback: Avaliacao[] = []): Pr
     }));
   } catch (error) {
     console.error('Error fetching avaliacoes:', error);
-    return fallback;
+    throw error;
   }
 }
 async function getPersonalAccount(uid: string): Promise<PersonalAccount | null> {

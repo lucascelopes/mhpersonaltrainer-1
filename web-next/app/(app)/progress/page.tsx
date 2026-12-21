@@ -194,8 +194,9 @@ function EvaluationList({ evaluations, targetUid, student, loading }: { evaluati
 function StudentProgress() {
   const router = useRouter();
   const { user } = useAuth();
-  const { treinos, loading: dashboardLoading, hasLoadedOnce, error: dashboardError } = useDashboardData();
+  const { treinos, loading: dashboardLoading, hasLoadedOnce, error: dashboardError, refresh } = useDashboardData();
   const waitingForDashboard = dashboardLoading && !hasLoadedOnce;
+  const workoutsUnavailable = !hasLoadedOnce && Boolean(dashboardError);
   const { evaluations, evaluationLoading, error } = useRecords(user?.uid || '', user?.uid || '', false);
   const practiced = treinos.filter((item) => item.lastCompletedAt);
   const lastSession = practiced.reduce<Date | null>((latest, item) => {
@@ -214,8 +215,8 @@ function StudentProgress() {
     </header>
     {(error || dashboardError) && <p role="alert" className={styles.error}>{error || dashboardError}</p>}
     <div className={styles.summary}>
-      <div><strong>{waitingForDashboard ? '—' : treinos.length}</strong><span>rotinas disponíveis</span></div>
-      <div><strong>{waitingForDashboard ? '—' : practiced.length}</strong><span>rotinas já praticadas</span></div>
+      <div><strong>{waitingForDashboard || workoutsUnavailable ? '—' : treinos.length}</strong><span>rotinas disponíveis</span></div>
+      <div><strong>{waitingForDashboard || workoutsUnavailable ? '—' : practiced.length}</strong><span>rotinas já praticadas</span></div>
       <div><strong>{lastSession ? formatDate(lastSession) : '—'}</strong><span>última execução registrada</span></div>
     </div>
     <div className={styles.grid}>
@@ -224,7 +225,18 @@ function StudentProgress() {
         {sorted.length ? <div className={styles.list}>{sorted.slice(0, 5).map((item) => <Link className={styles.listItem} key={item.id} href={`/workout/${item.id}`}>
           <span><strong>{item.nome || 'Treino'}</strong><small>{item.exercicios || 0} exercícios</small></span>
           <span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span>
-        </Link>)}</div> : <div className={styles.empty}><p>{dashboardLoading && !hasLoadedOnce ? 'Buscando treinos…' : 'Ainda não há treinos disponíveis.'}</p>{!dashboardLoading && <Link href="/chat" className={styles.textButton}>Falar com personal</Link>}</div>}
+        </Link>)}</div> : (
+          <div className={styles.empty}>
+            {workoutsUnavailable ? (
+              <button type="button" className={styles.textButton} onClick={() => void refresh()}>Tentar atualizar treinos</button>
+            ) : (
+              <>
+                <p>{waitingForDashboard ? 'Buscando treinos…' : 'Ainda não há treinos disponíveis.'}</p>
+                {!waitingForDashboard && <Link href="/chat" className={styles.textButton}>Falar com personal</Link>}
+              </>
+            )}
+          </div>
+        )}
       </section>
       <EvaluationList evaluations={evaluations} targetUid={user?.uid || ''} student loading={evaluationLoading} />
       <WeightHistory evaluations={evaluations} targetUid={user?.uid || ''} student />

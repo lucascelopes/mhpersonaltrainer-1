@@ -3,11 +3,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/lib/auth';
 import { firestoreService, type Treino, type Aluno, type Avaliacao, type DashboardStats } from '@/lib/services/firestoreService';
-import { fetchUserWorkouts } from '@/lib/services/workouts';
+import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
 import type { UserWorkout } from '@/lib/types/workout';
 import { getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
-import { getCachedDashboard, rememberDashboard } from '@/lib/dashboardCache';
-import { subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedDashboard, rememberDashboard, type DashboardSnapshot } from '@/lib/dashboardCache';
+import { getCachedUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 
 const EMPTY_STATS: DashboardStats = {
   totalTreinos: 0,
@@ -15,6 +15,53 @@ const EMPTY_STATS: DashboardStats = {
   sequenciaAtual: 0,
   taxaConclusao: 0,
 };
+
+type SectionStatus = 'loading' | 'ready' | 'error';
+type StudentSections = { workouts: SectionStatus; evaluations: SectionStatus };
+
+function getStudentSections(snapshot: DashboardSnapshot | null, treinos = snapshot?.treinos): StudentSections {
+  return {
+    workouts: snapshot?.studentSections?.workouts || treinos?.length ? 'ready' : 'loading',
+    evaluations: snapshot?.studentSections?.evaluations || snapshot?.avaliacoes.length ? 'ready' : 'loading',
+  };
+}
+
+function mapUserWorkoutToTreino(workout: UserWorkout): Treino {
+  return {
+    id: workout.id,
+    nome: workout.nomeDoTreino || 'Treino',
+    tipo: 'Treino',
+    duracao: workout.duracao?.trim() || undefined,
+    exercicios: Array.isArray(workout.treino) ? workout.treino.length : 0,
+    concluido: Boolean(workout.lastCompletedAt),
+    dataCriacao: workout.createdAt,
+    diasDaSemana: workout.diasDaSemana || [],
+    lastCompletedAt: workout.lastCompletedAt,
+  };
+}
+
+function getStudentWorkouts(uid: string, snapshot: DashboardSnapshot | null): Treino[] {
+  const cached = getCachedUserWorkouts(uid, uid, false);
+  return cached?.items.length ? cached.items.map(mapUserWorkoutToTreino) : snapshot?.treinos || [];
+}
+
+function updateStudentCache(
+  uid: string,
+  update: { treinos: Treino[]; stats: DashboardStats } | { avaliacoes: Avaliacao[] },
+) {
+  const previous = getCachedDashboard(uid, 'aluno');
+  rememberDashboard(uid, 'aluno', {
+    treinos: previous?.treinos || [],
+    avaliacoes: previous?.avaliacoes || [],
+    alunos: [],
+    stats: previous?.stats || EMPTY_STATS,
+    ...update,
+    studentSections: {
+      ...previous?.studentSections,
+      ...('treinos' in update ? { workouts: true } : { evaluations: true }),
+    },
+  });
+}
 
 interface DashboardData {
   treinos: Treino[];
@@ -24,6 +71,7 @@ interface DashboardData {
   loading: boolean;
   hasLoadedOnce: boolean;
   error: string | null;
+  studentSections: StudentSections;
   refresh: () => Promise<void>;
 }
 
@@ -36,7 +84,9 @@ export function useDashboardData(): DashboardData {
   const hasInitialData = Boolean(initialSnapshot || initialPersonalRoster);
   const [snapshotUid, setSnapshotUid] = useState(user?.uid || '');
   const [snapshotRole, setSnapshotRole] = useState(role || '');
-  const [treinos, setTreinos] = useState<Treino[]>(() => initialSnapshot?.treinos || []);
+  const [treinos, setTreinos] = useState<Treino[]>(() =>
+    role === 'aluno' && user?.uid ? getStudentWorkouts(user.uid, initialSnapshot) : initialSnapshot?.treinos || []
+  );
   const [alunos, setAlunos] = useState<Aluno[]>(() =>
     initialSnapshot?.alunos || initialPersonalRoster || []
   );
@@ -45,8 +95,10 @@ export function useDashboardData(): DashboardData {
   const [loading, setLoading] = useState(() => !hasInitialData);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(() => hasInitialData);
   const [error, setError] = useState<string | null>(null);
+  const [studentSections, setStudentSections] = useState(() => getStudentSections(initialSnapshot, treinos));
   const realtimeRef = useRef(false);
   const requestIdRef = useRef(0);
+  const workoutRequestRef = useRef<number | null>(null);
 
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
@@ -60,14 +112,17 @@ export function useDashboardData(): DashboardData {
   useEffect(() => {
     if (!user?.uid || !role) return;
     const cached = getCachedDashboard(user.uid, role);
+    const cachedTreinos = role === 'aluno' ? getStudentWorkouts(user.uid, cached) : cached?.treinos || [];
     realtimeRef.current = false;
     setSnapshotUid(user.uid);
     setSnapshotRole(role);
+    setError(null);
+    setStudentSections(getStudentSections(cached, cachedTreinos));
     if (!cached) {
       const cachedRoster = (role === 'personal' || role === 'professor')
         ? getCachedPersonalStudents(user.uid)
         : null;
-      setTreinos([]);
+      setTreinos(cachedTreinos);
       setAlunos(cachedRoster || []);
       setAvaliacoes([]);
       setStats(EMPTY_STATS);
@@ -75,27 +130,13 @@ export function useDashboardData(): DashboardData {
       setLoading(!cachedRoster);
       return;
     }
-    setTreinos(cached.treinos);
+    setTreinos(cachedTreinos);
     setAlunos(cached.alunos);
     setAvaliacoes(cached.avaliacoes);
     setStats(cached.stats);
     setHasLoadedOnce(true);
     setLoading(false);
   }, [user?.uid, role]);
-
-  const mapUserWorkoutToTreino = (workout: UserWorkout): Treino => {
-    return {
-      id: workout.id,
-      nome: workout.nomeDoTreino || 'Treino',
-      tipo: 'Treino',
-      duracao: workout.duracao?.trim() || undefined,
-      exercicios: Array.isArray(workout.treino) ? workout.treino.length : 0,
-      concluido: Boolean(workout.lastCompletedAt),
-      dataCriacao: workout.createdAt,
-      diasDaSemana: workout.diasDaSemana || [],
-      lastCompletedAt: workout.lastCompletedAt,
-    };
-  };
 
   const fetchData = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -120,27 +161,41 @@ export function useDashboardData(): DashboardData {
           setStats(personalStats);
           rememberDashboard(user.uid, role || '', { treinos: [], alunos: fetchedAlunos, avaliacoes: [], stats: personalStats });
         }
-      } else {
-        const previous = getCachedDashboard(user.uid, role || '');
-        const [workoutsResult, fetchedAvaliacoes] = await Promise.all([
-          fetchUserWorkouts(user.uid, false),
-          firestoreService.getAvaliacoesDoAluno(user.uid, previous?.avaliacoes),
-        ]);
-        if (!isCurrentRequest()) return;
+      } else if (role === 'aluno') {
+        const uid = user.uid;
+        const cached = getCachedDashboard(uid, role);
+        setStudentSections(getStudentSections(cached, getStudentWorkouts(uid, cached)));
+        workoutRequestRef.current = requestId;
 
-        let fetchedTreinos = workoutsResult.data?.map(mapUserWorkoutToTreino) || [];
-        if (!fetchedTreinos.length) {
-          fetchedTreinos = await firestoreService.getTreinosDoAluno(user.uid, previous?.treinos);
-        }
-        if (!isCurrentRequest()) return;
-
-        setTreinos(fetchedTreinos);
-        setAvaliacoes(fetchedAvaliacoes);
-
-        const alunoStats = await firestoreService.getDashboardStatsForAluno(user.uid, fetchedTreinos);
-        if (!isCurrentRequest()) return;
-        setStats(alunoStats);
-        rememberDashboard(user.uid, role || '', { treinos: fetchedTreinos, alunos: [], avaliacoes: fetchedAvaliacoes, stats: alunoStats });
+        const loadWorkouts = async () => {
+          try {
+            const result = await refreshUserWorkoutsNow(uid);
+            if (result.error || !result.data) throw new Error(result.error || 'Treinos indisponíveis.');
+            const items = result.data.length ? result.data.map(mapUserWorkoutToTreino) : await firestoreService.getTreinosDoAluno(uid);
+            const nextStats = await firestoreService.getDashboardStatsForAluno(uid, items);
+            if (!isCurrentRequest()) return;
+            setTreinos(items);
+            setStats(nextStats);
+            updateStudentCache(uid, { treinos: items, stats: nextStats });
+            setStudentSections((current) => ({ ...current, workouts: 'ready' }));
+          } catch {
+            if (isCurrentRequest()) setStudentSections((current) => ({ ...current, workouts: 'error' }));
+          } finally {
+            if (workoutRequestRef.current === requestId) workoutRequestRef.current = null;
+          }
+        };
+        const loadEvaluations = async () => {
+          try {
+            const items = await firestoreService.getAvaliacoesDoAluno(uid);
+            if (!isCurrentRequest()) return;
+            setAvaliacoes(items);
+            updateStudentCache(uid, { avaliacoes: items });
+            setStudentSections((current) => ({ ...current, evaluations: 'ready' }));
+          } catch {
+            if (isCurrentRequest()) setStudentSections((current) => ({ ...current, evaluations: 'error' }));
+          }
+        };
+        await Promise.all([loadWorkouts(), loadEvaluations()]);
       }
     } catch (err) {
       if (!isCurrentRequest()) return;
@@ -159,29 +214,37 @@ export function useDashboardData(): DashboardData {
         setHasLoadedOnce(true);
       }
     }
-  }, [user?.uid, role, isPersonal, isAdmin]);
+  }, [user?.uid, role, isPersonal, isAdmin, isAcademy]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    void fetchData();
+    if (role !== 'aluno') return;
+    const onReconnect = () => { void fetchData(); };
+    window.addEventListener('online', onReconnect);
+    return () => window.removeEventListener('online', onReconnect);
+  }, [fetchData, role]);
 
   useEffect(() => {
     if (!user?.uid || role !== 'aluno') return;
     let active = true;
+    let latestUpdate = 0;
     const uid = user.uid;
     const unsubscribe = subscribeUserWorkouts(uid, uid, false, async (items) => {
-      const updatedTreinos = items.map(mapUserWorkoutToTreino);
-      const updatedStats = await firestoreService.getDashboardStatsForAluno(uid, updatedTreinos);
-      if (!active) return;
-      setTreinos(updatedTreinos);
-      setStats(updatedStats);
-      const previous = getCachedDashboard(uid, role);
-      rememberDashboard(uid, role, {
-        treinos: updatedTreinos,
-        alunos: [],
-        avaliacoes: previous?.avaliacoes || [],
-        stats: updatedStats,
-      });
+      const update = ++latestUpdate;
+      if (workoutRequestRef.current !== null) return;
+      const generation = requestIdRef.current;
+      const isCurrent = () => active && generation === requestIdRef.current && update === latestUpdate;
+      try {
+        const updatedTreinos = items.length ? items.map(mapUserWorkoutToTreino) : await firestoreService.getTreinosDoAluno(uid);
+        const updatedStats = await firestoreService.getDashboardStatsForAluno(uid, updatedTreinos);
+        if (!isCurrent()) return;
+        setTreinos(updatedTreinos);
+        setStats(updatedStats);
+        updateStudentCache(uid, { treinos: updatedTreinos, stats: updatedStats });
+        setStudentSections((current) => ({ ...current, workouts: 'ready' }));
+      } catch {
+        if (isCurrent()) setStudentSections((current) => ({ ...current, workouts: 'error' }));
+      }
     });
     return () => { active = false; unsubscribe(); };
   }, [user?.uid, role]);
@@ -247,9 +310,14 @@ export function useDashboardData(): DashboardData {
     alunos: isCurrentUser ? alunos : [],
     avaliacoes: isCurrentUser ? avaliacoes : [],
     stats: isCurrentUser ? stats : EMPTY_STATS,
-    loading: isCurrentUser ? loading : true,
-    hasLoadedOnce: isCurrentUser && hasLoadedOnce,
-    error,
+    loading: !isCurrentUser || (role === 'aluno' ? studentSections.workouts === 'loading' : loading),
+    hasLoadedOnce: isCurrentUser && (role === 'aluno'
+      ? studentSections.workouts === 'ready' || treinos.length > 0
+      : hasLoadedOnce),
+    error: isCurrentUser
+      ? role === 'aluno' && studentSections.workouts === 'error' ? 'Não foi possível atualizar seus treinos.' : error
+      : null,
+    studentSections: isCurrentUser ? studentSections : getStudentSections(null),
     refresh: fetchData,
   };
 }

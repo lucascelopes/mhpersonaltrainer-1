@@ -497,17 +497,7 @@ export default function DashboardPage() {
     );
   }
 
-  if (dashboard.loading && !dashboard.hasLoadedOnce && role !== 'personal' && role !== 'professor') {
-    if (role === 'aluno') {
-      return (
-        <section className="student-home">
-          <div className="student-loading">
-            <p className="student-home-kicker">Carregando painel</p>
-            <h2>Buscando seus dados...</h2>
-          </div>
-        </section>
-      );
-    }
+  if (dashboard.loading && !dashboard.hasLoadedOnce && role !== 'personal' && role !== 'professor' && role !== 'aluno') {
     return (
       <div className="portal-loading">
         <div>
@@ -789,6 +779,7 @@ export default function DashboardPage() {
   }
 
   if (role === 'aluno') {
+    const { workouts, evaluations } = dashboard.studentSections;
     const todayKey = getWeekdayKey(new Date());
     const treinosDoDia = dashboard.treinos.filter((treino) => isTreinoDoDia(treino, todayKey));
     const treinoPrincipal = treinosDoDia[0] || dashboard.treinos[0] || null;
@@ -811,7 +802,7 @@ export default function DashboardPage() {
       },
       { id: 'agenda', label: 'Agenda', href: '/schedule', abbr: 'AG' },
       { id: 'feedbacks', label: 'Meus feedbacks', href: '/feedbacks', abbr: 'FB' },
-      { id: 'financeiro', label: 'Financeiro', href: '/financeiro', abbr: 'FI' },
+      { id: 'financeiro', label: 'Financeiro', href: '/financeiro/aluno', abbr: 'FI' },
       { id: 'arquivos', label: 'Arquivos', href: '/documents/aluno', abbr: 'AR' },
       { id: 'notificacoes', label: 'Notificações', href: '/notifications', abbr: 'NO' },
     ];
@@ -831,6 +822,10 @@ export default function DashboardPage() {
     const ultimaAvaliacaoLabel = ultimaAvaliacao
       ? getEvaluationTypeLabel(ultimaAvaliacao.tipo as EvaluationType)
       : '';
+    const consultasComCache = [
+      workouts === 'error' && treinoPrincipal ? 'treinos' : '',
+      evaluations === 'error' && ultimaAvaliacao ? 'avaliações' : '',
+    ].filter(Boolean);
 
     return (
       <section className="student-home student-home--rn">
@@ -882,24 +877,41 @@ export default function DashboardPage() {
                   {treinoConcluidoHoje ? <IconCheck /> : <IconClock />}
                 </div>
               </Link>
-            ) : (
-              <Link href="/chat" className="student-hero-card-link is-empty">
+            ) : workouts === 'ready' ? (
+              <Link href={hasPersonal ? '/chat' : '/personal/change-code'} className="student-hero-card-link is-empty">
                 <div className="student-hero-content">
-                  <span className="student-hero-kicker">Seu personal ainda não liberou treinos.</span>
-                  <strong>Abra o chat para combinar</strong>
-                  <span className="student-hero-sub">Abrir conversa</span>
+                  <span className="student-hero-kicker">Nenhum treino disponível</span>
+                  <strong>{hasPersonal ? 'Converse com seu personal' : 'Vincule seu personal'}</strong>
+                  <span className="student-hero-sub">{hasPersonal ? 'Abrir conversa' : 'Adicionar código'}</span>
                 </div>
                 <div className="student-hero-icon">
                   <IconChat />
                 </div>
               </Link>
+            ) : (
+              <div className="student-hero-card-link student-dashboard-status">
+                <div className="student-hero-content">
+                  <span className="student-hero-kicker">Seus treinos</span>
+                  <strong role={workouts === 'error' ? 'alert' : 'status'}>
+                    {workouts === 'error' ? 'Não foi possível consultar seus treinos.' : 'Buscando seus treinos…'}
+                  </strong>
+                  {workouts === 'error' && (
+                    <button type="button" className="button secondary" onClick={() => void dashboard.refresh()}>
+                      Tentar novamente
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
           </div>
         </div>
 
-        {dashboard.error && !dashboard.hasLoadedOnce && (
-          <div className="student-banner">
-            <p>{dashboard.error}</p>
+        {consultasComCache.length > 0 && (
+          <div className="student-banner" role="status">
+            <p>Mostrando os dados já disponíveis. Não foi possível atualizar {consultasComCache.join(' e ')}.</p>
+            <button type="button" className="button secondary" onClick={() => void dashboard.refresh()}>
+              Atualizar dados
+            </button>
           </div>
         )}
 
@@ -963,66 +975,57 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        <section className="student-section">
+        {dashboard.treinos.length > 0 && <section className="student-section">
           <div className="student-section-header">
             <h2>Seus treinos</h2>
             <Link href="/workouts" className="student-link">
               Ver todos
             </Link>
           </div>
-          {dashboard.treinos.length ? (
-            <div className="student-treino-list">
-              {dashboard.treinos.slice(0, 4).map((treino) => {
-                const concluidoHoje = isTreinoConcluidoHoje(treino);
-                return (
-                  <div key={treino.id} className="student-treino-card">
-                    <div className="student-treino-icon">
-                      <IconBarbell />
-                    </div>
-                    <div className="student-treino-info">
-                      <strong>{treino.nome}</strong>
-                      <div className="student-treino-meta">
-                        <span className="student-hero-pill">{treino.tipo}</span>
-                        {concluidoHoje && (
-                          <span className="student-hero-pill is-success">Concluído hoje</span>
-                        )}
-                        {treino.exercicios !== undefined && (
-                          <span className="student-hero-meta-text">
-                            {treino.exercicios} exercícios
-                          </span>
-                        )}
-                        {treino.duracao && (
-                          <span className="student-hero-meta-text">{treino.duracao}</span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="student-treino-action">
-                      {concluidoHoje ? (
-                        <span className="student-treino-complete">
-                          <IconCheck />
+          <div className="student-treino-list">
+            {dashboard.treinos.slice(0, 4).map((treino) => {
+              const concluidoHoje = isTreinoConcluidoHoje(treino);
+              return (
+                <div key={treino.id} className="student-treino-card">
+                  <div className="student-treino-icon">
+                    <IconBarbell />
+                  </div>
+                  <div className="student-treino-info">
+                    <strong>{treino.nome}</strong>
+                    <div className="student-treino-meta">
+                      <span className="student-hero-pill">{treino.tipo}</span>
+                      {concluidoHoje && (
+                        <span className="student-hero-pill is-success">Concluído hoje</span>
+                      )}
+                      {treino.exercicios !== undefined && (
+                        <span className="student-hero-meta-text">
+                          {treino.exercicios} exercícios
                         </span>
-                      ) : (
-                        <Link
-                          href={`/start-workout?workoutId=${treino.id}`}
-                          className="student-inline-button"
-                        >
-                          Iniciar
-                        </Link>
+                      )}
+                      {treino.duracao && (
+                        <span className="student-hero-meta-text">{treino.duracao}</span>
                       )}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="student-empty-state">
-              <p>Nenhum treino disponível ainda.</p>
-              <Link href="/chat" className="student-inline-button">
-                Abrir chat
-              </Link>
-            </div>
-          )}
-        </section>
+                  <div className="student-treino-action">
+                    {concluidoHoje ? (
+                      <span className="student-treino-complete">
+                        <IconCheck />
+                      </span>
+                    ) : (
+                      <Link
+                        href={`/start-workout?workoutId=${treino.id}`}
+                        className="student-inline-button"
+                      >
+                        Iniciar
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>}
 
         <section className="student-section student-home-feature">
           <div className="student-section-card student-feature-card">
@@ -1096,12 +1099,21 @@ export default function DashboardPage() {
                 )}
               </div>
             </Link>
-          ) : (
+          ) : evaluations === 'ready' ? (
             <div className="student-empty-state">
               <p>Nenhuma avaliação disponível ainda.</p>
-              <Link href="/chat" className="student-inline-button">
-                Falar com personal
-              </Link>
+              {hasPersonal && <Link href="/chat" className="student-inline-button">Falar com personal</Link>}
+            </div>
+          ) : (
+            <div className="student-empty-state">
+              <p role={evaluations === 'error' ? 'alert' : 'status'}>
+                {evaluations === 'error' ? 'Não foi possível consultar suas avaliações.' : 'Buscando suas avaliações…'}
+              </p>
+              {evaluations === 'error' && (
+                <button type="button" className="button secondary" onClick={() => void dashboard.refresh()}>
+                  Tentar novamente
+                </button>
+              )}
             </div>
           )}
         </section>

@@ -82,3 +82,8 @@
     grid-template-rows: auto 1fr;
   }
 }
+.student-hero-card-link.student-dashboard-status .button {
+  align-self: flex-start;
+  min-height: 44px;
+  margin-top: 4px;
+}

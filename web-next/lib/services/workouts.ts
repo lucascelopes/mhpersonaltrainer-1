@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDocs,
+  getDocsFromServer,
   getDoc,
   onSnapshot,
   addDoc,
@@ -568,7 +569,7 @@ async function fetchUserWorkoutsFromServer(
   try {
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
     const q = query(workoutsRef, orderBy('nomeDoTreino', 'desc'));
-    const snapshot = await getDocs(q);
+    const snapshot = await getDocsFromServer(q);
     const workouts: UserWorkout[] = snapshot.docs.map((item) => mapAssignedWorkout(item.id, item.data()));
     const filtered = workouts.filter((workout) =>
       archived ? workout.arquivos === true : workout.arquivos !== true
@@ -578,7 +579,7 @@ async function fetchUserWorkoutsFromServer(
     try {
       const workoutsRef = collection(db, 'users', userId, 'createTreinos');
       const q = query(workoutsRef);
-      const snapshot = await getDocs(q);
+      const snapshot = await getDocsFromServer(q);
       const workouts: UserWorkout[] = snapshot.docs.map((item) => mapAssignedWorkout(item.id, item.data()));
       const filtered = workouts.filter((workout) =>
         archived ? workout.arquivos === true : workout.arquivos !== true

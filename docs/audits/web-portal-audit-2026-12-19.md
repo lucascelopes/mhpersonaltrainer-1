@@ -96,6 +96,10 @@ Para WEB-06 e WEB-18, a tela inicial de sessão usa um aviso compacto. A atualiz
 
 As listas e detalhes que usam os hooks compartilhados preservam o último resultado confirmado da sessão quando o SDK retorna uma resposta provisória do cache interno. Gravações pendentes aparecem durante uma sessão online, mas só entram no cache do portal depois da confirmação. Uma primeira abertura sem conexão retorna um estado de erro recuperável. Os testes dos hooks simularam cache parcial, confirmação, consulta vazia, ausência de rede e retorno online. Um teste separado do SDK no emulador confirmou a entrega de uma resposta local vazia seguida da consulta online com dois registros e da atualização após remover um deles.
 
+A abertura do painel do aluno passou a mostrar a saudação, o vínculo e os atalhos enquanto treinos e avaliações atualizam separadamente. As consultas ao servidor determinam quando uma lista está realmente vazia. O painel preserva os resultados já disponíveis da mesma conta, oferece nova tentativa se uma consulta falhar e consulta novamente ao recuperar a conexão. A consulta de compatibilidade também filtra treinos arquivados. A página Meu progresso usa o estado da consulta de treinos para distinguir falha de ausência de rotinas. [Referência do Firestore para consultas ao servidor](https://firebase.google.com/docs/reference/js/firestore#getDocsFromServer)
+
+Uma simulação do hook confirmou que treinos ficam disponíveis enquanto avaliações ainda aguardam resposta, que uma falha em avaliações preserva treinos já obtidos, que a reconexão atualiza cada seção e que respostas de uma conta anterior são descartadas após trocar de sessão.
+
 ## Achados confirmados na inspeção inicial
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |

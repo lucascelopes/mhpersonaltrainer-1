@@ -15,6 +15,7 @@ export type DashboardSnapshot = {
   alunos: Aluno[];
   avaliacoes: Avaliacao[];
   stats: DashboardStats;
+  studentSections?: { workouts?: boolean; evaluations?: boolean };
   upcomingEvaluations?: UpcomingEvaluationSummary[];
   recentWorkouts?: RecentWorkoutSummary[];
 };
@@ -42,6 +43,7 @@ const reviveSnapshot = (data: DashboardSnapshot): DashboardSnapshot => ({
   })),
   avaliacoes: data.avaliacoes.map((item) => ({ ...item, data: dateOrUndefined(item.data) || new Date(0) })),
   stats: data.stats,
+  studentSections: data.studentSections,
   upcomingEvaluations: Array.isArray(data.upcomingEvaluations)
     ? data.upcomingEvaluations.map((item) => ({ ...item, scheduledAt: dateOrUndefined(item.scheduledAt) }))
     : [],
