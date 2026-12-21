@@ -1,66 +1,44 @@
 'use client';
 
-import { useMemo } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import PageShell from '@/components/PageShell';
-import UserScopePicker from '@/components/data/UserScopePicker';
-import { formatDate, useDocumentData, useUserScope } from '@/lib/firestoreHooks';
-
-interface DocumentRow {
-  id: string;
-  titulo?: string;
-  nome?: string;
-  createdAt?: any;
-  data?: any;
-  url?: string;
-  arquivos?: string;
-  fotos?: string;
-}
+import { formatDate, useDocumentData } from '@/lib/firestoreHooks';
+import { getDocumentTitle, useDocumentScope, type DocumentRow } from '../../useDocumentScope';
 
 export default function DocumentViewPage({ params }: { params: { id: string } }) {
-  const { userId } = useUserScope();
+  const { userId, isStudent, isPersonal, roster, scopeQuery } = useDocumentScope();
   const pathname = usePathname();
-  const documentId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'view' ? last : params.id;
-  }, [pathname, params.id]);
-  const { data } = useDocumentData<DocumentRow>(['users', userId, 'arquivos', documentId]);
+  const documentId = pathname.split('/').filter(Boolean).at(-1) || params.id;
+  const backUrl = (isStudent ? '/documents/aluno' : '/documents') + scopeQuery;
+  const { data, loading, error } = useDocumentData<DocumentRow>(userId ? ['users', userId, 'arquivos', documentId] : []);
+  const url = [data?.url, data?.arquivos, data?.fotos].find((candidate) =>
+    typeof candidate === 'string' && /^https?:\/\//i.test(candidate),
+  );
 
   return (
     <PageShell
-      title={`Visualizar documento ${documentId}`}
-      description="Preview do documento enviado."
-      breadcrumbs={[{ label: 'Documentos', href: '/documents' }]}
+      title={data ? getDocumentTitle(data) : 'Documento'}
+      breadcrumbs={[{ label: 'Documentos', href: backUrl }]}
     >
-      <UserScopePicker />
-      <div className="card">
-        {userId && data ? (
+      <section className="card">
+        {!userId ? (
+          <p role="status">{isPersonal && roster.loading ? 'Buscando o aluno…' : 'Abra o documento pela biblioteca do aluno.'}</p>
+        ) : error ? (
+          <p role="alert">Não foi possível carregar este documento. Tente novamente.</p>
+        ) : loading ? (
+          <p role="status">Buscando documento…</p>
+        ) : data ? (
           <>
-            <h3>{data.titulo ?? data.nome ?? 'Documento'}</h3>
-            <p className="subtle" style={{ marginTop: 8 }}>
-              Criado em {formatDate(data.createdAt ?? data.data)}
-            </p>
-            {data.url || data.arquivos || data.fotos ? (
-              <a
-                href={data.url || data.arquivos || data.fotos}
-                className="button secondary"
-                style={{ marginTop: 16 }}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Abrir documento
-              </a>
-            ) : (
-              <p className="subtle" style={{ marginTop: 12 }}>
-                URL do documento nao encontrada.
-              </p>
-            )}
+            <p className="subtle">Data do documento: {formatDate(data.createdAt ?? data.data)}</p>
+            {url ? <a href={url} className="button" target="_blank" rel="noreferrer">Abrir arquivo em nova aba</a>
+              : <p className="subtle">O arquivo não está disponível neste registro.</p>}
           </>
         ) : (
-          <p className="subtle">Informe um UID para visualizar documentos.</p>
+          <p role="status">Documento não encontrado.</p>
         )}
-      </div>
+        <p><Link href={backUrl} className="button secondary">Voltar à biblioteca</Link></p>
+      </section>
     </PageShell>
   );
 }

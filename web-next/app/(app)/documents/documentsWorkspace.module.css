@@ -1,0 +1,46 @@
+.workspace {
+  display: grid;
+  gap: 16px;
+}
+
+.toolbar,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toolbar label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.toolbar select {
+  width: 100%;
+  min-height: 44px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  border-top: 1px solid var(--border);
+  padding-block: 12px;
+}
+
+.row > div {
+  min-width: 0;
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}
+
+.row p {
+  margin: 4px 0 0;
+}

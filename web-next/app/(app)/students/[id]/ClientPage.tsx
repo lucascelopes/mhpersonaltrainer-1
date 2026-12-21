@@ -346,7 +346,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
                     Avaliacoes
                     <span>Acesse o historico e status.</span>
                   </Link>
-                  <Link href="/documents/aluno" className="student-profile-action">
+                  <Link href={`/documents?studentId=${encodeURIComponent(studentId)}`} className="student-profile-action">
                     Documentos
                     <span>Arquivos, laudos e anexos.</span>
                   </Link>
