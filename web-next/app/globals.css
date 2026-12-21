@@ -32552,7 +32552,7 @@
   .treinor-sheet {
     position: fixed;
     inset: 0;
-    z-index: 70;
+    z-index: 1200;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -32575,6 +32575,7 @@
     position: relative;
     width: min(980px, calc(100vw - 32px));
     max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 40px);
     background: #fff;
     border-radius: 24px;
     padding: 20px;
@@ -32800,6 +32801,7 @@
       padding: 16px;
       width: calc(100vw - 24px);
       max-height: calc(100vh - 24px);
+      max-height: calc(100dvh - 24px);
     }
   }
 }

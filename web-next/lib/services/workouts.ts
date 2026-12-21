@@ -251,12 +251,15 @@ export async function addExerciseToWorkout(
   }
 }
 
+export const newExerciseId = () => doc(collection(db, 'treinors')).id;
+
 export async function createExercise(
-  exercise: TreinorExercisePayload
+  exercise: TreinorExercisePayload,
+  exerciseId: string = newExerciseId()
 ): Promise<QueryResult<{ id: string }>> {
   try {
-    const exercisesRef = collection(db, 'treinors');
-    const docRef = await addDoc(exercisesRef, {
+    const docRef = doc(db, 'treinors', exerciseId);
+    await setDoc(docRef, {
       ...exercise,
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),

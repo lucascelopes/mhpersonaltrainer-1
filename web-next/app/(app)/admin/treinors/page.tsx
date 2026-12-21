@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import { useCollectionData } from '@/lib/firestoreHooks';
@@ -10,6 +11,7 @@ import {
   deleteExercise,
   fetchExerciseById,
   moveExercisesToCollection,
+  newExerciseId,
   updateExercise,
 } from '@/lib/services/workouts';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -62,6 +64,10 @@ export default function AdminTreinorsPage() {
   const [form, setForm] = useState<FieldState>({ ...emptyForm });
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoPreviewUrl, setVideoPreviewUrl] = useState('');
+  const newId = useRef('');
+  const saveInProgress = useRef(false);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const uploadedVideo = useRef<{ file: File; exerciseId: string; path: string; url?: string } | null>(null);
   const [quickDeletingId, setQuickDeletingId] = useState('');
   const [collectionSource, setCollectionSource] = useState('');
   const [collectionTarget, setCollectionTarget] = useState('');
@@ -132,12 +138,15 @@ export default function AdminTreinorsPage() {
   }, [treinors]);
 
   const openSheet = useCallback((id: string) => {
+    newId.current = '';
     setSheetMode('edit');
     setSelectedId(id);
     setIsSheetOpen(true);
   }, []);
 
   const openCreateSheet = useCallback(() => {
+    newId.current = '';
+    uploadedVideo.current = null;
     setSheetMode('create');
     setSelectedId('');
     setIsSheetOpen(true);
@@ -152,6 +161,7 @@ export default function AdminTreinorsPage() {
   }, []);
 
   const closeSheet = useCallback(() => {
+    if (saveInProgress.current) return;
     setIsSheetOpen(false);
     setSelectedId('');
     setSheetMode('edit');
@@ -161,7 +171,7 @@ export default function AdminTreinorsPage() {
   }, []);
 
   useEffect(() => {
-    if (!isSheetOpen || !selectedId) return;
+    if (!isSheetOpen || !selectedId || selectedId === newId.current) return;
     let active = true;
     const load = async () => {
       setSheetLoading(true);
@@ -180,12 +190,13 @@ export default function AdminTreinorsPage() {
       const data = result.data;
       const nome = data.nomeOriginal || data.nomeDoTreino;
       setInitialName(nome);
-      setInitialVideoUrl(toStringValue(data.videoUrl).trim());
+      const savedVideoUrl = toStringValue(data.videoUrl1080 || data.videoUrl720 || data.videoUrl).trim();
+      setInitialVideoUrl(savedVideoUrl);
       setForm({
         nomeDoTreino: nome,
         treinosNoLIst: data.treinosNoLIst && data.treinosNoLIst !== nome ? data.treinosNoLIst : '',
         colecao: data.colecao || 'geral',
-        videoUrl: toStringValue(data.videoUrl),
+        videoUrl: savedVideoUrl,
       });
       setSheetLoading(false);
     };
@@ -259,111 +270,82 @@ export default function AdminTreinorsPage() {
     return `${file.name} - ${sizeMb} MB`;
   };
 
-  const uploadVideoFile = async (exerciseId: string, file: File, label: string) => {
-    const safeLabel = label.replace(/[^a-z0-9-]/gi, '').toLowerCase() || 'video';
-    const storageRef = ref(
-      storage,
-      `treinors/${exerciseId}/videos/${safeLabel}-${Date.now()}-${file.name}`
-    );
+  const uploadVideoFile = async (exerciseId: string, file: File) => {
+    let uploadTarget = uploadedVideo.current;
+    if (uploadTarget?.file !== file || uploadTarget.exerciseId !== exerciseId) {
+      uploadTarget = {
+        file,
+        exerciseId,
+        path: `treinors/${exerciseId}/videos/principal-${Date.now()}-${file.name}`,
+      };
+      uploadedVideo.current = uploadTarget;
+    }
+    if (uploadTarget.url) return uploadTarget.url;
+    const storageRef = ref(storage, uploadTarget.path);
     const upload = await uploadBytes(storageRef, file);
-    return getDownloadURL(upload.ref);
+    uploadTarget.url = await getDownloadURL(upload.ref);
+    return uploadTarget.url;
   };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saveInProgress.current) return;
+    saveInProgress.current = true;
     setSheetSaving(true);
     setSheetError('');
     setSheetSuccess('');
     try {
-      if (!form.nomeDoTreino.trim()) {
-        setSheetError('Informe o nome do treino.');
-        setSheetSaving(false);
-        return;
-      }
+      const name = form.nomeDoTreino.trim();
+      if (!name) throw new Error('Informe o nome do exercício.');
+      const creating = sheetMode === 'create';
+      if (creating && !newId.current) newId.current = newExerciseId();
+      const exerciseId = creating ? newId.current : selectedId;
+      if (!exerciseId) return;
       let videoUrl = form.videoUrl.trim();
-
-      if (sheetMode === 'create') {
-        const payload = {
-          nomeDoTreino: form.nomeDoTreino.trim(),
-          treinosNoLIst: form.treinosNoLIst.trim() || form.nomeDoTreino.trim(),
-          colecao: form.colecao.trim() || 'geral',
-          videoUrl: null,
-          videoUrl1080: null,
-          videoUrl720: null,
-          Adicionados: 0,
-        };
-        const createResult = await createExercise(payload);
-        if (createResult.error || !createResult.data) {
-          throw new Error(createResult.error || 'Erro ao criar treino.');
-        }
-        const newId = createResult.data.id;
-        if (videoFile) {
-          try {
-            videoUrl = await uploadVideoFile(newId, videoFile, 'principal');
-          } catch (uploadError: any) {
-            throw new Error(getStorageErrorMessage(uploadError, 'Erro ao enviar video.'));
-          }
-        }
-        if (videoUrl) {
-          const videoUpdate = await updateExercise(newId, {
-            videoUrl: toNullableString(videoUrl),
-            videoUrl1080: null,
-            videoUrl720: null,
-          });
-          if (videoUpdate.error) {
-            throw new Error(videoUpdate.error);
-          }
-        }
-        setSelectedId(newId);
-        setSheetMode('edit');
-        setInitialName(payload.nomeDoTreino);
-        setInitialVideoUrl(videoUrl);
-        setForm((prev) => ({
-          ...prev,
-          videoUrl,
-        }));
-        setVideoFile(null);
-        setSheetSuccess('Exercício criado com sucesso.');
-        return;
-      }
-
-      if (!selectedId) return;
 
       try {
         if (videoFile) {
-          videoUrl = await uploadVideoFile(selectedId, videoFile, 'principal');
+          videoUrl = await uploadVideoFile(exerciseId, videoFile);
         }
       } catch (uploadError: any) {
-        throw new Error(getStorageErrorMessage(uploadError, 'Erro ao enviar video.'));
+        throw new Error(getStorageErrorMessage(uploadError, 'Não foi possível enviar o vídeo. Tente novamente.'));
       }
 
-      const updates = {
-        nomeDoTreino: form.nomeDoTreino.trim(),
-        treinosNoLIst: form.treinosNoLIst.trim() || form.nomeDoTreino.trim(),
+      const fields = {
+        nomeDoTreino: name,
+        treinosNoLIst: form.treinosNoLIst.trim() || name,
         colecao: form.colecao.trim() || 'geral',
-        ...(videoUrl !== initialVideoUrl ? {
-          videoUrl: toNullableString(videoUrl),
-          videoUrl1080: null,
-          videoUrl720: null,
-        } : {}),
       };
-      const result = await updateExercise(selectedId, updates);
+      const videoFields = { videoUrl: toNullableString(videoUrl), videoUrl1080: null, videoUrl720: null };
+      const result = creating
+        ? await createExercise({ ...fields, ...videoFields, Adicionados: 0 }, exerciseId)
+        : await updateExercise(exerciseId, {
+          ...fields,
+          ...(videoFile || videoUrl !== initialVideoUrl ? videoFields : {}),
+        });
       if (result.error) {
         throw new Error(result.error);
       }
-      setInitialName(updates.nomeDoTreino);
+      setInitialName(name);
       setInitialVideoUrl(videoUrl);
-      setSheetSuccess('Exercício atualizado com sucesso.');
+      setSheetSuccess(creating ? 'Exercício criado com sucesso.' : 'Exercício atualizado com sucesso.');
+      if (creating) {
+        setSelectedId(exerciseId);
+        setSheetMode('edit');
+      }
       setForm((prev) => ({
         ...prev,
         videoUrl,
       }));
       setVideoFile(null);
+      if (videoInput.current) videoInput.current.value = '';
+      uploadedVideo.current = null;
     } catch (err: any) {
       setSheetError(
-        err.message || (sheetMode === 'create' ? 'Erro ao criar treino.' : 'Erro ao atualizar treino.')
+        err.message || (sheetMode === 'create' ? 'Erro ao criar exercício.' : 'Erro ao atualizar exercício.')
       );
     } finally {
+      saveInProgress.current = false;
       setSheetSaving(false);
     }
   };
@@ -784,7 +766,7 @@ export default function AdminTreinorsPage() {
           )}
         </section>
 
-        {isSheetOpen && (
+        {isSheetOpen && createPortal(
           <div className="treinor-sheet">
             <button className="treinor-sheet-overlay" aria-label="Fechar editor" type="button" onClick={closeSheet} />
             <div className="treinor-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="exercise-editor-title">
@@ -803,8 +785,8 @@ export default function AdminTreinorsPage() {
                   Fechar
                 </button>
               </div>
-              {sheetError && <p className="treinor-sheet-alert">{sheetError}</p>}
-              {sheetSuccess && <p className="treinor-sheet-success">{sheetSuccess}</p>}
+              {sheetError && <p className="treinor-sheet-alert" role="alert">{sheetError}</p>}
+              {sheetSuccess && <p className="treinor-sheet-success" role="status">{sheetSuccess}</p>}
               <form className="treinor-sheet-body" onSubmit={handleSubmit}>
                 {sheetLoading ? (
                   <p className="subtle">Carregando treino...</p>
@@ -867,6 +849,7 @@ export default function AdminTreinorsPage() {
                           <label htmlFor="treinor-main-video-input">Vídeo principal</label>
                           <input
                             id="treinor-main-video-input"
+                            ref={videoInput}
                             className="treinor-file-input"
                             type="file"
                             accept="video/*"
@@ -880,7 +863,14 @@ export default function AdminTreinorsPage() {
                             <span className={`treinor-chip ${form.videoUrl ? 'is-ready' : 'is-empty'}`}>
                               Atual: {form.videoUrl ? 'carregado' : 'nenhum'}
                             </span>
-                            {form.videoUrl && (
+                            {videoFile ? (
+                              <button className="button secondary sm" type="button" disabled={isLocked} onClick={() => {
+                                setVideoFile(null);
+                                if (videoInput.current) videoInput.current.value = '';
+                              }}>
+                                Descartar arquivo selecionado
+                              </button>
+                            ) : form.videoUrl && (
                               <button
                                 className="button secondary sm"
                                 type="button"
@@ -944,7 +934,8 @@ export default function AdminTreinorsPage() {
                 </div>
               </form>
             </div>
-          </div>
+          </div>,
+          document.body,
         )}
       </AdminGate>
     </PageShell>
