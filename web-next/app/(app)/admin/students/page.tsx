@@ -7,23 +7,20 @@ import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import DataTable from '@/components/data/DataTable';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
+import { getAdminDirectoryRole, normalizeDirectorySearch, type DirectoryAccount } from '@/lib/adminDirectoryRole';
 import styles from './page.module.css';
 
-interface UserRow {
+interface UserRow extends DirectoryAccount {
   id: string;
   display_name?: string;
   displayName?: string;
   email?: string;
-  admin?: boolean | string | number;
-  professorAccount?: boolean | string | number;
-  academyAccount?: boolean | string | number;
   acessoSuspenso?: boolean | string | number;
   created_time?: any;
   createdTime?: any;
 }
 
 const toBool = (value: any) => value === true || value === 'true' || value === 1;
-const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
 
 export default function AdminStudentsPage() {
@@ -38,7 +35,7 @@ function AdminStudents() {
   const { data, loading, error } = useCollectionData<UserRow>(['users'], EMPTY_QUERY_CONSTRAINTS);
   const [search, setSearch] = useState('');
   const students = useMemo(() => data.flatMap((user) => {
-    if (toBool(user.admin) || toBool(user.academyAccount) || toBool(user.professorAccount)) return [];
+    if (getAdminDirectoryRole(user) !== 'aluno') return [];
 
     return [{
       ...user,
@@ -48,9 +45,9 @@ function AdminStudents() {
     }];
   }), [data]);
   const filteredStudents = useMemo(() => {
-    const term = normalize(search.trim());
+    const term = normalizeDirectorySearch(search);
     if (!term) return students;
-    return students.filter((student) => normalize(`${student.displayName} ${student.email || ''}`).includes(term));
+    return students.filter((student) => normalizeDirectorySearch(`${student.displayName} ${student.email || ''}`).includes(term));
   }, [search, students]);
 
   return (

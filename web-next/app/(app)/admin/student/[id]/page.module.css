@@ -78,13 +78,8 @@
   background: rgba(249, 115, 22, 0.18);
 }
 
-.sectionHead h3 {
+.card h3 {
   margin: 0;
-}
-
-.sectionHead p {
-  margin: 6px 0 0;
-  color: var(--text-secondary);
 }
 
 .fields {

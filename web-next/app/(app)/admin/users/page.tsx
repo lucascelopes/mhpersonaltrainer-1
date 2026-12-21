@@ -9,16 +9,14 @@ import DataTable from '@/components/data/DataTable';
 import AdminUserSheet, { type AdminUserSheetSeed } from '@/components/admin/AdminUserSheet';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
 import { useAdminAccountStatus } from '@/components/admin/useAdminAccountStatus';
+import { getAdminDirectoryRole, normalizeDirectorySearch, type AdminDirectoryRole, type DirectoryAccount } from '@/lib/adminDirectoryRole';
 import styles from './page.module.css';
 
-interface RawUserRow {
+interface RawUserRow extends DirectoryAccount {
   id: string;
   display_name?: string;
   displayName?: string;
   email?: string;
-  admin?: boolean | string | number;
-  professorAccount?: boolean | string | number;
-  academyAccount?: boolean | string | number;
   created_time?: any;
   createdTime?: any;
   last_active_time?: any;
@@ -30,7 +28,7 @@ interface UserRow {
   id: string;
   displayName: string;
   email: string;
-  role: 'admin' | 'academy' | 'personal' | 'aluno';
+  role: AdminDirectoryRole;
   status: 'ativo' | 'suspenso';
   createdTime?: any;
   lastActiveTime?: any;
@@ -71,13 +69,7 @@ function AdminUsersContent() {
       const email = item.email || '';
       const displayName =
         item.displayName || item.display_name || (email ? email.split('@')[0] : 'Usuário');
-      const role = toBool(item.admin)
-        ? 'admin'
-        : toBool(item.academyAccount)
-          ? 'academy'
-          : toBool(item.professorAccount)
-            ? 'personal'
-            : 'aluno';
+      const role = getAdminDirectoryRole(item);
       const status = toBool(item.acessoSuspenso) ? 'suspenso' : 'ativo';
       return {
         id: item.id,
@@ -92,15 +84,15 @@ function AdminUsersContent() {
   }, [data]);
 
   const filteredRows = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = normalizeDirectorySearch(search);
     return rows.filter((row) => {
       if (roleFilter !== 'all' && row.role !== roleFilter) return false;
       if (accessFilter !== 'all' && row.status !== accessFilter) return false;
       if (!term) return true;
       return (
-        row.displayName.toLowerCase().includes(term) ||
-        row.email.toLowerCase().includes(term) ||
-        row.id.toLowerCase().includes(term)
+        normalizeDirectorySearch(row.displayName).includes(term) ||
+        normalizeDirectorySearch(row.email).includes(term) ||
+        normalizeDirectorySearch(row.id).includes(term)
       );
     });
   }, [rows, search, roleFilter, accessFilter]);

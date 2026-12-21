@@ -7,9 +7,10 @@ import { usePathname } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import { formatDate, useDocumentData } from '@/lib/firestoreHooks';
+import { getAdminDirectoryRole, type DirectoryAccount } from '@/lib/adminDirectoryRole';
 import styles from './page.module.css';
 
-type StudentDoc = {
+type StudentDoc = DirectoryAccount & {
   id: string;
   display_name?: string;
   displayName?: string;
@@ -17,16 +18,18 @@ type StudentDoc = {
   phone_number?: string;
   phoneNumber?: string;
   cidade?: string;
+  city?: string;
+  cidadeAtual?: string;
   estado?: string;
+  uf?: string;
+  state?: string;
   objetivoNoApp?: string;
   created_time?: unknown;
   createdTime?: unknown;
   alunoDesde?: unknown;
   last_active_time?: unknown;
+  lastActiveTime?: unknown;
   acessoSuspenso?: boolean | string | number;
-  admin?: boolean | string | number;
-  professorAccount?: boolean | string | number;
-  academyAccount?: boolean | string | number;
 };
 
 const isTrue = (value: boolean | string | number | undefined) =>
@@ -52,10 +55,11 @@ export default function AdminStudentDetailPage({ params }: { params: { id: strin
 
 function StudentDetails({ studentId }: { studentId: string }) {
   const { data, loading, error } = useDocumentData<StudentDoc>(['users', studentId]);
-  const isStudent = data && !isTrue(data.admin) && !isTrue(data.professorAccount) && !isTrue(data.academyAccount);
+  const isStudent = data && getAdminDirectoryRole(data) === 'aluno';
   const name = data?.displayName || data?.display_name || data?.email?.split('@')[0] || 'Aluno sem nome';
   const joinedAt = data?.alunoDesde || data?.created_time || data?.createdTime;
-  const location = [data?.cidade, data?.estado].filter(Boolean).join(' · ');
+  const location = [data?.cidade || data?.city || data?.cidadeAtual, data?.estado || data?.uf || data?.state]
+    .filter(Boolean).join(' · ');
 
   return (
     <>
@@ -92,17 +96,14 @@ function StudentDetails({ studentId }: { studentId: string }) {
             </section>
 
             <section className={styles.card} aria-labelledby="registration-title">
-              <div className={styles.sectionHead}>
-                <h3 id="registration-title">Dados de cadastro</h3>
-                <p>Informações de leitura. Nenhuma alteração é feita nesta tela.</p>
-              </div>
+              <h3 id="registration-title">Dados de cadastro</h3>
               <dl className={styles.fields}>
                 <div><dt>E-mail</dt><dd>{data.email || 'Não informado'}</dd></div>
                 <div><dt>Telefone</dt><dd>{data.phone_number || data.phoneNumber || 'Não informado'}</dd></div>
                 <div><dt>Localidade</dt><dd>{location || 'Não informada'}</dd></div>
                 <div><dt>Objetivo</dt><dd>{data.objetivoNoApp || 'Não informado'}</dd></div>
                 <div><dt>Cadastro</dt><dd>{formatDate(joinedAt)}</dd></div>
-                <div><dt>Última atividade</dt><dd>{formatDate(data.last_active_time)}</dd></div>
+                <div><dt>Última atividade</dt><dd>{formatDate(data.last_active_time || data.lastActiveTime)}</dd></div>
               </dl>
             </section>
           </div>

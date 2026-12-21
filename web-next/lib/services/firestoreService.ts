@@ -28,6 +28,7 @@ import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './aiAccess';
 import { clearPersonalStudentsCache, getCachedPersonalStudents } from '../personalStudentsCache';
 import { clearDashboardCache } from '../dashboardCache';
+import { getAdminDirectoryRole, type AdminDirectoryRole } from '../adminDirectoryRole';
 
 export interface Treino {
   id: string;
@@ -94,7 +95,7 @@ export interface AdminUserSummary {
   id: string;
   name: string;
   email: string;
-  role: 'admin' | 'personal' | 'academy' | 'aluno';
+  role: AdminDirectoryRole;
   createdAt?: Date;
 }
 
@@ -207,6 +208,13 @@ const normalizeHorario = (value: any) => {
   return hasAny ? horario : undefined;
 };
 
+const userRecordDate = (value: unknown): Date | undefined => {
+  const date = value instanceof Timestamp ? value.toDate()
+    : value instanceof Date ? value
+    : typeof value === 'string' ? new Date(value) : undefined;
+  return date && Number.isFinite(date.getTime()) ? date : undefined;
+};
+
 async function getUserDocument(uid: string): Promise<User | null> {
   try {
     const db = getFirebaseDb();
@@ -220,21 +228,22 @@ async function getUserDocument(uid: string): Promise<User | null> {
     return {
       uid,
       email: data.email || '',
-      displayName: data.display_name || '',
+      displayName: data.displayName || data.display_name || '',
       photoUrl: data.photo_url,
-      phoneNumber: data.phone_number,
+      phoneNumber: data.phone_number || data.phoneNumber,
       birthday: data.birthday,
       genero: data.genero,
-      createdTime: data.created_time?.toDate() || new Date(),
-      lastActiveTime: data.last_active_time?.toDate(),
-      professorAccount: toBool(data.professorAccount),
+      createdTime: userRecordDate(data.created_time) || userRecordDate(data.createdTime) || new Date(),
+      lastActiveTime: userRecordDate(data.last_active_time) || userRecordDate(data.lastActiveTime),
+      professorAccount: getAdminDirectoryRole(data) === 'personal',
       admin: toBool(data.admin),
+      academyAccount: toBool(data.academyAccount),
       assinatura: toBool(data.assinatura),
       tipoDeAssinatura: data.tipoDeAssinatura,
       planoChatGPT: toBool(data.planoChatGPT),
       acessoSuspenso: toBool(data.acessoSuspenso),
       codigoPersonal: data.codigoPersonal,
-      personalAccountId: data.personalAccount?.id,
+      personalAccountId: data.personalAccountId || data.personalAccount?.id,
       nameDoSeuPersonal: data.nameDoSeuPersonal,
       objetivoNoApp: data.objetivoNoApp,
       experiencia: data.expericencia,
@@ -245,7 +254,7 @@ async function getUserDocument(uid: string): Promise<User | null> {
       peso: data.peso,
       altura: data.altura,
       nivelDeAtividade: data.nivelDeAtividade,
-      alunoDesde: data.alunoDesde?.toDate(),
+      alunoDesde: userRecordDate(data.alunoDesde),
       metodoDePagamento: data.metodoDePagamento,
       chavePixDoPersonal: data.chavePixDoPersonal,
       cpfCnpj: data.cpfCnpj,
@@ -1152,19 +1161,12 @@ async function getAdminOverview(): Promise<AdminOverview> {
   const recentSnapshot = await getDocs(recentQuery);
   const recentUsers: AdminUserSummary[] = recentSnapshot.docs.map((doc) => {
     const data = doc.data();
-    const role = data.admin
-      ? 'admin'
-      : data.academyAccount
-      ? 'academy'
-      : data.professorAccount
-      ? 'personal'
-      : 'aluno';
     return {
       id: doc.id,
-      name: data.display_name || 'Usuario',
+      name: data.displayName || data.display_name || 'Usuário',
       email: data.email || '',
-      role,
-      createdAt: data.created_time?.toDate(),
+      role: getAdminDirectoryRole(data),
+      createdAt: userRecordDate(data.created_time),
     };
   });
 
