@@ -351,7 +351,7 @@ export default function WorkoutsPage() {
         : item.data.treino
         ? [item.data.treino]
         : [];
-      return treinos[0] || 'Treino aerobico';
+      return treinos[0] || 'Cárdio';
     };
     return items.sort((a, b) => getName(a).localeCompare(getName(b), 'pt-BR'));
   }, [isStudent, studentAerobicWorkouts, studentWorkouts]);
@@ -422,22 +422,22 @@ export default function WorkoutsPage() {
                 ? [workout.treino]
                 : [];
               return (
-                <Link key={workout.id} href="/workout/aerobico" className="student-workout-card">
+                <Link key={workout.id} href={`/workout/aerobico?rotina=${encodeURIComponent(workout.id)}`} className="student-workout-card">
                   <div className="student-workout-header">
                     <div className="student-workout-badge is-aerobic">
                       <IconBicycle />
                     </div>
                   </div>
                   <div>
-                    <strong className="student-workout-title">{treinos[0] || 'Treino aerobico'}</strong>
+                    <strong className="student-workout-title">{treinos[0] || 'Cárdio'}</strong>
                     <p className="student-workout-desc">
-                      {workout.observacoes || workout.aquecimento || 'Treino aerobico'}
+                      {workout.observacoes || workout.aquecimento || 'Cárdio'}
                     </p>
                   </div>
                   <div className="student-workout-meta">
                     <div className="student-meta-item">
                       <IconList />
-                      <span>{treinos.length} atividade(s)</span>
+                      <span>{treinos.length} {treinos.length === 1 ? 'atividade' : 'atividades'}</span>
                     </div>
                     {workout.aquecimento ? (
                       <div className="student-meta-item">

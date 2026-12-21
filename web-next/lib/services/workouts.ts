@@ -3,6 +3,7 @@ import {
   doc,
   getDocs,
   getDoc,
+  onSnapshot,
   addDoc,
   updateDoc,
   deleteDoc,
@@ -813,14 +814,18 @@ export async function archiveUserWorkout(
 const normalizeAerobicItems = (data: any): AerobicWorkoutItem[] => {
   const items = Array.isArray(data?.items) ? data.items : null;
   if (items) {
-    return items
-      .map((item: any) => ({
-        nome: String(item?.nome || item?.treino || '').trim(),
-        series: item?.series !== undefined ? Number(item.series) : undefined,
-        repeticoes: item?.repeticoes !== undefined ? Number(item.repeticoes) : undefined,
-        carga: item?.carga !== undefined ? Number(item.carga) : undefined,
-      }))
+    const normalized = items
+      .map((item: any) => {
+        const activity: AerobicWorkoutItem = { nome: String(item?.nome || item?.treino || '').trim() };
+        for (const key of ['duracaoMin', 'series', 'repeticoes', 'carga'] as const) {
+          const value = item?.[key];
+          if (value !== '' && value != null && Number.isFinite(Number(value))) activity[key] = Number(value);
+        }
+        if (typeof item?.intensidade === 'string' && item.intensidade.trim()) activity.intensidade = item.intensidade.trim();
+        return activity;
+      })
       .filter((item: AerobicWorkoutItem) => item.nome);
+    if (normalized.length) return normalized;
   }
   const treinos = Array.isArray(data?.treinos)
     ? data.treinos
@@ -832,9 +837,23 @@ const normalizeAerobicItems = (data: any): AerobicWorkoutItem[] => {
         .map((item: string) => item.trim())
         .filter(Boolean)
     : [];
-  return treinos.map((nome: string) => ({ nome }));
+  return treinos.map((item: unknown) => String(item ?? '').trim()).filter(Boolean).map((nome: string) => ({ nome }));
 };
 
+function mapAerobicWorkout(id: string, data: Record<string, any>): AerobicWorkout {
+  const items = normalizeAerobicItems(data);
+  return {
+    id,
+    items,
+    treinos: items.map((item) => item.nome),
+    treino: typeof data.treino === 'string' ? data.treino : items[0]?.nome,
+    aquecimento: data.aquecimento,
+    voltaacalma: data.voltaacalma,
+    observacoes: data.observacoes,
+    createdAt: data.createdAt?.toDate?.(),
+    updatedAt: data.updatedAt?.toDate?.(),
+  };
+}
 
 async function fetchAerobicWorkoutsFromServer(
   userId: string
@@ -842,25 +861,27 @@ async function fetchAerobicWorkoutsFromServer(
   try {
     const ref = collection(db, 'users', userId, 'treinoaerobico');
     const snapshot = await getDocs(ref);
-    const workouts: AerobicWorkout[] = snapshot.docs.map(doc => {
-      const data = doc.data();
-      const items = normalizeAerobicItems(data);
-      return {
-        id: doc.id,
-        items,
-        treinos: items.map((item) => item.nome),
-        treino: data.treino || items[0]?.nome || undefined,
-        aquecimento: data.aquecimento,
-        voltaacalma: data.voltaacalma,
-        observacoes: data.observacoes,
-        createdAt: data.createdAt?.toDate?.(),
-        updatedAt: data.updatedAt?.toDate?.(),
-      };
-    });
+    const workouts = snapshot.docs.map((item) => mapAerobicWorkout(item.id, item.data()));
     return { data: workouts, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }
+}
+
+export function listenToAerobicWorkouts(
+  ownerUid: string,
+  targetUid: string,
+  onError: (code: string) => void,
+) {
+  return onSnapshot(
+    collection(db, 'users', targetUid, 'treinoaerobico'),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (auth.currentUser?.uid !== ownerUid || snapshot.metadata.fromCache) return;
+      rememberAerobicWorkouts(ownerUid, targetUid, snapshot.docs.map((item) => mapAerobicWorkout(item.id, item.data())));
+    },
+    (error) => onError(error.code),
+  );
 }
 
 const refreshAerobicWorkouts = (ownerUid: string, targetUid: string): Promise<QueryResult<AerobicWorkout[]>> => {
@@ -943,21 +964,8 @@ export async function fetchAerobicWorkoutById(
     if (!snapshot.exists()) {
       return { data: null, error: 'Treino aer?bico n?o encontrado.' };
     }
-    const data = snapshot.data();
-    const items = normalizeAerobicItems(data);
-    const treinos = items.map((item) => item.nome);
     return {
-      data: {
-        id: snapshot.id,
-        items,
-        treinos,
-        treino: typeof data.treino === 'string' ? data.treino : treinos[0] || '',
-        aquecimento: data.aquecimento,
-        voltaacalma: data.voltaacalma,
-        observacoes: data.observacoes,
-        createdAt: data.createdAt?.toDate?.(),
-        updatedAt: data.updatedAt?.toDate?.(),
-      },
+      data: mapAerobicWorkout(snapshot.id, snapshot.data()),
       error: null,
     };
   } catch (error: any) {

@@ -194,7 +194,10 @@ export default function PersonalWorkoutsDashboard({
             <p className="personal-workouts-kicker">ACOMPANHAMENTO</p>
             <h2>{selectedStudent ? `Últimos treinos de ${firstName}` : 'Últimos treinos'}</h2>
           </div>
-          {selectedStudent && <Link href={`/students/${selectedStudent.id}`}>Ver perfil</Link>}
+          <div className="personal-workouts-recent-actions">
+            <Link href={selectedStudent ? `/workout/aerobico?studentId=${encodeURIComponent(selectedStudent.id)}` : '/workout/aerobico'}>Cárdio</Link>
+            {selectedStudent && <Link href={`/students/${selectedStudent.id}`}>Ver perfil</Link>}
+          </div>
         </div>
         {loadingStudents ? (
           <p className="personal-workouts-empty" role="status">Carregando alunos...</p>

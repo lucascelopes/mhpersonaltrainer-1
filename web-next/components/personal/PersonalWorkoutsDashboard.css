@@ -690,3 +690,8 @@
     grid-column: auto;
   }
 }
+.personal-workouts-recent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
