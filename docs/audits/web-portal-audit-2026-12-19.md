@@ -1,8 +1,28 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
-## Escopo e evidência
+## Situação da revisão em 21/12/2026
 
-Base examinada: `841bf5bb6bf4e7a9d483ec9d891143de3f061cfc` (`codex/progress-redesign-20261218`). Este documento registra achados, não alterações no produto.
+Código do portal verificado nesta rodada em [`86518259`](https://github.com/lucascelopes/mhpersonaltrainer-1/commit/86518259af87687b6e724d11f14cfac5da2fb2b4), na branch [`codex/web-portal-improvements-20261221`](https://github.com/lucascelopes/mhpersonaltrainer-1/tree/codex/web-portal-improvements-20261221). O build de Hosting compilou e gerou 110 entradas estáticas. A exportação contém 106 arquivos HTML, incluindo os nove destinos das reescritas do Firebase e as telas de login, treinos, avaliações, usuários e assinatura.
+
+| Perfil | Fluxos verificados na revisão |
+| --- | --- |
+| Aluno | Abrir treino com séries individuais, registrar conclusão, consultar cárdio e avaliações, responder questionário, abrir documento, agendar horário e acompanhar a resposta ao chamado. |
+| Personal | Criar e editar rotina, confirmar séries no histórico, cadastrar aluno por convite, reativar conta, consultar ficha, compartilhar PDF e emitir cobrança manual fictícia. |
+| Administrador | Filtrar usuários, suspender e reativar aluno, consultar o mesmo treino ou cobrança com o usuário selecionado, editar rotina geral e responder chamado. |
+
+As evidências por fluxo, incluindo as limitações e os dados de teste, estão na seção [Verificação integrada com três perfis](#verificação-integrada-com-três-perfis).
+
+### Diferenças em relação ao ambiente publicado
+
+- **Hosting.** As rotas públicas e os arquivos iniciais de Treinos, Avaliações, Usuários e Assinatura responderam com HTTP 200. O código JavaScript entregue no [login publicado](https://mhpersonaltrainer.com.br/login) ainda contém “Aluno (mobile)” e a orientação anterior de acesso pelo aplicativo. O build de revisão contém a apresentação atualizada. Essas requisições públicas não validam dados autenticados.
+- **Funções.** Entre as 35 exportações declaradas no repositório, `webAssistantReply` e `listAgendaFitProfessionals` estavam ausentes da listagem do Firebase publicado. A primeira atende ao Assistente web e a segunda à vitrine MH Agenda Fit. As funções de convite, vínculo, reativação e gerenciamento de assinatura estavam na listagem. A listagem confirma a presença dos nomes, sem comprovar a versão do código ou as configurações em execução.
+- **Checkout e cartão.** As variáveis de link de pagamento dos quatro planos profissionais e do plano mensal do aluno estavam vazias no ambiente do build de revisão. O teste de cancelamento e abertura do portal Stripe usou cobrança simulada. A configuração de pagamento, a remoção efetiva de cartão e o caso da conta citada permanecem pendentes.
+- **Aplicativos.** A sincronização de séries foi exercitada nos serviços web e React Native contra o mesmo Firestore local. O Android SDK, o `adb` e um emulador Android não foram localizados nos caminhos padrão deste Windows. As telas instaladas em Android e iPhone e as versões das lojas permanecem pendentes de validação.
+- **Acesso em produção.** A revisão contém verificações de papel, vínculo e titularidade. Os testes no Firebase local cobrem operações legítimas dos três perfis. O comportamento dos clientes e das regras efetivamente publicados continua sendo uma verificação separada.
+
+## Escopo e evidência da inspeção inicial
+
+Base examinada inicialmente: `841bf5bb6bf4e7a9d483ec9d891143de3f061cfc` (`codex/progress-redesign-20261218`). Os achados abaixo registram o comportamento observado naquela versão.
 
 Revalidação em 20/12/2026: o Firebase CLI autenticado informou que o canal `live` do site `profissions-2746d` teve sua última publicação em 19/12/2026 às 11:39:16. A base examinada foi registrada às 11:38:58 do mesmo dia. A proximidade dos horários é consistente com a publicação, mas o canal não informa o hash Git do artefato; por isso os achados de código continuam referidos à base acima e os visuais à sessão publicada observada.
 
@@ -69,7 +89,7 @@ Para WEB-06 e WEB-18, a tela inicial de sessão usa um aviso compacto. A atualiz
 
 As listas e detalhes que usam os hooks compartilhados preservam o último resultado confirmado da sessão quando o SDK retorna uma resposta provisória do cache interno. Gravações pendentes aparecem durante uma sessão online, mas só entram no cache do portal depois da confirmação. Uma primeira abertura sem conexão retorna um estado de erro recuperável. Os testes dos hooks simularam cache parcial, confirmação, consulta vazia, ausência de rede e retorno online. Um teste separado do SDK no emulador confirmou a entrega de uma resposta local vazia seguida da consulta online com dois registros e da atualização após remover um deles.
 
-## Achados confirmados
+## Achados confirmados na inspeção inicial
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |
 | --- | --- | --- | --- | --- |
@@ -118,10 +138,10 @@ As listas e detalhes que usam os hooks compartilhados preservam o último result
 - A reclamação de acesso a dados de outros alunos é prioritária. As regras implantadas em 20/12/2026 coincidem com `firestore.rules` e restringem `users/{uid}` por UID e vínculo; o caso com duas contas independentes ainda não foi testado. Não afirmar que o vazamento está corrigido.
 - Na branch de revisão, o acesso aos treinos legados usa a identificação principal do cadastro e preserva a abertura por ID de registros antigos que têm apenas a identificação alternativa. A troca de titularidade fica reservada à administração. Ainda falta inventariar dados históricos e validar o aplicativo instalado.
 - A alteração de participantes de uma conversa existente fica reservada à administração na branch de revisão. O envio de mensagens, a leitura e as reações foram verificados no emulador. As regras publicadas precisam de revalidação antes de avaliar o comportamento em produção.
-- A cobertura autenticada de personal e administrador está descrita abaixo. As demais telas internas desses papéis e as telas de academia ainda precisam de revisão visual e funcional.
+- A cobertura autenticada de personal, administrador e academia está descrita nos testes integrados. As páginas fora dos cenários documentados ainda precisam de validação visual e funcional.
 - O inventário de rotas e o `tsc` aprovado não comprovam qualidade visual, gravação no Firebase ou pagamento real.
 
-### Detalhes dinâmicos sem sessão ou registro adequado
+### Lacunas da inspeção visual inicial
 
 | Rota | Evidência necessária para revisar o conteúdo |
 | --- | --- |
