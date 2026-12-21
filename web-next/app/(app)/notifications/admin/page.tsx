@@ -131,15 +131,18 @@ type TableScope = 'all' | 'broadcast' | 'direct';
 export default function AdminNotificationsPage() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
+  const linkedUserId = searchParams.get('userId')?.trim() || '';
   const { data, loading } = useCollectionData<NotificationRow>(['notificacao']);
   const [isThemeDark, setIsThemeDark] = useState(false);
   const [titulo, setTitulo] = useState('');
   const [descricao, setDescricao] = useState('');
-  const [para, setPara] = useState('');
-  const [paraTodos, setParaTodos] = useState(true);
-  const [publico, setPublico] = useState('Todos');
+  const [para, setPara] = useState(linkedUserId);
+  const [paraTodos, setParaTodos] = useState(false);
+  const [publico, setPublico] = useState('Direto');
   const [tipo, setTipo] = useState('Sistema');
   const [saving, setSaving] = useState(false);
+  const sending = useRef(false);
+  const [sendFeedback, setSendFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [search, setSearch] = useState('');
   const [tableScope, setTableScope] = useState<TableScope>('all');
   const [assistantEnabled, setAssistantEnabled] = useState(false);
@@ -175,13 +178,11 @@ export default function AdminNotificationsPage() {
   }, []);
 
   useEffect(() => {
-    const userId = searchParams.get('userId');
-    if (userId) {
-      setPara(userId);
-      setParaTodos(false);
-      setPublico('Direto');
-    }
-  }, [searchParams]);
+    setPara(linkedUserId);
+    setParaTodos(false);
+    setPublico('Direto');
+    setSendFeedback(null);
+  }, [linkedUserId]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -372,10 +373,11 @@ export default function AdminNotificationsPage() {
   const handleClear = () => {
     setTitulo('');
     setDescricao('');
-    setPara('');
-    setParaTodos(true);
-    setPublico('Todos');
+    setPara(linkedUserId);
+    setParaTodos(false);
+    setPublico('Direto');
     setTipo('Sistema');
+    setSendFeedback(null);
   };
 
   const formatSmartTime = useCallback((date: Date) => {
@@ -407,20 +409,32 @@ export default function AdminNotificationsPage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!hasPremium) return;
-    if (!titulo || !descricao) return;
-    if (!paraTodos && !para) return;
+    if (!hasPremium || sending.current) return;
+    if (!titulo.trim() || !descricao.trim() || (!paraTodos && !para.trim())) return;
+    sending.current = true;
     setSaving(true);
-    await createNotification({
-      titulo,
-      descricao,
-      para: paraTodos ? undefined : para || undefined,
-      paraTodos,
-      tipo,
-      publico,
-    });
-    handleClear();
-    setSaving(false);
+    setSendFeedback(null);
+    try {
+      const result = await createNotification({
+        titulo: titulo.trim(),
+        descricao: descricao.trim(),
+        para: paraTodos ? undefined : para.trim(),
+        paraTodos,
+        tipo,
+        publico,
+      });
+      if (!result.data || result.error) throw new Error(result.error || 'Envio não registrado');
+      handleClear();
+      setSendFeedback({
+        text: paraTodos ? 'Comunicado para todos registrado na central.' : 'Notificação individual registrada na central.',
+        error: false,
+      });
+    } catch {
+      setSendFeedback({ text: 'Não foi possível registrar a notificação. O rascunho continua nesta tela.', error: true });
+    } finally {
+      sending.current = false;
+      setSaving(false);
+    }
   };
 
   return (
@@ -512,21 +526,22 @@ export default function AdminNotificationsPage() {
                         placeholder="Ex: Treino liberado hoje"
                       />
                     </label>
-                    <label className="notifications-admin-field">
-                      Publico (tag)
-                      <div className="notifications-admin-chips">
+                    <div className="notifications-admin-field">
+                      <span>Etiqueta do histórico</span>
+                      <div className="notifications-admin-chips" role="group" aria-label="Etiqueta do histórico">
                         {audienceOptions.map((option) => (
                           <button
                             key={option.value}
                             type="button"
                             className={`notifications-admin-chip ${publico === option.value ? 'is-active' : ''}`}
+                            aria-pressed={publico === option.value}
                             onClick={() => handlePublicoChange(option.value)}
                           >
                             {option.label}
                           </button>
                         ))}
                       </div>
-                    </label>
+                    </div>
                   </div>
 
                   <label className="notifications-admin-field">
@@ -541,60 +556,69 @@ export default function AdminNotificationsPage() {
                   </label>
 
                   <div className="notifications-admin-row">
-                    <label className="notifications-admin-field">
-                      Campanha
-                      <div className="notifications-admin-chips">
+                    <div className="notifications-admin-field">
+                      <span>Campanha</span>
+                      <div className="notifications-admin-chips" role="group" aria-label="Campanha">
                         {campaignOptions.map((option) => (
                           <button
                             key={option.value}
                             type="button"
                             className={`notifications-admin-chip ${tipo === option.value ? 'is-active' : ''}`}
+                            aria-pressed={tipo === option.value}
                             onClick={() => setTipo(option.value)}
                           >
                             {option.label}
                           </button>
                         ))}
                       </div>
-                    </label>
-                    <label className="notifications-admin-field">
-                      Destino real
-                      <div className="notifications-admin-toggle">
+                    </div>
+                    <div className="notifications-admin-field">
+                      <span>Destinatário</span>
+                      <div className="notifications-admin-toggle" role="group" aria-label="Destinatário">
                         <button
                           type="button"
                           className={paraTodos ? 'is-active' : ''}
-                          onClick={() => setParaTodos(true)}
+                          aria-pressed={paraTodos}
+                          onClick={() => {
+                            setParaTodos(true);
+                            if (publico === 'Direto') setPublico('Todos');
+                          }}
                         >
                           Para todos
                         </button>
                         <button
                           type="button"
                           className={!paraTodos ? 'is-active' : ''}
-                          onClick={() => setParaTodos(false)}
+                          aria-pressed={!paraTodos}
+                          onClick={() => {
+                            setParaTodos(false);
+                            setPublico('Direto');
+                          }}
                         >
-                          UID unico
+                          Um usuário
                         </button>
                       </div>
-                    </label>
+                    </div>
                   </div>
 
-                  <label className="notifications-admin-field">
-                    UID do usuario (opcional)
+                  {!paraTodos && <label className="notifications-admin-field">
+                    UID do destinatário
                     <input
                       className="notifications-admin-input"
                       type="text"
                       value={para}
                       onChange={(event) => setPara(event.target.value)}
-                      disabled={paraTodos}
-                      placeholder="Cole o UID do usuario"
+                      required
+                      placeholder="Cole o UID do usuário"
                     />
                     <span className="notifications-admin-hint">
-                      Selecione UID unico para envio individual.
+                      Abra a opção Mensagem na lista de usuários para preencher este campo automaticamente.
                     </span>
-                  </label>
+                  </label>}
 
                   <div className="notifications-admin-actions">
-                    <button className="button" type="submit" disabled={saving || !hasPremium}>
-                      {saving ? 'Enviando...' : 'Enviar notificacao'}
+                    <button className="button" type="submit" disabled={saving || !hasPremium || !titulo.trim() || !descricao.trim() || (!paraTodos && !para.trim())}>
+                      {saving ? 'Enviando…' : paraTodos ? 'Enviar para todos' : 'Enviar notificação individual'}
                     </button>
                     <button
                       className="button secondary"
@@ -605,6 +629,7 @@ export default function AdminNotificationsPage() {
                       Limpar
                     </button>
                   </div>
+                  {sendFeedback && <p role={sendFeedback.error ? 'alert' : 'status'}>{sendFeedback.text}</p>}
                   </fieldset>
                 </form>
               </div>

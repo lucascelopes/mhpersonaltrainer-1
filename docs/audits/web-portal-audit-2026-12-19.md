@@ -147,6 +147,8 @@ Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite,
 | Aluno | Abrir o histórico de avaliações após o personal criar o registro | A avaliação nova e a vencida apareceram com os mesmos status exibidos ao personal. Em largura desktop, o portal orientou o aluno a usar o celular. |
 | Administrador | Abrir o resumo, buscar o aluno fictício, filtrar por acesso e usar as ações Suspender e Reativar | O filtro **Suspensos** mostrou o aluno após a suspensão e o retirou da lista após a reativação. Na largura de celular, a lista usou cartões sem rolagem horizontal. |
 | Aluno e administrador em sessões simultâneas | Manter o início do aluno aberto enquanto o admin suspende e reativa a conta | O aviso tomou o lugar do painel na sessão aberta. O início e a navegação reapareceram após a reativação, sem recarregar ou refazer o login. |
+| Aluno e administrador | Desativar os avisos de Treinos, salvar, reabrir pelas duas rotas de preferências e registrar um aviso individual de teste. Repetir com Treinos reativado. | A preferência foi lida após recarregar. O aviso com Treinos reativado apareceu na tela. Os dois comunicados permaneceram na central do aluno. |
+| Administrador | Abrir Mensagem na linha do aluno, registrar um aviso e conferir o destinatário para um novo envio | A interface confirmou o registro individual e manteve o UID do aluno e a seleção **Um usuário**. O envio para todos exige selecionar essa opção. |
 
 O ambiente desta etapa cobre autenticação por e-mail, Firestore e Storage. O teste não incluiu OAuth, Cloud Functions, Stripe, notificações enviadas ou comunicação externa. As consultas de vínculos legados que dependem de Functions emitiram um aviso, e o aluno fictício foi carregado pelo vínculo direto do Firestore.
 

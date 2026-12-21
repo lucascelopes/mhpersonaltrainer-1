@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/lib/auth';
+import { useDocumentData } from '@/lib/firestoreHooks';
+import { allowsNotificationType, isNotificationQuietTime, readNotificationPreferences } from '@/lib/notificationPreferences';
 import { addNotificationReceivedListener } from '@/lib/services/notifications';
 import { listenToConversations, listenToSupportConversations } from '@/lib/services/chat';
 import { isNotificationFresh, listenToNotificationsForUser } from '@/lib/services/notificationCenter';
@@ -14,6 +16,7 @@ interface ToastItem {
   message: string;
   meta?: string;
   tone?: 'info' | 'success' | 'warning';
+  critical?: boolean;
 }
 
 const MAX_TOASTS = 4;
@@ -38,6 +41,8 @@ const normalizeDate = (value?: any) => {
 
 export default function ToastCenter() {
   const { user, role } = useAuth();
+  const { data: profile } = useDocumentData<Record<string, unknown>>(user?.uid ? ['users', user.uid] : []);
+  const preferences = useMemo(() => readNotificationPreferences(profile), [profile]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const timersRef = useRef<Map<string, number>>(new Map());
   const initializedChatRef = useRef(false);
@@ -46,7 +51,6 @@ export default function ToastCenter() {
   const seenNotificationRef = useRef<Set<string>>(new Set());
   const lastSoundAtRef = useRef(0);
   const audioContextRef = useRef<AudioContext | null>(null);
-  const askedPermissionRef = useRef(false);
   const askedTauriPermissionRef = useRef(false);
   const isAdmin = role === 'admin';
 
@@ -141,19 +145,12 @@ export default function ToastCenter() {
         createNotification();
         return;
       }
-      if (Notification.permission === 'default' && !askedPermissionRef.current) {
-        askedPermissionRef.current = true;
-        Notification.requestPermission().then((permission) => {
-          if (permission === 'granted') {
-            createNotification();
-          }
-        });
-      }
     })();
 
   }, []);
 
   const pushToast = useCallback((toast: ToastItem) => {
+    if (!toast.critical && (!preferences.notificationsEnabled || isNotificationQuietTime(preferences))) return;
     setToasts((prev) => {
       const next = [toast, ...prev].slice(0, MAX_TOASTS);
       return next;
@@ -164,8 +161,8 @@ export default function ToastCenter() {
     }, TOAST_TTL);
     timersRef.current.set(toast.id, timeoutId);
     playToastSound();
-    showDesktopNotification(toast);
-  }, [playToastSound, showDesktopNotification]);
+    if (preferences.notificationsPushWeb) showDesktopNotification(toast);
+  }, [playToastSound, preferences, showDesktopNotification]);
 
   useEffect(() => {
     return () => {
@@ -233,6 +230,7 @@ export default function ToastCenter() {
         if (!isNotificationFresh(item)) return;
         if ((item.publico || '').toLowerCase() === 'chat') return;
         seenNotificationRef.current.add(item.id);
+        if (!item.securityEvent && !allowsNotificationType(preferences, item.tipo)) return;
         const date = normalizeDate(item.data);
         pushToast({
           id: `notif-${item.id}`,
@@ -240,10 +238,11 @@ export default function ToastCenter() {
           message: item.descricao || 'Nova atualizacao no app.',
           meta: date ? formatTime(date) : undefined,
           tone: 'success',
+          critical: item.securityEvent,
         });
       });
     },
-    [pushToast, user?.uid]
+    [preferences, pushToast, user?.uid]
   );
 
   useEffect(() => {
