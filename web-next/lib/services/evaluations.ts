@@ -267,6 +267,7 @@ const mapPosturalData = (
   };
 
   const observacoes = [
+    data.observacoes,
     data.obsFotoFrontal,
     data.obsFotoPosterior,
     data.obsFotoLateral,
@@ -413,7 +414,8 @@ const mapPhysicalData = (
     composicaoCorporal,
     testes: Array.isArray(data.testes) ? data.testes : [],
     resultados: Array.isArray(data.resultados) ? data.resultados : [],
-    resultado: typeof data.resultado === 'string' ? data.resultado.trim() : undefined,
+    resultado: typeof data.resultado === 'string' ? data.resultado.trim()
+      : typeof data.observacoes === 'string' ? data.observacoes.trim() : undefined,
     recomendacoes: Array.isArray(data.recomendacoes)
       ? data.recomendacoes.filter((item: unknown): item is string => typeof item === 'string' && Boolean(item.trim()))
       : [],
@@ -768,6 +770,7 @@ export async function createPersonalizedEvaluation(
     const docRef = await addDoc(evalRef, {
       uid: evaluation.userId,
       nomeDaAvaliacao: 'Avaliacao personalizada',
+      ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
       observacao: evaluation.resultado || '',
       categoriaDaAvaliacao: 'Personalizada',
       dataDaAvaliacao: Timestamp.fromDate(evaluation.date || new Date()),
@@ -832,7 +835,9 @@ export async function createPosturalEvaluation(
     const docRef = await addDoc(evalRef, {
       uid: evaluation.userId,
       dateForAvaliacaoPostural: Timestamp.fromDate(evaluation.date || new Date()),
+      ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
       status: evaluation.status,
+      observacoes: !hasFrontal && !hasPosterior && !hasLateral ? observacoes : null,
       fotoFrontal: evaluation.fotosPostura?.anterior || null,
       fotoPosterior: evaluation.fotosPostura?.posterior || null,
       fotoLateral: evaluation.fotosPostura?.lateralDireita || evaluation.fotosPostura?.lateralEsquerda || null,
@@ -869,6 +874,7 @@ export async function createPhysicalTestEvaluation(
     const docRef = await addDoc(evalRef, {
       uid: evaluation.userId,
       status: evaluation.status,
+      ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
       peso: evaluation.composicaoCorporal?.peso || null,
       estatura: evaluation.composicaoCorporal?.altura || null,
       porcentualDeGordura: evaluation.composicaoCorporal?.percentualGordura || null,
@@ -894,7 +900,7 @@ export async function createPhysicalTestEvaluation(
       sexo: evaluation.sexo || null,
       idade: evaluation.idade || null,
       dataDaAvaliacao: Timestamp.fromDate(evaluation.date || new Date()),
-      observacoes: evaluation.composicaoCorporal ? 'Avaliacao fisica registrada.' : null,
+      observacoes: evaluation.resultado || (evaluation.composicaoCorporal ? 'Avaliacao fisica registrada.' : null),
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });

@@ -1,88 +1,181 @@
 'use client';
 
+import { useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import PageShell from '@/components/PageShell';
-import UserScopePicker from '@/components/data/UserScopePicker';
-import { useUserScope } from '@/lib/firestoreHooks';
-import { addDoc, collection, Timestamp } from 'firebase/firestore';
+import { useAuth } from '@/lib/auth';
 import { db } from '@/lib/firebaseClient';
-import { useState, type FormEvent } from 'react';
+import { useUserScope } from '@/lib/firestoreHooks';
+import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
+import { createPersonalizedEvaluation, createPhysicalTestEvaluation, createPosturalEvaluation } from '@/lib/services/evaluations';
+import { firestoreService } from '@/lib/services/firestoreService';
+import styles from './page.module.css';
 
-const COLLECTIONS: Record<string, string> = {
-  postural: 'avaliacaoPostural',
-  fisica: 'avaliacoesFisicas',
-  personalizada: 'avaliacaoPersonalizada',
-};
+type CreateType = 'fisica' | 'postural' | 'personalizada';
 
 export default function EvaluationCreatePage() {
-  const { userId } = useUserScope();
-  const [tipo, setTipo] = useState<'postural' | 'fisica' | 'personalizada'>('postural');
-  const [aluno, setAluno] = useState('');
-  const [observacoes, setObservacoes] = useState('');
+  const { user, role } = useAuth();
+  if (user && (role === 'personal' || role === 'professor' || role === 'admin')) {
+    return <EvaluationForm key={user.uid} actorId={user.uid} isAdmin={role === 'admin'} />;
+  }
+  return (
+    <PageShell title="Nova avaliação" breadcrumbs={[{ label: 'Avaliações', href: '/evaluations' }]}>
+      <div className="card">
+        <p>A criação de avaliações está disponível para o personal e o administrador.</p>
+        <Link href="/evaluations" className="button secondary">Voltar para avaliações</Link>
+      </div>
+    </PageShell>
+  );
+}
+
+const isEnabled = (value: unknown) => value === true || value === 'true' || value === 1;
+
+function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolean }) {
+  const searchParams = useSearchParams();
+  const { userId: adminScope } = useUserScope();
+  const roster = usePersonalStudentRoster(isAdmin ? '' : actorId);
+  const [pickedStudent, setPickedStudent] = useState<string | null>(null);
+  const requestedStudent = pickedStudent ?? searchParams.get('studentId') ?? (isAdmin ? adminScope : '');
+  const selectedStudent = roster.students.find((student) => student.id === requestedStudent);
+  const targetId = isAdmin ? requestedStudent.trim() : selectedStudent?.id ?? '';
+  const [type, setType] = useState<CreateType>('postural');
+  const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState<{ id: string; studentId: string; name: string; type: CreateType } | null>(null);
+  const pending = useRef(false);
+  const historyUrl = (id: string) => id ? '/evaluations?studentId=' + encodeURIComponent(id) : '/evaluations';
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!userId) return;
+    if (pending.current || !targetId) return;
+    if (targetId.includes('/') || targetId === actorId) {
+      setError('Selecione um aluno válido.');
+      return;
+    }
+
+    pending.current = true;
     setSaving(true);
+    setError('');
+    setSaved(null);
     try {
-      await addDoc(collection(db, 'users', userId, COLLECTIONS[tipo]), {
-        aluno,
-        observacoes,
-        status: 'pendente',
-        createdAt: Timestamp.now(),
-        tipo,
-      });
-      setAluno('');
-      setObservacoes('');
+      let name: string;
+      if (isAdmin) {
+        const snapshot = await getDocFromServer(doc(db, 'users', targetId));
+        const account = snapshot.data();
+        if (!account || [account.admin, account.professorAccount, account.academyAccount].some(isEnabled)) {
+          setError('Esse UID não pertence a um aluno. Confira o cadastro em Admin → Alunos.');
+          return;
+        }
+        name = account.displayName || account.display_name || 'Aluno';
+      } else {
+        const currentRoster = await firestoreService.getAlunosDoPersonal(actorId, { throwOnError: true });
+        const student = currentRoster.find((item) => item.id === targetId);
+        if (!student) {
+          setError('Esse aluno não está mais vinculado à sua conta. Atualize a lista para escolher outro aluno.');
+          roster.retry();
+          return;
+        }
+        name = student.nome;
+      }
+
+      const base = {
+        userId: targetId,
+        personalId: isAdmin ? undefined : actorId,
+        date: new Date(),
+        status: 'pendente' as const,
+      };
+      const text = notes.trim();
+      const result = type === 'postural'
+        ? await createPosturalEvaluation({ ...base, type, fotosPostura: {}, analise: { observacoes: text } })
+        : type === 'fisica'
+          ? await createPhysicalTestEvaluation({ ...base, type, testes: [], resultado: text })
+          : await createPersonalizedEvaluation({ ...base, type, perguntas: [], resultado: text });
+      if (result.error || !result.data) {
+        setError('Não foi possível criar a avaliação. Os dados do formulário foram mantidos.');
+        return;
+      }
+      setSaved({ id: result.data.id, studentId: targetId, name, type });
+    } catch {
+      setError('Não foi possível confirmar o aluno ou salvar a avaliação. Tente novamente.');
     } finally {
+      pending.current = false;
       setSaving(false);
     }
   };
 
   return (
     <PageShell
-      title="Nova avaliacao"
-      description="Crie uma avaliacao fisica, postural ou personalizada."
-      breadcrumbs={[{ label: 'Avaliacoes', href: '/evaluations' }]}
+      title="Nova avaliação"
+      description="Abra um registro pendente no perfil do aluno."
+      breadcrumbs={[{ label: 'Avaliações', href: historyUrl(targetId) }]}
     >
-      <div className="card">
-        <UserScopePicker />
-        <form style={{ display: 'grid', gap: 12 }} onSubmit={handleSubmit}>
+      <div className={styles.layout}>
+        <form className={'card ' + styles.form} onSubmit={handleSubmit}>
+          {isAdmin ? (
+            <label>
+              UID do aluno
+              <input required value={requestedStudent} onChange={(event) => setPickedStudent(event.target.value)} disabled={saving} />
+            </label>
+          ) : (
+            <div className={styles.student}>
+              <label>
+                Aluno
+                <select
+                  required
+                  value={selectedStudent?.id || ''}
+                  onChange={(event) => setPickedStudent(event.target.value)}
+                  disabled={saving || !roster.students.length}
+                >
+                  <option value="">Selecione um aluno</option>
+                  {roster.students.map((student) => (
+                    <option key={student.id} value={student.id}>{student.nome}{student.email ? ' · ' + student.email : ''}</option>
+                  ))}
+                </select>
+              </label>
+              {roster.loading && !roster.students.length && <p role="status">Buscando alunos…</p>}
+              {roster.error && (
+                <div>
+                  <p role="status">{roster.error}</p>
+                  <button type="button" className="button secondary" onClick={roster.retry}>Atualizar lista</button>
+                </div>
+              )}
+              {!roster.loading && !roster.error && !roster.students.length && (
+                <p>Nenhum aluno vinculado. <Link href="/students">Abrir lista de alunos</Link></p>
+              )}
+            </div>
+          )}
           <label>
-            Tipo de avaliacao
-            <select
-              value={tipo}
-              onChange={(event) => setTipo(event.target.value as 'postural' | 'fisica' | 'personalizada')}
-              style={{ marginTop: 6, width: '100%', padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
-            >
+            Tipo de avaliação
+            <select value={type} onChange={(event) => setType(event.target.value as CreateType)} disabled={saving}>
               <option value="postural">Postural</option>
-              <option value="fisica">Fisica</option>
+              <option value="fisica">Física</option>
               <option value="personalizada">Personalizada</option>
             </select>
           </label>
           <label>
-            Aluno
-            <input
-              type="text"
-              value={aluno}
-              onChange={(event) => setAluno(event.target.value)}
-              placeholder="Nome do aluno"
-              style={{ marginTop: 6, width: '100%', padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
-            />
+            Observações iniciais
+            <textarea rows={4} value={notes} onChange={(event) => setNotes(event.target.value)} disabled={saving} />
           </label>
-          <label>
-            Observacoes iniciais
-            <textarea
-              rows={4}
-              value={observacoes}
-              onChange={(event) => setObservacoes(event.target.value)}
-              placeholder="Observacoes"
-              style={{ marginTop: 6, width: '100%', padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
-            />
-          </label>
-          <button className="button" type="submit" disabled={saving || !userId}>
-            {saving ? 'Salvando...' : 'Criar avaliacao'}
-          </button>
+          {error && <p role="alert">{error}</p>}
+          {saved ? (
+            <div className={styles.student}>
+              <p role="status">Avaliação criada para {saved.name}.</p>
+              <div className={styles.actions}>
+                <Link className="button" href={'/evaluations/' + encodeURIComponent(saved.id) + '?type=' + saved.type + '&studentId=' + encodeURIComponent(saved.studentId)}>
+                  Abrir avaliação
+                </Link>
+                <Link className="button secondary" href={historyUrl(saved.studentId)}>Ver histórico</Link>
+                <button type="button" className="button secondary" onClick={() => { setNotes(''); setSaved(null); }}>Criar outra</button>
+              </div>
+            </div>
+          ) : (
+            <button className="button" type="submit" disabled={saving || !targetId}>
+              {saving ? 'Salvando…' : 'Criar avaliação'}
+            </button>
+          )}
         </form>
       </div>
     </PageShell>

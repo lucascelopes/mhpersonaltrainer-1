@@ -1,34 +1,48 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { clearPersonalStudentsCache, getCachedPersonalStudentOptions, rememberPersonalStudents, type PersonalStudentOption } from '@/lib/personalStudentsCache';
 import { firestoreService } from '@/lib/services/firestoreService';
-import { getCachedPersonalStudentOptions, rememberPersonalStudents, type PersonalStudentOption } from '@/lib/personalStudentsCache';
-
-const EMPTY_STUDENTS: PersonalStudentOption[] = [];
 
 export function usePersonalStudentOptions(uid: string, enabled: boolean): PersonalStudentOption[] {
-  const [state, setState] = useState<{ uid: string; students: PersonalStudentOption[] }>(() => ({
-    uid,
-    students: enabled && uid ? getCachedPersonalStudentOptions(uid) || [] : [],
-  }));
+  return usePersonalStudentRoster(enabled ? uid : '').students;
+}
+
+export function usePersonalStudentRoster(uid: string) {
+  const [result, setResult] = useState<{
+    uid: string;
+    students: PersonalStudentOption[];
+    error: string;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!enabled || !uid) {
-      setState({ uid, students: [] });
-      return;
-    }
-
+    if (!uid) return;
     let active = true;
-    setState({ uid, students: getCachedPersonalStudentOptions(uid) || [] });
-    void firestoreService.getAlunosDoPersonal(uid, { throwOnError: true }).then((rows) => {
+    firestoreService.getAlunosDoPersonal(uid, { throwOnError: true }).then((rows) => {
       if (!active) return;
       rememberPersonalStudents(uid, rows);
-      setState({ uid, students: rows });
+      setResult({ uid, students: rows.map(({ id, nome, email }) => ({ id, nome, email })), error: '' });
     }).catch((error) => {
-      if (active && error?.code === 'permission-denied') setState({ uid, students: [] });
+      if (!active) return;
+      if (error?.code === 'permission-denied') clearPersonalStudentsCache();
+      setResult({
+        uid,
+        students: getCachedPersonalStudentOptions(uid) || [],
+        error: 'Não foi possível atualizar a lista de alunos.',
+      });
     });
     return () => { active = false; };
-  }, [uid, enabled]);
+  }, [uid, attempt]);
 
-  return enabled && state.uid === uid ? state.students : EMPTY_STUDENTS;
+  const current = result?.uid === uid ? result : null;
+  return {
+    students: current?.students ?? (uid ? getCachedPersonalStudentOptions(uid) ?? [] : []),
+    loading: Boolean(uid && !current),
+    error: current?.error ?? '',
+    retry: () => {
+      setResult(null);
+      setAttempt((value) => value + 1);
+    },
+  };
 }

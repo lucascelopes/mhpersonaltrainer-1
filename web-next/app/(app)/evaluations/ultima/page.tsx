@@ -2,10 +2,12 @@
 
 import Link from 'next/link';
 import { useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { useAuth } from '@/lib/auth';
 import { useCollectionData, useUserScope } from '@/lib/firestoreHooks';
+import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { resolveEvaluationStatus } from '@/lib/evaluationStatus';
 import { getEvaluationStatusColor, getEvaluationStatusLabel } from '@/lib/services/evaluations';
 import type { EvaluationType } from '@/lib/types/evaluation';
@@ -76,8 +78,14 @@ function formatMetric(value: number, unit: string): string {
 }
 
 export default function UltimaAvaliacaoPage() {
-  const { userId } = useUserScope();
-  const { role } = useAuth();
+  const { userId: ownScope } = useUserScope();
+  const { role, user } = useAuth();
+  const requestedId = useSearchParams().get('studentId') || '';
+  const isPersonal = role === 'personal' || role === 'professor';
+  const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '');
+  const userId = isPersonal
+    ? roster.students.find((student) => student.id === requestedId)?.id || ''
+    : role === 'admin' && requestedId && !requestedId.includes('/') ? requestedId : ownScope;
   const emptyConstraints = useMemo(() => [], []);
   const onlinePath = useMemo(() => ['users', userId, 'avaliacaoOnline'], [userId]);
   const posturalPath = useMemo(() => ['users', userId, 'avaliacaoPostural'], [userId]);
@@ -135,7 +143,7 @@ export default function UltimaAvaliacaoPage() {
       description="Resumo do registro mais recente deste perfil."
       breadcrumbs={[{ label: 'Avaliações', href: '/evaluations' }]}
     >
-      <UserScopePicker />
+      {role === 'admin' && requestedId ? <Link className="button secondary" href="/evaluations/ultima">Trocar aluno</Link> : <UserScopePicker />}
       <div className={`student-evaluation-detail ${mobileStyles.evaluationContent}`}>
         <section className="card student-eval-detail-content">
           <div className="student-eval-detail-section-header">

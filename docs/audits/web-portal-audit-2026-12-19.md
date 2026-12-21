@@ -35,6 +35,8 @@ No Admin, a lista e a ficha de usuário passaram a usar o mesmo fluxo de suspens
 
 Para WEB-26, a execução do treino só exibe a confirmação depois da gravação bem-sucedida. Uma falha preserva o resumo de exercícios e oferece nova tentativa. A verificação do componente com serviço simulado cobriu ausência de conexão, clique repetido, falha, nova tentativa e sucesso. A gravação em uma conta real ainda precisa de teste.
 
+Para WEB-01 e WEB-17, o personal seleciona um aluno vinculado e o administrador informa o UID de um cadastro de aluno. O formulário confirma o destino antes da gravação, mantém as observações em caso de falha e oferece acesso ao registro e ao histórico após o sucesso. O histórico do personal tem um seletor de aluno e os links mantêm a seleção ao abrir o detalhe e o resumo. A verificação com serviço simulado cobriu aluno sem acesso ao formulário, vínculo válido, vínculo removido, falha de gravação e validação de cadastro pelo administrador. Falta salvar e reabrir uma avaliação no navegador com contas de teste.
+
 ## Achados confirmados
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |

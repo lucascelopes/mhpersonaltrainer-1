@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { formatDate, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
+import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import {
   getEvaluationStatusColor,
   getEvaluationStatusLabel,
@@ -69,10 +70,24 @@ const evaluationAreas = [
 ];
 
 export default function EvaluationsPage() {
-  const { userId } = useUserScope();
+  const { userId: defaultUserId } = useUserScope();
   const router = useRouter();
-  const { role } = useAuth();
+  const params = useSearchParams();
+  const { role, user } = useAuth();
   const isStudent = role === 'aluno';
+  const isPersonal = role === 'personal' || role === 'professor';
+  const isAdmin = role === 'admin';
+  const canCreate = isPersonal || isAdmin;
+  const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '');
+  const [pickedStudentId, setPickedStudentId] = useState<string | null>(null);
+  const requestedStudentId = pickedStudentId ?? params.get('studentId') ?? '';
+  const selectedStudent = roster.students.find((student) => student.id === requestedStudentId);
+  const adminTarget = params.get('studentId')?.trim();
+  const hasAdminTarget = isAdmin && adminTarget && !adminTarget.includes('/');
+  const userId = isPersonal ? selectedStudent?.id || ''
+    : hasAdminTarget ? adminTarget : defaultUserId;
+  const linkScope = canCreate && userId ? `studentId=${encodeURIComponent(userId)}` : '';
+  const newEvaluationUrl = `/evaluations/create${linkScope ? `?${linkScope}` : ''}`;
   const online = useCollectionData<EvaluationRow>(['users', userId, 'avaliacaoOnline']);
   const postural = useCollectionData<EvaluationRow>(['users', userId, 'avaliacaoPostural']);
   const personalizada = useCollectionData<EvaluationRow>(['users', userId, 'avaliacaoPersonalizada']);
@@ -109,12 +124,12 @@ export default function EvaluationsPage() {
             detail,
             date: getEvaluationDate(dateValue),
             dateLabel,
-            href: `/evaluations/${row.id}?type=${collection.type}`,
+            href: `/evaluations/${encodeURIComponent(row.id)}?type=${collection.type}${linkScope ? `&${linkScope}` : ''}`,
           };
         })
       )
       .sort((a, b) => (b.date?.getTime?.() || 0) - (a.date?.getTime?.() || 0));
-  }, [fisica.data, online.data, personalizada.data, postural.data]);
+  }, [fisica.data, online.data, personalizada.data, postural.data, linkScope]);
 
   const filteredEvaluations = useMemo(() => {
     if (selectedFilter === 'all') return evaluationItems;
@@ -209,7 +224,27 @@ export default function EvaluationsPage() {
       title="Avaliacoes"
       description="Avaliacoes postural, fisica e personalizada em um unico painel."
     >
-      <UserScopePicker />
+      {hasAdminTarget
+        ? <Link href="/evaluations" className="button secondary">Trocar aluno</Link>
+        : <UserScopePicker />}
+      {isPersonal && (
+        <div className="portal-card">
+          <label>
+            Aluno
+            <select
+              className="workout-input"
+              value={selectedStudent?.id || ''}
+              onChange={(event) => setPickedStudentId(event.target.value)}
+              disabled={!roster.students.length}
+            >
+              <option value="">Selecione um aluno</option>
+              {roster.students.map((student) => <option value={student.id} key={student.id}>{student.nome}{student.email ? ` · ${student.email}` : ''}</option>)}
+            </select>
+          </label>
+          {roster.loading && !roster.students.length && <p className="subtle" role="status">Buscando alunos…</p>}
+          {roster.error && <p role="status">{roster.error} <button type="button" className="button secondary sm" onClick={roster.retry}>Atualizar lista</button></p>}
+        </div>
+      )}
 
       <div className="evaluations-layout">
         <div className="portal-card portal-card--highlight evaluations-hero">
@@ -220,9 +255,7 @@ export default function EvaluationsPage() {
               Centralize avaliacoes, acompanhe status e gere insights para orientar cada aluno.
             </p>
             <div className="evaluations-hero-actions">
-              <Link href="/evaluations/create" className="button">
-                Nova avaliacao
-              </Link>
+              {canCreate && <Link href={newEvaluationUrl} className="button">Nova avaliação</Link>}
               <Link href="/progress" className="button secondary">
                 Abrir progresso
               </Link>
@@ -263,9 +296,7 @@ export default function EvaluationsPage() {
                 <h3>Filtrar avaliacoes</h3>
                 <p className="subtle">Escolha o tipo para focar no que importa.</p>
               </div>
-              <Link href="/evaluations/create" className="button secondary sm">
-                Nova
-              </Link>
+              {canCreate && <Link href={newEvaluationUrl} className="button secondary sm">Nova</Link>}
             </div>
             <div className="evaluations-filter-chips">
               {filterOptions.map((option) => (
@@ -293,9 +324,7 @@ export default function EvaluationsPage() {
               <button type="button" className="button" onClick={() => router.push('/ai/assistant')}>
                 Abrir assistente
               </button>
-              <Link href="/evaluations/create" className="button secondary">
-                Criar manualmente
-              </Link>
+              {canCreate && <Link href={newEvaluationUrl} className="button secondary">Criar manualmente</Link>}
             </div>
             <div className="evaluations-assistant-prompts">
               {assistantPrompts.map((prompt) => (
@@ -340,15 +369,14 @@ export default function EvaluationsPage() {
                   : `Ultimas avaliacoes do tipo ${getEvaluationTypeLabel(selectedFilter)}.`}
               </p>
             </div>
-            <Link href="/evaluations/ultima" className="button secondary sm">
+            {userId && <Link href={`/evaluations/ultima${linkScope ? `?${linkScope}` : ''}`} className="button secondary sm">
               Ver resumo
-            </Link>
+            </Link>}
           </div>
 
           {!userId ? (
             <div className="portal-empty">
-              <strong>Informe um UID para listar avaliacoes.</strong>
-              <span>Use o filtro acima para carregar as subcolecoes do aluno.</span>
+              <strong>{isPersonal ? 'Selecione um aluno para ver o histórico.' : 'Informe o UID do aluno para ver o histórico.'}</strong>
             </div>
           ) : filteredEvaluations.length ? (
             <ul className="portal-list evaluations-list">

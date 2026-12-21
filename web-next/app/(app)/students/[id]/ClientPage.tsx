@@ -239,8 +239,8 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
                 >
                   Adicionar treino
                 </Link>
-                <Link href="/evaluations/create" className="button secondary">
-                  Nova avaliacao
+                <Link href={`/evaluations/create?studentId=${encodeURIComponent(studentId)}`} className="button secondary">
+                  Nova avaliação
                 </Link>
                 {isPersonal && (
                   <button type="button" className="button secondary" onClick={handleOpenChat}>

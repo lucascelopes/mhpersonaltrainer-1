@@ -1,0 +1,42 @@
+.layout {
+  width: min(100%, 42rem);
+}
+
+.form,
+.student {
+  display: grid;
+  gap: 12px;
+}
+
+.form {
+  gap: 20px;
+}
+
+.form label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.form :is(input, select, textarea) {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: inherit;
+}
+
+.form textarea {
+  resize: vertical;
+}
+
+.form p {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
