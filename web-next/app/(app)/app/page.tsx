@@ -796,7 +796,7 @@ export default function DashboardPage() {
     const functionTiles = [
       {
         id: 'avaliacoes',
-        label: 'Avaliacoes',
+        label: 'Avaliações',
         href: '/evaluations',
         badge: dashboard.avaliacoes.length,
         abbr: 'AV',
@@ -813,7 +813,7 @@ export default function DashboardPage() {
       { id: 'feedbacks', label: 'Meus feedbacks', href: '/feedbacks', abbr: 'FB' },
       { id: 'financeiro', label: 'Financeiro', href: '/financeiro', abbr: 'FI' },
       { id: 'arquivos', label: 'Arquivos', href: '/documents/aluno', abbr: 'AR' },
-      { id: 'notificacoes', label: 'Notificacoes', href: '/notifications', abbr: 'NO' },
+      { id: 'notificacoes', label: 'Notificações', href: '/notifications', abbr: 'NO' },
     ];
     const firstName = user?.displayName?.split(' ')[0] || 'Aluno';
     const displayName = user?.displayName || user?.email || 'Aluno';
@@ -839,10 +839,10 @@ export default function DashboardPage() {
             <div className="student-home-title">
               <p className="student-home-kicker">Bem-vindo de volta,</p>
               <h1>{firstName}</h1>
-              <p className="student-home-sub">Seu foco de hoje esta aqui.</p>
+              <p className="student-home-sub">Veja seu treino e acompanhe seu progresso.</p>
             </div>
             <div className="student-home-actions">
-              <Link className="student-home-action" href="/notifications" aria-label="Notificacoes">
+              <Link className="student-home-action" href="/notifications" aria-label="Notificações">
                 <IconBell />
               </Link>
               <Link className="student-home-avatar" href="/profile/edit" aria-label="Editar perfil">
@@ -866,11 +866,11 @@ export default function DashboardPage() {
                   <div className="student-hero-meta">
                     <span className="student-hero-pill">{treinoPrincipal.tipo}</span>
                     {treinoConcluidoHoje && (
-                      <span className="student-hero-pill is-success">Concluido hoje</span>
+                      <span className="student-hero-pill is-success">Concluído hoje</span>
                     )}
                     {treinoPrincipal.exercicios !== undefined && (
                       <span className="student-hero-meta-text">
-                        {treinoPrincipal.exercicios} exercicios
+                        {treinoPrincipal.exercicios} exercícios
                       </span>
                     )}
                     {treinoPrincipal.duracao && (
@@ -885,9 +885,9 @@ export default function DashboardPage() {
             ) : (
               <Link href="/chat" className="student-hero-card-link is-empty">
                 <div className="student-hero-content">
-                  <span className="student-hero-kicker">Seu personal ainda nao liberou treinos.</span>
+                  <span className="student-hero-kicker">Seu personal ainda não liberou treinos.</span>
                   <strong>Abra o chat para combinar</strong>
-                  <span className="student-hero-sub">Toque para abrir o chat</span>
+                  <span className="student-hero-sub">Abrir conversa</span>
                 </div>
                 <div className="student-hero-icon">
                   <IconChat />
@@ -903,7 +903,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        <section className="student-section">
+        <section className="student-section student-home-coach">
           <div className="student-section-header">
             <h2>Seu personal</h2>
             <div className="student-section-actions">
@@ -937,9 +937,9 @@ export default function DashboardPage() {
               </div>
             ) : (
               <div className="student-empty-state">
-                <p>Voce ainda nao adicionou nenhum personal.</p>
+                <p>Você ainda não adicionou nenhum personal.</p>
                 <Link href="/personal/change-code" className="student-inline-button">
-                  Adicionar codigo
+                  Adicionar código
                 </Link>
               </div>
             )}
@@ -948,7 +948,7 @@ export default function DashboardPage() {
 
         <section className="student-section">
           <div className="student-section-header">
-            <h2>Funcoes</h2>
+            <h2>Atalhos</h2>
           </div>
           <div className="student-function-row">
             {functionTiles.map((tile) => (
@@ -984,11 +984,11 @@ export default function DashboardPage() {
                       <div className="student-treino-meta">
                         <span className="student-hero-pill">{treino.tipo}</span>
                         {concluidoHoje && (
-                          <span className="student-hero-pill is-success">Concluido hoje</span>
+                          <span className="student-hero-pill is-success">Concluído hoje</span>
                         )}
                         {treino.exercicios !== undefined && (
                           <span className="student-hero-meta-text">
-                            {treino.exercicios} exercicios
+                            {treino.exercicios} exercícios
                           </span>
                         )}
                         {treino.duracao && (
@@ -1016,7 +1016,7 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="student-empty-state">
-              <p>Nenhum treino disponivel ainda.</p>
+              <p>Nenhum treino disponível ainda.</p>
               <Link href="/chat" className="student-inline-button">
                 Abrir chat
               </Link>
@@ -1024,7 +1024,7 @@ export default function DashboardPage() {
           )}
         </section>
 
-        <section className="student-section">
+        <section className="student-section student-home-feature">
           <div className="student-section-card student-feature-card">
             <div className="student-feature-header">
               <div>
@@ -1039,12 +1039,12 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        <section className="student-section">
+        <section className="student-section student-home-feature">
           <div className="student-section-card student-feature-card is-assistant">
             <div className="student-feature-header">
               <div>
                 <strong>Seu assistente de treinos</strong>
-                <span>Tire duvidas, crie rotinas e ajuste treinos.</span>
+                <span>Tire dúvidas, crie rotinas e ajuste treinos.</span>
               </div>
               <IconSpark />
             </div>

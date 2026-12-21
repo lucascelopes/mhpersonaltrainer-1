@@ -1,0 +1,84 @@
+@media (min-width: 1000px) {
+  .app-shell.app-shell-student {
+    display: grid;
+    grid-template-columns: clamp(215px, 21vw, 248px) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .app-shell-student .sidebar {
+    box-sizing: border-box;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .app-shell-student .sidebar-nav {
+    min-height: 0;
+    flex: 1 1 auto;
+    scrollbar-width: thin;
+    scrollbar-color: #698399 transparent;
+  }
+
+  .app-shell-student .sidebar-actions,
+  .app-shell-student .sidebar-footer {
+    flex-shrink: 0;
+  }
+
+  .app-shell-student .app-content.student-content {
+    box-sizing: border-box;
+    width: min(1200px, 100%);
+    min-width: 0;
+    min-height: 100dvh;
+    padding: 30px clamp(20px, 3vw, 40px) 48px;
+  }
+
+  .app-shell-student :is(.student-function-row, .student-workouts-list, .student-treino-list) {
+    display: grid;
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow-x: visible;
+    scroll-snap-type: none;
+  }
+
+  .app-shell-student .student-function-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .app-shell-student .student-function-tile {
+    min-width: 0;
+    min-height: 96px;
+    overflow-wrap: anywhere;
+  }
+
+  .app-shell-student .student-workouts-list > :not(.student-workout-card) {
+    grid-column: 1 / -1;
+  }
+
+  .app-shell-student :is(.student-workout-card, .student-treino-info, .student-hero-content) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .app-shell-student .student-start {
+    max-width: 820px;
+    margin-inline: auto;
+  }
+
+  .app-shell-student .student-start-footer {
+    position: static;
+  }
+}
+
+@media (min-width: 1180px) {
+  .app-shell-student .student-home--rn {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .app-shell-student .student-home--rn > :not(.student-home-hero, .student-home-coach, .student-home-feature) {
+    grid-column: 1 / -1;
+  }
+
+  .app-shell-student .student-home-coach {
+    grid-template-rows: auto 1fr;
+  }
+}

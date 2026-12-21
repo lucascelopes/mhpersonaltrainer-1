@@ -22,7 +22,6 @@ export default function LoginAlunoPage() {
   const redirectParam = searchParams.get('redirect');
   const redirectTo = resolveRedirect(redirectParam);
 
-  const [mobileAllowed, setMobileAllowed] = useState<boolean | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -31,21 +30,9 @@ export default function LoginAlunoPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const updateViewport = () => {
-      if (typeof window === 'undefined') return;
-      setMobileAllowed(window.innerWidth < 1000);
-    };
-    updateViewport();
-    window.addEventListener('resize', updateViewport);
-    return () => {
-      window.removeEventListener('resize', updateViewport);
-    };
-  }, []);
-
-  useEffect(() => {
     if (!isAuthenticated || !role) return;
     if (role !== 'aluno') {
-      setError('Este acesso e exclusivo para aluno.');
+      setError('Este acesso é exclusivo para aluno.');
       logout();
       return;
     }
@@ -94,46 +81,12 @@ export default function LoginAlunoPage() {
     }
   };
 
-  if (mobileAllowed === null) {
-    return (
-      <div className={`auth-card auth-card--student ${styles.responsiveAuthCard}`}>
-        <div className="auth-card-header">
-          <p className="auth-kicker">Aluno</p>
-          <h1>Verificando dispositivo</h1>
-          <p className="subtle">Aguarde um momento.</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!mobileAllowed) {
-    return (
-      <div className={`auth-card auth-card--student ${styles.responsiveAuthCard}`}>
-        <div className="auth-card-header">
-          <p className="auth-kicker">Aluno</p>
-          <h1>Acesso apenas no celular</h1>
-          <p className="subtle">
-            Este login e liberado somente em dispositivos com largura menor que 1000px.
-          </p>
-        </div>
-        <div className="auth-links">
-          <Link href="/login" className="auth-link">
-            Entrar como personal
-          </Link>
-          <Link href="/register-aluno" className="auth-link">
-            Criar conta de aluno
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className={`auth-card auth-card--student ${styles.responsiveAuthCard}`}>
       <div className="auth-card-header">
         <p className="auth-kicker">Aluno</p>
         <h1>Entrar no painel do aluno</h1>
-        <p className="subtle">Acesse seus treinos, progresso e mensagens pelo celular.</p>
+        <p className="subtle">Acesse seus treinos, progresso e mensagens no portal.</p>
       </div>
       <form className="auth-form" onSubmit={handleSubmit}>
         <label className="auth-field">

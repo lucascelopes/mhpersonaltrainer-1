@@ -279,7 +279,7 @@ export default function AppSidebar() {
         {visibleSections.map((section) => (
           <div key={section.title} className="sidebar-section">
             <p className="sidebar-title">{section.title}</p>
-            <nav>
+            <nav aria-label={section.title}>
               {section.items.map((item) => {
                 const isAiPremiumItem =
                   Boolean(item.premium) &&
@@ -288,11 +288,15 @@ export default function AppSidebar() {
                     item.href === '/academy/ai');
                 if (isAiPremiumItem && !hasPremium) return null;
                 const isSupportItem = item.href === '/support';
+                const isStudentSubpage = isStudent && item.href !== '/app' && (
+                  pathname.startsWith(`${item.href}/`) ||
+                  (item.href === '/workouts' && (pathname.startsWith('/workout/') || pathname === '/start-workout'))
+                );
                 const isActive = isSupportItem
                   ? pathname === '/support' || pathname.startsWith('/support/')
-                  : pathname === item.href || (item.href === '/students' && pathname.startsWith('/students/'));
+                  : pathname === item.href || isStudentSubpage || (item.href === '/students' && pathname.startsWith('/students/'));
                 return (
-                  <Link key={item.href} href={item.href} className={clsx('sidebar-link', { active: isActive })}>
+                  <Link key={item.href} href={item.href} aria-current={isActive ? 'page' : undefined} className={clsx('sidebar-link', { active: isActive })}>
                     <span className="sidebar-link-icon"><SidebarIcon href={item.href} /></span>
                     <span>{item.label}</span>
                     {item.premium && !hasPremium ? (
