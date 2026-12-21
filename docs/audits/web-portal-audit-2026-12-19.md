@@ -92,7 +92,7 @@ Para WEB-08 e WEB-35, a Agenda passou a exibir os sete dias e a lista do dia em 
 - A reclamação de acesso a dados de outros alunos é prioritária. As regras implantadas em 20/12/2026 coincidem com `firestore.rules` e restringem `users/{uid}` por UID e vínculo; o caso com duas contas independentes ainda não foi testado. Não afirmar que o vazamento está corrigido.
 - Em `firestore.rules`, `canAccessOwnerData` autoriza documentos com `uid` **ou** `userId` acessível (linhas 152–159), e a atualização de `treinos` confere apenas o proprietário do documento anterior (linhas 341–349). Testar registros com ambos os campos divergentes e a mudança dos campos de proprietário; não há prova de exploração ou vazamento no site.
 - Em `firestore.rules`, um participante pode atualizar o documento da conversa sem limitar a alteração da lista `participants` (linhas 420–435). Testar se adicionar um participante dá acesso a mensagens anteriores e definir quem pode alterar a lista. Nenhuma conversa de outra conta foi acessada nesta auditoria.
-- As páginas internas de personal, academia e administrador passaram apenas pela inspeção de código. É preciso abrir cada área com o papel correspondente para avaliar hierarquia visual, vazios, erros e ações no navegador.
+- A cobertura autenticada de personal e administrador está descrita abaixo. As demais telas internas desses papéis e as telas de academia ainda precisam de revisão visual e funcional.
 - O inventário de rotas e o `tsc` aprovado não comprovam qualidade visual, gravação no Firebase ou pagamento real.
 
 ### Detalhes dinâmicos sem sessão ou registro adequado
@@ -135,3 +135,38 @@ O chat e o documento foram abertos por links de registros existentes na própria
 4. **Cobertura restante:** percorrer as telas de academia e administrador, inclusive dados vazios e populados, verificar totais além dos limites atuais de consulta, registrar achados por rota e repetir a revisão no site publicado após qualquer correção.
 
 Critério para encerrar a auditoria: cada rota deve ter resultado visual por papel e tamanho relevante, e cada fluxo que lê ou grava dados deve ter evidência de vazio, carregamento, erro e sucesso. O estado atual não cumpre esse critério.
+
+## Verificação integrada com três perfis
+
+Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite, com contas e dados fictícios. A aplicação usou as regras de Firestore e Storage do repositório.
+
+| Perfil | Fluxo verificado | Resultado |
+| --- | --- | --- |
+| Personal | Abrir o início, escolher o aluno no formulário de avaliação, criar uma avaliação postural e abrir o histórico do aluno | A avaliação apareceu no histórico como **Pendente**. A avaliação personalizada anterior, com prazo vencido, apareceu como **Não realizada**. |
+| Aluno | Entrar em largura de celular, abrir o treino pelo início, completar duas séries, registrar a conclusão e voltar para Treinos | O treino mostrou cada série com suas próprias repetições, carga e descanso. Após gravar, a tela confirmou o registro. O retorno para Treinos foi confirmado com a rota já compilada pelo Next em desenvolvimento. |
+| Aluno | Abrir o histórico de avaliações após o personal criar o registro | A avaliação nova e a vencida apareceram com os mesmos status exibidos ao personal. Em largura desktop, o portal orientou o aluno a usar o celular. |
+| Administrador | Abrir o resumo, buscar o aluno fictício e usar as ações Suspender e Reativar | O painel confirmou as duas operações e a lista atualizou o status para **Suspenso** e depois **Ativo**. O efeito sobre uma sessão do aluno já aberta não foi verificado. |
+
+O ambiente desta etapa cobre autenticação por e-mail, Firestore e Storage. O teste não incluiu OAuth, Cloud Functions, Stripe, notificações enviadas ou comunicação externa. As consultas de vínculos legados que dependem de Functions emitiram um aviso, e o aluno fictício foi carregado pelo vínculo direto do Firestore.
+
+### Como iniciar o ambiente local
+
+Na raiz do repositório, com o Firebase CLI e Java disponíveis:
+
+```powershell
+firebase --project demo-mhportal-qa --config firebase.qa.json emulators:start --only auth,firestore,storage
+```
+
+Em outro PowerShell, também na raiz, com as dependências de `web-next` instaladas:
+
+```powershell
+Set-Location web-next
+$env:NEXT_PUBLIC_FIREBASE_EMULATORS = 'true'
+$env:NEXT_PUBLIC_FIREBASE_PROJECT_ID = 'demo-mhportal-qa'
+$env:NEXT_PUBLIC_FIREBASE_API_KEY = 'demo-mhportal-qa'
+$env:NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN = 'demo-mhportal-qa.firebaseapp.com'
+$env:NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET = 'demo-mhportal-qa.appspot.com'
+node ./node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3107
+```
+
+Use contas fictícias e vincule um aluno ao personal antes de repetir os testes. A configuração de QA só conecta os serviços locais no navegador em desenvolvimento, com a variável de ambiente ativa e o ID de projeto demo especificado acima.

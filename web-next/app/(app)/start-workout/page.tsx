@@ -328,16 +328,21 @@ export default function StartWorkoutPage() {
   };
 
   const completionPanel = (
-    <section className="card" aria-labelledby="workout-completion-title">
+    <section className={`card ${styles.completion}`} aria-labelledby="workout-completion-title">
       <h2 ref={completionHeading} tabIndex={-1} id="workout-completion-title">{saved ? 'Treino concluído' : 'Concluir treino'}</h2>
       {saved ? (
         <>
           <p role="status">A conclusão foi registrada.</p>
-          <Link href="/workouts" className="button secondary">Voltar para treinos</Link>
+          <Link href="/workouts" className="button primary">Voltar para treinos</Link>
         </>
       ) : (
         <>
-          {isStudent && <p>{completedExercises.size} de {totalExercises} exercícios completados · {formatDuration(elapsedSeconds)}</p>}
+          {isStudent && (
+            <p>
+              {completedExercises.size} de {totalExercises} {totalExercises === 1 ? 'exercício concluído' : 'exercícios concluídos'}
+              {' · '}{formatDuration(elapsedSeconds)}
+            </p>
+          )}
           {completionState?.status === 'error' && <p role="alert">{completionState.message}</p>}
           <button type="button" className="student-start-button" onClick={handleComplete} disabled={saving || !workout}>
             {saving ? 'Registrando conclusão…' : completionState?.status === 'error' ? 'Tentar novamente' : 'Registrar conclusão'}

@@ -2,7 +2,27 @@
   min-width: 0;
 }
 
+.completion {
+  display: grid;
+  gap: 12px;
+}
+
+.completion > h2,
+.completion > p {
+  margin: 0;
+}
+
+.completion > :is(a, button) {
+  justify-self: start;
+  margin-top: 4px;
+  min-height: 48px;
+}
+
 @media (max-width: 640px) {
+  .completion > :is(a, button) {
+    justify-self: stretch;
+  }
+
   .root :global(.student-start-header) {
     grid-template-columns: 48px minmax(0, 1fr) 48px;
     gap: 8px;
