@@ -17,11 +17,13 @@ export default function PersonalBottomNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="personal-bottom-nav" aria-label="Navegacao principal do personal">
+    <nav className="personal-bottom-nav" aria-label="Navegação principal do personal">
       {navItems.map((item) => {
-        const isActive = pathname === item.href || (item.href !== '/app' && pathname.startsWith(item.href));
+        const isActive = pathname === item.href
+          || (item.href !== '/app' && pathname.startsWith(`${item.href}/`))
+          || (item.href === '/workouts' && (pathname.startsWith('/workout/') || pathname === '/start-workout'));
         return (
-          <Link key={item.href} href={item.href} className={clsx('personal-nav-link', { active: isActive })}>
+          <Link key={item.href} href={item.href} className={clsx('personal-nav-link', { active: isActive })} aria-current={isActive ? 'page' : undefined}>
             <span className="personal-nav-icon"><item.Icon size={20} weight={isActive ? 'fill' : 'regular'} aria-hidden="true" /></span>
             <span>{item.label}</span>
           </Link>

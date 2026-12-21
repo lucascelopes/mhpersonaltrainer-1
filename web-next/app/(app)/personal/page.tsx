@@ -1,11 +1,13 @@
 import PageShell from '@/components/PageShell';
+import PersonalWorkspaceGate from '@/components/PersonalWorkspaceGate';
 import Link from 'next/link';
 
 export default function PersonalPage() {
   return (
+    <PersonalWorkspaceGate>
     <PageShell
-      title="Area do personal"
-      description="Resumo, perfil e configuracoes do personal."
+      title="Área do personal"
+      description="Resumo, perfil e configurações do personal."
       breadcrumbs={[{ label: 'Painel', href: '/app' }]}
     >
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
@@ -23,5 +25,6 @@ export default function PersonalPage() {
         </Link>
       </div>
     </PageShell>
+    </PersonalWorkspaceGate>
   );
 }

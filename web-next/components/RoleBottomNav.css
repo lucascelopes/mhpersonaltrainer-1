@@ -2,7 +2,11 @@
 .role-bottom-nav,
 .role-bottom-nav-backdrop,
 .role-bottom-nav-panel { display: none; }
-@media (max-width: 640px) {
+@media (max-width: 999px) {
+  .app-shell:is(.app-shell-student, .app-shell-academy, .app-shell-admin) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .app-shell-academy,
   .app-shell-admin {
     overflow-x: clip;
@@ -166,9 +170,6 @@
   .app-shell-student .student-workout-title strong {
     line-height: 1.25;
     overflow-wrap: anywhere;
-  }
-  .app-shell-student .student-workout-footer {
-    bottom: calc(80px + env(safe-area-inset-bottom));
   }
   .app-shell-student .student-start-footer {
     bottom: calc(80px + env(safe-area-inset-bottom));
@@ -334,7 +335,7 @@
   .role-bottom-nav-icon { width: 23px; height: 23px; }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 999px) {
   .app-shell-student .sidebar {
     position: fixed;
     z-index: 1000;

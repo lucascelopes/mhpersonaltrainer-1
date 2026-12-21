@@ -21,6 +21,10 @@ Na mesma sessão local, a navegação direta para `/personal/summary` exibiu out
 
 O inventário por rota está em `web-portal-route-inventory-2026-12-19.csv`: 7 páginas públicas, 10 de acesso e 50 internas tiveram a primeira dobra do conteúdo vista em largura móvel/intermediária; 6 rotas de IA mostraram somente o bloqueio Premium nessa conta; 20 mostraram bloqueio por papel; 5 redirecionaram a conta de aluno; 1 tela de acesso foi conferida apenas pelo conteúdo do navegador; 5 rotas dinâmicas ainda não foram abertas visualmente. Assim, o conteúdo de pelo menos 36 rotas internas ainda carece de revisão visual. A análise estrutural automatizada foi aplicada a todas as 104 rotas. A inspeção da primeira dobra não equivale à revisão completa de cada página.
 
+## Correções na branch de implementação
+
+Em 21/12/2026, a branch `codex/web-portal-improvements-20261221` iniciou a correção de WEB-07, WEB-15 e WEB-33. No Edge local, em uma janela de 1105 px com zoom de 125%, o aluno abriu as opções secundárias pelo botão “Mais”, viu a ação de iniciar acima da lista do treino e recebeu um aviso de acesso ao abrir o resumo do personal. A lista de usuários do administrador passou a distinguir carregamento, erro e vazio no código. A aba Treinos do personal passou a indicar a seleção também nas rotas de criação e detalhe. Os estados autenticados de personal e administrador ainda precisam de validação em navegador.
+
 ## Achados confirmados
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |

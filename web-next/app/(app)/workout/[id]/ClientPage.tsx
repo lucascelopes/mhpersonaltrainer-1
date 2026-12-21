@@ -1367,6 +1367,30 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           </div>
         </div>
 
+        <div className="student-workout-footer">
+          <button
+            type="button"
+            className="student-workout-start"
+            onClick={() => router.push(`/start-workout?workoutId=${workout.id}`)}
+            disabled={completedToday || studentExercises.length === 0}
+            aria-describedby={studentExercises.length === 0 ? 'student-workout-empty-message' : undefined}
+          >
+            {completedToday ? (
+              <>
+                <IconCheck />
+                Treino concluído hoje
+              </>
+            ) : studentExercises.length === 0 ? (
+              'Treino sem exercícios'
+            ) : (
+              <>
+                <IconPlay />
+                Iniciar treino
+              </>
+            )}
+          </button>
+        </div>
+
         <div className="student-workout-exercises">
           <h2>Exercicios</h2>
           {studentExercises.length ? (
@@ -1418,29 +1442,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           )}
         </div>
 
-        <div className="student-workout-footer">
-          <button
-            type="button"
-            className="student-workout-start"
-            onClick={() => router.push(`/start-workout?workoutId=${workout.id}`)}
-            disabled={completedToday || studentExercises.length === 0}
-            aria-describedby={studentExercises.length === 0 ? 'student-workout-empty-message' : undefined}
-          >
-            {completedToday ? (
-              <>
-                <IconCheck />
-                Treino concluido hoje
-              </>
-            ) : studentExercises.length === 0 ? (
-              'Treino sem exercícios'
-            ) : (
-              <>
-                <IconPlay />
-                Iniciar treino
-              </>
-            )}
-          </button>
-        </div>
+
       </section>
     );
   }

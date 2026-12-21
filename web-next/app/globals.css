@@ -5536,9 +5536,7 @@
   }
 
   .student-workout-footer {
-    position: sticky;
-    bottom: 86px;
-    padding: 8px 0 0;
+    margin-block: 4px;
   }
 
   .student-workout-start {

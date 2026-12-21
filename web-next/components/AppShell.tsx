@@ -23,6 +23,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const personalInitials = personalName.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
   const personalPage = pathname.startsWith('/students/') ? 'Ficha do aluno'
     : pathname.startsWith('/students') ? 'Alunos'
+    : pathname === '/personal/summary' ? 'Resumo do personal'
+    : pathname === '/personal' ? 'Área do personal'
     : pathname.startsWith('/schedule') ? 'Agenda'
     : pathname.startsWith('/workout') ? 'Treinos'
     : pathname.startsWith('/evaluations') ? 'Avaliações'

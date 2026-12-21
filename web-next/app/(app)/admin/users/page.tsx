@@ -44,7 +44,15 @@ const roleLabel = (role: UserRow['role']) => {
 };
 
 export default function AdminUsersPage() {
-  const { data } = useCollectionData<RawUserRow>(['users']);
+  return (
+    <AdminGate>
+      <AdminUsersContent />
+    </AdminGate>
+  );
+}
+
+function AdminUsersContent() {
+  const { data, loading, error } = useCollectionData<RawUserRow>(['users']);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | UserRow['role']>('all');
   const [savingId, setSavingId] = useState('');
@@ -134,7 +142,13 @@ export default function AdminUsersPage() {
       description="Visão completa de cadastros, perfis e status."
       breadcrumbs={[{ label: 'Admin', href: '/admin' }]}
     >
-      <AdminGate>
+      {loading ? (
+        <p className="card" role="status">Buscando usuários…</p>
+      ) : error && rows.length === 0 ? (
+        <p className="card" role="alert">Não foi possível carregar os usuários. Atualize a página para tentar novamente.</p>
+      ) : (
+      <>
+        {error && <p className="card" role="alert">Não foi possível atualizar a lista. Os dados exibidos podem estar desatualizados.</p>}
         <div className={`grid admin-users-summary ${styles.summary}`}>
           <div className="card">
             <h3>Total</h3>
@@ -308,7 +322,8 @@ export default function AdminUsersPage() {
           onClose={() => setSheetUser(null)}
           onSelectUser={(userId) => setSheetUser({ id: userId })}
         />
-      </AdminGate>
+      </>
+      )}
     </PageShell>
   );
 }
