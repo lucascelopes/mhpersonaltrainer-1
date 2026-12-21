@@ -167,6 +167,8 @@ Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite,
 | Personal, aluno e administrador | Consultar Feedbacks e o cartão em Treinos com um registro fictício com nota e resposta | O personal partia de uma lista vazia apesar da existência do registro. Após a correção, a lista por aluno e o cartão de Treinos mostraram o feedback. O aluno leu a resposta em 390 px sem rolagem horizontal. A administração consultou o mesmo feedback e viu o estado vazio em tempo real quando o registro de teste foi removido. Um cadastro legado sem autorização para consultar o histórico retornou erro, separado do estado vazio. |
 | Administrador, personal e aluno | Cadastrar e renomear um exercício fictício, abrir a ficha a partir do admin e localizar o mesmo registro na biblioteca | O personal encontrou o exercício pelo filtro de coleção. O aluno encontrou o registro pela busca sem acentos e abriu a ficha em 390 px sem rolagem horizontal. O renomeio preservou a URL de vídeo 720p. O teste confirmou o destino do link fictício sem executar o vídeo ou enviar arquivo ao Storage. |
 
+A compilação estática de Hosting gerou 109 páginas após o ajuste dos atalhos `/chat/ai`, `/documents/aluno`, `/financeiro/subscription` e `/settings/notifications`. O resultado inclui o catálogo e a ficha de exercício usada pelo rewrite do Hosting.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local

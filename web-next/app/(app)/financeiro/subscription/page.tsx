@@ -1,1 +1,5 @@
-export { default } from '../../profile/subscription/page';
+import SubscriptionPage from '../../profile/subscription/page';
+
+export default function FinanceSubscriptionPage() {
+  return <SubscriptionPage />;
+}
