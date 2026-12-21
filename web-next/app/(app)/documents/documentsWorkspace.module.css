@@ -72,3 +72,49 @@
   border-radius: 10px;
   color: var(--text-secondary);
 }
+
+.documentDetail :global(.page-title-row h1) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.documentCard {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.documentCard p {
+  margin: 0;
+}
+
+.previewActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.previewActions > :is(a, button) {
+  min-height: 44px;
+  white-space: normal;
+}
+
+.documentImage,
+.documentPdf {
+  display: block;
+  max-width: 100%;
+  margin-inline: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.documentImage {
+  max-height: 70vh;
+  object-fit: contain;
+}
+
+.documentPdf {
+  width: 100%;
+  height: clamp(320px, 68vh, 780px);
+  background: var(--surface);
+}
