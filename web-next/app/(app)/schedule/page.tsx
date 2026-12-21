@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import UserScopePicker from '@/components/data/UserScopePicker';
-import { useUserScope } from '@/lib/firestoreHooks';
-import { fetchAppointments } from '@/lib/services/scheduling';
+import { firestoreHelpers, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
+import { APPOINTMENTS_COLLECTION, mapAppointment } from '@/lib/services/scheduling';
 import { fetchUserWorkouts } from '@/lib/services/workouts';
 import { fetchEvaluations, fetchEvaluationsForStudents, getEvaluationTypeLabel } from '@/lib/services/evaluations';
 import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
@@ -236,51 +236,54 @@ export default function SchedulePage() {
   const hasLinkedPersonal = Boolean(user?.personalAccountId || (personalCode && personalCode !== '0'));
   const searchParams = useSearchParams();
   const dateParam = searchParams.get('date');
-  const [agendaItems, setAgendaItems] = useState<AgendaItem[]>(() => user?.uid && role ? getCachedAgenda<AgendaItem>(user.uid, role) || [] : []);
+  const uid = user?.uid || '';
+  const scopedUserId = canManage ? uid : userId;
+  const cached = useMemo(() => uid && role ? getCachedAgenda<AgendaItem>(uid, role) : null, [uid, role]);
+  const appointmentFilter = useMemo(() => scopedUserId
+    ? [firestoreHelpers.where(canManage ? 'personalId' : 'alunoId', '==', scopedUserId)]
+    : [], [canManage, scopedUserId]);
+  const {
+    data: appointmentRows, loading: appointmentsLoading, error: appointmentsError,
+  } = useCollectionData(scopedUserId ? [APPOINTMENTS_COLLECTION] : [], appointmentFilter);
+  const cachedExtras = useMemo(() => (cached || []).filter((item) => item.source !== 'appointment'), [cached]);
+  const [extraItems, setExtraItems] = useState<AgendaItem[]>(cachedExtras);
+  const baseItems = useMemo<AgendaItem[]>(() => {
+    if (appointmentsError && 'code' in appointmentsError &&
+        (appointmentsError.code === 'permission-denied' || appointmentsError.code === 'unauthenticated')) return [];
+    if (appointmentsLoading || appointmentsError) return (cached || []).filter((item) => item.source === 'appointment');
+    return appointmentRows.map((row) => ({
+      ...mapAppointment(row.id, row),
+      source: 'appointment',
+      route: `/schedule/${row.id}`,
+    }));
+  }, [appointmentsError, appointmentsLoading, appointmentRows, cached]);
+  const agendaItems = useMemo(() => sortAgendaItems([...baseItems, ...extraItems]), [baseItems, extraItems]);
   const [selectedFilter, setSelectedFilter] = useState<AppointmentType | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date>(() => parseScheduleDate(searchParams.get('date') || '') || new Date());
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('week');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [loading, setLoading] = useState(() => !(user?.uid && role && getCachedAgenda<AgendaItem>(user.uid, role)));
+  const loading = appointmentsLoading && !cached && !extraItems.length;
   const [hydrating, setHydrating] = useState(false);
-  const [error, setError] = useState('');
+  const [extraError, setExtraError] = useState('');
+  const error = appointmentsError ? 'Não foi possível atualizar os agendamentos.' : extraError;
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       const errors: string[] = [];
-      const isPersonal = role === 'personal' || role === 'professor' || role === 'admin';
-      const scopedUserId = isPersonal ? user?.uid : userId;
+      setExtraItems(cachedExtras);
+      setExtraError('');
       if (!scopedUserId) {
-        setAgendaItems([]);
-        setLoading(false);
         setHydrating(false);
         return;
       }
-      const cached = user?.uid && role ? getCachedAgenda<AgendaItem>(user.uid, role) : null;
-      setAgendaItems(cached || []);
-      setLoading(!cached);
       setHydrating(true);
-      setError('');
-      const baseResult = await fetchAppointments(scopedUserId, isPersonal);
-      if (baseResult.error) errors.push(baseResult.error);
-      const baseItems: AgendaItem[] = (baseResult.data || []).map((appointment) => ({
-        ...appointment,
-        source: 'appointment',
-        route: `/schedule/${appointment.id}`,
-      }));
-
-      if (!active) return;
-      if (!cached) {
-        setAgendaItems(baseItems);
-        setLoading(false);
-      }
 
       let workoutItems: AgendaItem[] = [];
       let evaluationItems: AgendaItem[] = [];
 
-      if (isPersonal) {
+      if (canManage) {
         let students: Aluno[];
         try {
           students = await firestoreService.getAlunosDoPersonal(scopedUserId, { throwOnError: true });
@@ -288,10 +291,9 @@ export default function SchedulePage() {
           if ((error as { code?: string })?.code === 'permission-denied') {
             clearAgendaCache();
             if (!active) return;
-            setAgendaItems([]);
-            setLoading(false);
+            setExtraItems([]);
             setHydrating(false);
-            setError('Acesso à agenda negado.');
+            setExtraError('Não foi possível consultar os treinos e avaliações dos alunos.');
             return;
           }
           errors.push(error instanceof Error ? error.message : 'Não foi possível atualizar os alunos.');
@@ -340,17 +342,25 @@ export default function SchedulePage() {
       }
 
       if (!active) return;
-      const merged = sortAgendaItems([...baseItems, ...workoutItems, ...evaluationItems]);
-      if (!cached || !errors.length) setAgendaItems(merged);
-      if (user?.uid && role && !errors.length) rememberAgenda(user.uid, role, merged);
-      setError(errors.join(' | '));
+      if (!cachedExtras.length || !errors.length) setExtraItems([...workoutItems, ...evaluationItems]);
+      setExtraError(errors.length ? 'Não foi possível atualizar os treinos e avaliações da agenda.' : '');
       setHydrating(false);
     };
-    load();
+    void load().catch(() => {
+      if (!active) return;
+      setHydrating(false);
+      setExtraError('Não foi possível atualizar os treinos e avaliações da agenda.');
+    });
     return () => {
       active = false;
     };
-  }, [role, user?.uid, userId]);
+  }, [cachedExtras, canManage, scopedUserId]);
+
+  useEffect(() => {
+    if (uid && role && !appointmentsLoading && !appointmentsError && !hydrating && !extraError) {
+      rememberAgenda(uid, role, agendaItems);
+    }
+  }, [uid, role, appointmentsLoading, appointmentsError, hydrating, extraError, agendaItems]);
 
   useEffect(() => {
     if (viewMode === 'month') {
@@ -576,7 +586,7 @@ export default function SchedulePage() {
                         return (
                           <Link key={item.id} href={item.route || '/schedule/' + item.id} className={[styles.event, getItemTone(item.tipo)].join(' ')} style={{ top, height, left: 'calc(' + (lane / lanes * 100) + '% + 3px)', right: 'calc(' + ((lanes - lane - 1) / lanes * 100) + '% + 3px)' }} title={item.horaInicio + ' ' + getItemContext(item, isStudent)}>
                             <small>{item.horaInicio}{item.horaFim ? ' – ' + item.horaFim : ''}</small>
-                            <strong>{TYPE_LABELS[item.tipo] || item.tipo}</strong>
+                            <strong>{item.servico || TYPE_LABELS[item.tipo] || item.tipo}</strong>
                             <span>{getItemContext(item, isStudent)}</span>
                           </Link>
                         );
@@ -600,7 +610,7 @@ export default function SchedulePage() {
             ) : <div className={styles.nextEmpty}><Clock size={20} /><span>Nenhum próximo horário marcado neste dia.</span></div>}
             <div className={styles.agendaHeading}><h4>Agenda do dia</h4><span>{filteredAppointments.length} compromisso{filteredAppointments.length === 1 ? '' : 's'}</span></div>
             {loading && <p className={styles.message}>Carregando agenda...</p>}
-            {!loading && hydrating && <p className={styles.message}>Atualizando compromissos...</p>}
+            {!loading && hydrating && <p className={styles.message}>Atualizando treinos e avaliações…</p>}
             {error && <p className={styles.error} role="alert">{error}</p>}
             {!loading && !hydrating && !error && filteredAppointments.length === 0 && <p className={styles.message}>Nenhum compromisso encontrado neste dia.</p>}
             {!loading && filteredAppointments.length > 0 && (
@@ -610,7 +620,7 @@ export default function SchedulePage() {
                     <span className={[styles.dayDot, getItemTone(item.tipo)].join(' ')} />
                     <span className={styles.dayTime}>{item.horaInicio || '—'}</span>
                     <span className={styles.dayItemCopy}>
-                      <strong>{TYPE_LABELS[item.tipo] || item.tipo}</strong>
+                      <strong>{item.servico || TYPE_LABELS[item.tipo] || item.tipo}</strong>
                       <small>{item.requestedByStudent && item.status === 'agendado' ? 'Aguardando confirmação'
                         : getItemContext(item, isStudent) === TYPE_LABELS[item.tipo] ? STATUS_LABELS[item.status] : getItemContext(item, isStudent)}</small>
                     </span>

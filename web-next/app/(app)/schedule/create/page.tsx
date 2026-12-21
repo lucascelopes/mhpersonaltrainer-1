@@ -75,6 +75,13 @@ export default function ScheduleCreatePage() {
       setError('Informe uma data válida e um horário de fim posterior ao início.');
       return;
     }
+    const startsAt = new Date(appointmentDate);
+    const [hours, minutes] = start.split(':').map(Number);
+    startsAt.setHours(hours, minutes);
+    if (isStudent && startsAt.getTime() <= Date.now()) {
+      setError('Solicite um horário futuro.');
+      return;
+    }
     if (!isUid(studentId) || !isUid(personalId) || studentId === personalId) {
       setError('Selecione um aluno e um personal válidos.');
       return;

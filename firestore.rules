@@ -459,7 +459,13 @@ service cloud.firestore {
     match /agendamento_mh_agendamento/{document} {
       allow read: if isAppointmentParticipant(resource.data);
       allow create: if isAppointmentParticipant(request.resource.data);
-      allow update, delete: if isAppointmentParticipant(resource.data);
+      allow delete: if isAppointmentParticipant(resource.data);
+      allow update: if isAdmin() || (isAppointmentParticipant(resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['alunoId', 'personalId', 'requestedByStudent']) &&
+        (request.resource.data.get('status', '') != 'confirmado' ||
+          resource.data.get('status', '') == 'confirmado' ||
+          resource.data.get('requestedByStudent', false) != true ||
+          request.auth.uid == resource.data.personalId));
     }
 
     match /notificacao/{document} {

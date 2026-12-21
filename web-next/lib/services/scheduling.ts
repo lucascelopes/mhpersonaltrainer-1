@@ -10,6 +10,8 @@ import {
   where,
   orderBy,
   Timestamp,
+  runTransaction,
+  type DocumentData,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import {
@@ -20,7 +22,7 @@ import {
   TimeSlot,
 } from '../types/scheduling';
 
-const APPOINTMENTS_COLLECTION = 'agendamento_mh_agendamento';
+export const APPOINTMENTS_COLLECTION = 'agendamento_mh_agendamento';
 
 interface FetchResult<T> {
   data?: T;
@@ -115,6 +117,28 @@ export async function fetchAppointments(
   }
 }
 
+export function mapAppointment(id: string, data: DocumentData): Appointment {
+  return {
+    id,
+    alunoId: data.alunoId,
+    personalId: data.personalId,
+    alunoNome: data.alunoNome,
+    personalNome: data.personalNome,
+    data: convertFirebaseTimestamp(data.data),
+    horaInicio: data.horaInicio,
+    horaFim: data.horaFim,
+    tipo: data.tipo as AppointmentType,
+    status: data.status as AppointmentStatus,
+    requestedByStudent: data.requestedByStudent === true,
+    servico: data.servico,
+    valor: data.valor,
+    observacoes: data.observacoes,
+    local: data.local,
+    createdAt: convertFirebaseTimestamp(data.createdAt),
+    updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
+  };
+}
+
 export async function fetchAppointmentById(
   appointmentId: string
 ): Promise<FetchResult<Appointment>> {
@@ -126,28 +150,7 @@ export async function fetchAppointmentById(
       return { error: 'Agendamento não encontrado' };
     }
 
-    const data = docSnap.data();
-    const appointment: Appointment = {
-      id: docSnap.id,
-      alunoId: data.alunoId,
-      personalId: data.personalId,
-      alunoNome: data.alunoNome,
-      personalNome: data.personalNome,
-      data: convertFirebaseTimestamp(data.data),
-      horaInicio: data.horaInicio,
-      horaFim: data.horaFim,
-      tipo: data.tipo as AppointmentType,
-      status: data.status as AppointmentStatus,
-      requestedByStudent: data.requestedByStudent === true,
-      servico: data.servico,
-      valor: data.valor,
-      observacoes: data.observacoes,
-      local: data.local,
-      createdAt: convertFirebaseTimestamp(data.createdAt),
-      updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
-    };
-
-    return { data: appointment };
+    return { data: mapAppointment(docSnap.id, docSnap.data()) };
   } catch (error: any) {
     console.error('Error fetching appointment:', error);
     return { error: error.message || 'Erro ao buscar agendamento' };
@@ -196,16 +199,27 @@ export async function updateAppointment(
   }
 }
 
-export async function cancelAppointment(
-  appointmentId: string
+export async function changeAppointmentStatus(
+  appointmentId: string,
+  expected: AppointmentStatus,
+  next: 'confirmado' | 'cancelado',
 ): Promise<FetchResult<boolean>> {
-  return updateAppointment(appointmentId, { status: 'cancelado' });
-}
-
-export async function confirmAppointment(
-  appointmentId: string
-): Promise<FetchResult<boolean>> {
-  return updateAppointment(appointmentId, { status: 'confirmado' });
+  try {
+    const ref = doc(db, APPOINTMENTS_COLLECTION, appointmentId);
+    return await runTransaction(db, async (transaction) => {
+      const current = await transaction.get(ref);
+      if (!current.exists()) return { error: 'Este compromisso não está mais disponível.' };
+      const status = current.data().status;
+      if (status === next) return { data: true };
+      const canChange = status === expected && (status === 'agendado' ||
+        (status === 'confirmado' && next === 'cancelado'));
+      if (!canChange) return { error: 'O compromisso mudou. Confira o status atual.' };
+      transaction.update(ref, { status: next, updatedAt: Timestamp.now() });
+      return { data: true };
+    });
+  } catch {
+    return { error: 'Não foi possível atualizar o compromisso. Tente novamente.' };
+  }
 }
 
 export async function completeAppointment(
