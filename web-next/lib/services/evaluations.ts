@@ -1,9 +1,9 @@
-import { resolveEvaluationStatus } from '@/lib/evaluationStatus';
+import { getEvaluationDate, hasEvaluationAnswer, resolveEvaluationStatus } from '@/lib/evaluationStatus';
 import {
   collection,
-  collectionGroup,
   doc,
   getDocs,
+  getDocsFromServer,
   getDoc,
   addDoc,
   updateDoc,
@@ -11,9 +11,12 @@ import {
   query,
   where,
   Timestamp,
+  runTransaction,
+  serverTimestamp,
+  writeBatch,
   DocumentData,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { db, getFirebaseAuth } from './firebase';
 import {
   PhysicalEvaluation,
   OnlineEvaluation,
@@ -54,6 +57,8 @@ const LEGACY_COLLECTION_MAP: Record<EvaluationType, string> = {
   postural: 'avaliacao_postural',
   fisica: 'avaliacoes_fisicas',
 };
+
+const PERSONALIZED_QUESTIONS = 'perguntasDasAvaliacoesPersonalizadas';
 
 type SkinfoldKey = keyof SkinFolds;
 
@@ -299,6 +304,7 @@ const mapPersonalizedData = (
     respostas,
     prazoResposta: coerceDate(data.prazoResposta) || coerceDate(data.dataLimite) || null,
     respondidoEm: coerceDate(data.respondidoEm) || undefined,
+    respondeu: Boolean(data.respondidoEm) || data.terminou === true,
     confirmadoEm: coerceDate(data.confirmadoEm) || undefined,
     feedbackEnviado: data.feedbackEnviado === true,
     resultado: data.resultado || data.observacao || data.observacoes || '',
@@ -500,21 +506,18 @@ const buildInlinePersonalizedQuestions = (
   return { perguntas, respostas };
 };
 
-async function fetchPersonalizedQuestions(evaluationId: string): Promise<{
-  perguntas: EvaluationQuestion[];
-  respostas: EvaluationAnswer[];
-}> {
-  try {
-    const perguntasRef = collectionGroup(db, 'perguntasDasAvaliacoesPersonalizadas');
-    const snapshot = await getDocs(
-      query(perguntasRef, where('uidDaAvaliacao', '==', evaluationId))
-    );
-
-    const perguntas: EvaluationQuestion[] = [];
-    const respostas: EvaluationAnswer[] = [];
-
-    snapshot.forEach((docItem) => {
-      const data = docItem.data();
+function mergePersonalizedQuestions(
+  evaluationId: string,
+  parent: DocumentData,
+  nested: { id: string; data: DocumentData }[],
+) {
+  const inline = buildInlinePersonalizedQuestions(evaluationId, parent);
+  const answers = new Map(inline.respostas.map((item) => [item.questionId, item]));
+  if (!nested.length) return { perguntas: inline.perguntas, respostas: [...answers.values()] };
+  const usedInline = new Set<string>();
+  const perguntas: EvaluationQuestion[] = [...nested]
+    .sort((a, b) => (a.data.ordem ?? Infinity) - (b.data.ordem ?? Infinity) || a.id.localeCompare(b.id))
+    .map(({ id, data }) => {
       const tipo = data.multiplaEscolha
         ? 'multipla_escolha'
         : data.sim || data.nao
@@ -523,27 +526,29 @@ async function fetchPersonalizedQuestions(evaluationId: string): Promise<{
         ? 'escala'
         : 'texto';
 
-      perguntas.push({
-        id: docItem.id,
+      const metadata = inline.perguntas.find((question) => question.id === id)
+        || inline.perguntas.find((question) => !usedInline.has(question.id)
+          && question.pergunta === data.pergunta && question.tipo === tipo);
+      if (metadata) usedInline.add(metadata.id);
+      const resposta = data.respostaAluno ?? answers.get(id)?.resposta ?? (metadata ? answers.get(metadata.id)?.resposta : undefined);
+      if (metadata && metadata.id !== id) answers.delete(metadata.id);
+      if (hasEvaluationAnswer(resposta)) answers.set(id, { questionId: id, resposta });
+      return {
+        id,
         pergunta: data.pergunta || 'Pergunta',
         tipo,
-        opcoes: Array.isArray(data.respostasMultiplas) ? data.respostasMultiplas : [],
-        obrigatoria: false,
-      });
-
-      const respostaAluno = data.respostaAluno ?? data.respostaCerta;
-      if (respostaAluno !== undefined && respostaAluno !== null && String(respostaAluno).length > 0) {
-        respostas.push({
-          questionId: docItem.id,
-          resposta: respostaAluno,
-        });
-      }
+        opcoes: Array.isArray(data.respostasMultiplas) ? data.respostasMultiplas : metadata?.opcoes || [],
+        obrigatoria: data.obrigatoria === true || metadata?.obrigatoria === true,
+      } satisfies EvaluationQuestion;
     });
+  perguntas.push(...inline.perguntas.filter((item) => !usedInline.has(item.id)));
+  return { perguntas, respostas: [...answers.values()] };
+}
 
-    return { perguntas, respostas };
-  } catch (_) {
-    return { perguntas: [], respostas: [] };
-  }
+async function fetchPersonalizedQuestions(userId: string, evaluationId: string, data: DocumentData) {
+  const ref = collection(db, 'users', userId, COLLECTION_MAP.personalizada, evaluationId, PERSONALIZED_QUESTIONS);
+  const snapshot = await getDocs(ref);
+  return mergePersonalizedQuestions(evaluationId, data, snapshot.docs.map((item) => ({ id: item.id, data: item.data() })));
 }
 
 async function fetchCollectionByUser(
@@ -558,16 +563,15 @@ async function fetchCollectionByUser(
 
   for (const docItem of snapshot.docs) {
     if (type === 'personalizada') {
-      const { perguntas, respostas } = await fetchPersonalizedQuestions(docItem.id);
-      const inline = buildInlinePersonalizedQuestions(docItem.id, docItem.data());
+      const { perguntas, respostas } = await fetchPersonalizedQuestions(userId, docItem.id, docItem.data());
       evaluations.push(
         mapEvaluationDoc(
           type,
           docItem.id,
           docItem.data(),
           userId,
-          perguntas.length ? perguntas : inline.perguntas,
-          respostas.length ? respostas : inline.respostas
+          perguntas,
+          respostas
         )
       );
     } else {
@@ -666,16 +670,15 @@ export async function fetchEvaluationById(
       const snapshot = await getDoc(docRef);
       if (snapshot.exists()) {
         if (type === 'personalizada') {
-          const { perguntas, respostas } = await fetchPersonalizedQuestions(snapshot.id);
-          const inline = buildInlinePersonalizedQuestions(snapshot.id, snapshot.data());
+          const { perguntas, respostas } = await fetchPersonalizedQuestions(userId, snapshot.id, snapshot.data());
           return {
             data: mapEvaluationDoc(
               type,
               snapshot.id,
               snapshot.data(),
               userId,
-              perguntas.length ? perguntas : inline.perguntas,
-              respostas.length ? respostas : inline.respostas
+              perguntas,
+              respostas
             ),
             error: null,
           };
@@ -759,15 +762,15 @@ export async function createPersonalizedEvaluation(
       return { data: null, error: 'Usuário não identificado' };
     }
 
-    const evalRef = collection(db, 'users', evaluation.userId, collectionName);
-    const inlineQuestions = evaluation.perguntas?.map((pergunta) => ({
-      id: pergunta.id,
-      pergunta: pergunta.pergunta,
-      tipo: pergunta.tipo,
-      opcoes: pergunta.opcoes || [],
-      obrigatoria: pergunta.obrigatoria ?? false,
+    const docRef = doc(collection(db, 'users', evaluation.userId, collectionName));
+    const questionsRef = collection(docRef, PERSONALIZED_QUESTIONS);
+    const questions = evaluation.perguntas.map((question) => ({
+      ref: doc(questionsRef),
+      question: { pergunta: question.pergunta, tipo: question.tipo, opcoes: question.opcoes || [], obrigatoria: question.obrigatoria },
     }));
-    const docRef = await addDoc(evalRef, {
+    const inlineQuestions = questions.map(({ ref, question }) => ({ id: ref.id, ...question }));
+    const batch = writeBatch(db);
+    batch.set(docRef, {
       uid: evaluation.userId,
       nomeDaAvaliacao: 'Avaliacao personalizada',
       ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
@@ -776,36 +779,33 @@ export async function createPersonalizedEvaluation(
       dataDaAvaliacao: Timestamp.fromDate(evaluation.date || new Date()),
       status: evaluation.status,
       terminou: false,
-      perguntas: inlineQuestions || [],
+      perguntas: inlineQuestions,
       respostas: [],
       prazoResposta: evaluation.prazoResposta ? Timestamp.fromDate(evaluation.prazoResposta) : null,
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
 
-    if (evaluation.perguntas?.length) {
-      const perguntasRef = collection(db, 'users', evaluation.userId, collectionName, docRef.id, 'perguntasDasAvaliacoesPersonalizadas');
-      await Promise.all(
-        evaluation.perguntas.map((pergunta, index) =>
-          addDoc(perguntasRef, {
-            pergunta: pergunta.pergunta,
-            uidDaAvaliacao: docRef.id,
-            texto: pergunta.tipo === 'texto',
-            multiplaEscolha: pergunta.tipo === 'multipla_escolha',
-            numero: pergunta.tipo === 'escala',
-            sim: pergunta.tipo === 'sim_nao',
-            nao: false,
-            respostasMultiplas: pergunta.opcoes || [],
-            respostaAluno: null,
-            respostaCerta: null,
-          })
-        )
-      );
-    }
+    questions.forEach(({ ref, question }, ordem) => {
+      batch.set(ref, {
+        pergunta: question.pergunta,
+        uidDaAvaliacao: docRef.id,
+        ordem,
+        texto: question.tipo === 'texto',
+        multiplaEscolha: question.tipo === 'multipla_escolha',
+        numero: question.tipo === 'escala',
+        sim: question.tipo === 'sim_nao',
+        nao: false,
+        respostasMultiplas: question.opcoes,
+        obrigatoria: question.obrigatoria,
+      });
+    });
+    await batch.commit();
 
     const newEvaluation: PersonalizedEvaluation = {
       ...evaluation,
       id: docRef.id,
+      perguntas: inlineQuestions,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -924,37 +924,59 @@ export async function submitPersonalizedAnswers(params: {
   answers: EvaluationAnswer[];
 }): Promise<QueryResult<void>> {
   try {
-    const collectionName = COLLECTION_MAP.personalizada;
-    if (!params.userId) {
-      return { data: null, error: 'Usuario nao identificado' };
+    if (!params.userId || params.userId !== getFirebaseAuth().currentUser?.uid) {
+      return { data: null, error: 'Sua sessão não está disponível. Entre novamente para responder.' };
     }
-    const respostasRef = collection(
-      db,
-      'users',
-      params.userId,
-      collectionName,
-      params.evaluationId,
-      'perguntasDasAvaliacoesPersonalizadas'
-    );
-    const respondedAt = Timestamp.now();
-    await Promise.all(
-      params.answers.map((answer) =>
-        updateDoc(doc(respostasRef, answer.questionId), {
-          respostaAluno: answer.resposta,
-          respondidoEm: respondedAt,
-        })
-      )
-    );
-    const evalRef = doc(db, 'users', params.userId, collectionName, params.evaluationId);
-    await updateDoc(evalRef, {
-      status: 'em_andamento',
-      terminou: true,
-      respondidoEm: respondedAt,
-      updatedAt: Timestamp.now(),
+    const evalRef = doc(db, 'users', params.userId, COLLECTION_MAP.personalizada, params.evaluationId);
+    const questions = await getDocsFromServer(collection(evalRef, PERSONALIZED_QUESTIONS));
+    await runTransaction(db, async (transaction) => {
+      const evaluation = await transaction.get(evalRef);
+      const record = evaluation.data();
+      if (!record) throw new Error('Avaliação não encontrada.');
+      const deadline = getEvaluationDate(record.prazoResposta) ?? getEvaluationDate(record.dataLimite);
+      if (deadline && deadline.getTime() <= Date.now()) throw new Error('O prazo para responder foi encerrado.');
+      const status = resolveEvaluationStatus('personalizada', record);
+      if (record.respondidoEm || record.terminou === true || ['concluida', 'cancelada', 'nao_realizada'].includes(status)) {
+        throw new Error('Esta avaliação já foi respondida ou encerrada.');
+      }
+      const existingQuestions = await Promise.all(questions.docs.map((item) => transaction.get(item.ref)));
+      const nested = existingQuestions.flatMap((item) => item.exists() ? [{ id: item.id, data: item.data() }] : []);
+      const { perguntas } = mergePersonalizedQuestions(evaluation.id, record, nested);
+      if (!perguntas.length) throw new Error('O personal ainda não adicionou perguntas.');
+      const values = new Map(params.answers.map((answer) => [answer.questionId, answer.resposta]));
+      const answers: EvaluationAnswer[] = [];
+      for (const question of perguntas) {
+        const value = values.get(question.id);
+        if (value === undefined || !hasEvaluationAnswer(value)) {
+          if (question.obrigatoria) throw new Error('Responda às perguntas obrigatórias.');
+          continue;
+        }
+        const isValid = question.tipo === 'texto' ? typeof value === 'string'
+          : question.tipo === 'escala' ? typeof value === 'number'
+          : question.tipo === 'sim_nao' ? typeof value === 'boolean'
+          : typeof value === 'string' && question.opcoes?.includes(value);
+        if (!isValid) throw new Error('Confira suas respostas e tente novamente.');
+        answers.push({ questionId: question.id, resposta: typeof value === 'string' ? value.trim() : value });
+      }
+      if (!answers.length) throw new Error('Preencha pelo menos uma resposta.');
+      const byId = new Map(existingQuestions.filter((item) => item.exists()).map((item) => [item.id, item.ref]));
+      for (const answer of answers) {
+        const ref = byId.get(answer.questionId);
+        if (ref) transaction.update(ref, { respostaAluno: answer.resposta, respondidoEm: serverTimestamp() });
+      }
+      transaction.update(evalRef, {
+        status: 'em_andamento',
+        terminou: true,
+        respostas: answers,
+        respondidoEm: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     });
     return { data: undefined, error: null };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    const message = error instanceof Error && !('code' in error) ? error.message
+      : 'Não foi possível enviar agora. Suas respostas continuam nesta tela.';
+    return { data: null, error: message };
   }
 }
 

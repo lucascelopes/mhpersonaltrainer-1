@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import mobileStyles from '../evaluationMobile.module.css';
 import PageShell from '@/components/PageShell';
@@ -13,6 +13,7 @@ import {
   getEvaluationStatusColor,
   getEvaluationStatusLabel,
   getEvaluationTypeLabel,
+  submitPersonalizedAnswers,
 } from '@/lib/services/evaluations';
 import type {
   Circumferences,
@@ -40,6 +41,84 @@ const formatAnswer = (value: EvaluationAnswer['resposta'] | undefined) => {
   if (typeof value === 'boolean') return value ? 'Sim' : 'Não';
   return String(value);
 };
+
+function PersonalizedAnswersForm({ evaluation, onSubmit }: {
+  evaluation: PersonalizedEvaluation;
+  onSubmit: (answers: EvaluationAnswer[]) => void;
+}) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(
+    (evaluation.respostas || []).map(({ questionId, resposta }) => [questionId, String(resposta)]),
+  ));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(false);
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending.current) return;
+    if (!navigator.onLine) {
+      setError('Sem conexão. Reconecte-se para enviar suas respostas.');
+      return;
+    }
+    const answers: EvaluationAnswer[] = [];
+    for (const question of evaluation.perguntas) {
+      const value = values[question.id]?.trim();
+      if (!value) continue;
+      answers.push({
+        questionId: question.id,
+        resposta: question.tipo === 'sim_nao' ? value === 'true' : question.tipo === 'escala' ? Number(value) : value,
+      });
+    }
+    pending.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      const result = await submitPersonalizedAnswers({ evaluationId: evaluation.id, userId: evaluation.userId, answers });
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      onSubmit(answers);
+    } catch {
+      setError('Não foi possível enviar agora. Suas respostas continuam nesta tela.');
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className={mobileStyles.questionForm} onSubmit={send}>
+      <fieldset disabled={saving}>
+        <legend>Suas respostas</legend>
+        {evaluation.perguntas.map((question) => {
+          const shared = {
+            required: question.obrigatoria,
+            value: values[question.id] || '',
+            onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+              setValues((current) => ({ ...current, [question.id]: event.target.value }));
+              setError('');
+            },
+          };
+          return (
+            <label key={question.id}>
+              <span>{question.pergunta}{question.obrigatoria && <small> · obrigatória</small>}</span>
+              {question.tipo === 'texto' ? <textarea rows={3} {...shared} />
+                : question.tipo === 'escala' ? <input type="number" step="any" {...shared} />
+                : <select {...shared}>
+                    <option value="">Selecione uma resposta</option>
+                    {question.tipo === 'sim_nao' ? <><option value="true">Sim</option><option value="false">Não</option></>
+                      : question.opcoes?.map((option, index) => <option key={index} value={option}>{option}</option>)}
+                  </select>}
+            </label>
+          );
+        })}
+      </fieldset>
+      {error && <p role="alert">{error}</p>}
+      <button type="submit" className="button primary" disabled={saving}>{saving ? 'Enviando…' : 'Enviar respostas'}</button>
+    </form>
+  );
+}
 
 const mapCircumferenceEntries = (circunferencias?: Circumferences) => {
   if (!circunferencias) return [];
@@ -191,6 +270,25 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
     ? personalizedData.respostas?.filter((item) => hasEvaluationAnswer(item.resposta)).length || 0
     : 0;
   const personalizedQuestions = personalizedData?.perguntas?.length || 0;
+  const expired = Boolean(personalizedData?.prazoResposta && personalizedData.prazoResposta.getTime() <= Date.now());
+  const canAnswer = isStudent && personalizedData && personalizedData.userId === user?.uid
+    && personalizedQuestions > 0 && !expired && !personalizedData.respondeu
+    && !['concluida', 'cancelada', 'nao_realizada'].includes(personalizedData.status);
+
+  function rememberPersonalizedAnswers(answers: EvaluationAnswer[]) {
+    if (!personalizedData || !user?.uid) return;
+    const now = new Date();
+    const updated: PersonalizedEvaluation = {
+      ...personalizedData,
+      status: 'em_andamento',
+      respostas: answers,
+      respondeu: true,
+      respondidoEm: now,
+      updatedAt: now,
+    };
+    setEvaluation(updated);
+    if (cacheScope) rememberMemoryList(user.uid, cacheScope, [updated]);
+  }
 
   const photoCount = posturalData
     ? Object.values(posturalData.fotosPostura || {}).filter(Boolean).length
@@ -314,7 +412,12 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
           {personalizedData.resultado && (
             <p className="student-eval-detail-note">{personalizedData.resultado}</p>
           )}
-          {personalizedQuestions > 0 && (
+          {isStudent && personalizedData.respondeu && (
+            <p className="student-eval-detail-note" role="status">Respostas enviadas ao personal.</p>
+          )}
+          {canAnswer ? (
+            <PersonalizedAnswersForm key={cacheScope} evaluation={personalizedData} onSubmit={rememberPersonalizedAnswers} />
+          ) : personalizedQuestions > 0 ? (
             <ol className="student-eval-questions">
               {personalizedData.perguntas.map((question) => {
                 const answer = personalizedData.respostas?.find((item) => item.questionId === question.id);
@@ -326,9 +429,8 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
                 );
               })}
             </ol>
-          )}
-          {personalizedData.status === 'nao_realizada' && personalizedData.prazoResposta
-            && personalizedData.prazoResposta.getTime() < Date.now() && (
+          ) : <p className="student-eval-detail-note">Ainda não há perguntas nesta avaliação.</p>}
+          {expired && !personalizedData.respondeu && (
               <p className="student-eval-detail-note">O prazo para responder foi encerrado.</p>
             )}
           {!!personalizedData.recomendacoes?.length && (

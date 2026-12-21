@@ -11,9 +11,14 @@ import { useUserScope } from '@/lib/firestoreHooks';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { createPersonalizedEvaluation, createPhysicalTestEvaluation, createPosturalEvaluation } from '@/lib/services/evaluations';
 import { firestoreService } from '@/lib/services/firestoreService';
+import type { EvaluationQuestion } from '@/lib/types/evaluation';
 import styles from './page.module.css';
 
 type CreateType = 'fisica' | 'postural' | 'personalizada';
+type QuestionDraft = Omit<EvaluationQuestion, 'opcoes'> & { optionsText: string };
+const blankQuestion = (id: number): QuestionDraft => ({
+  id: String(id), pergunta: '', tipo: 'texto', obrigatoria: true, optionsText: '',
+});
 
 export default function EvaluationCreatePage() {
   const { user, role } = useAuth();
@@ -42,17 +47,41 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
   const targetId = isAdmin ? requestedStudent.trim() : selectedStudent?.id ?? '';
   const [type, setType] = useState<CreateType>('postural');
   const [notes, setNotes] = useState('');
+  const [deadline, setDeadline] = useState('');
+  const [questions, setQuestions] = useState<QuestionDraft[]>(() => [blankQuestion(1)]);
+  const nextQuestionId = useRef(2);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<{ id: string; studentId: string; name: string; type: CreateType } | null>(null);
   const pending = useRef(false);
   const historyUrl = (id: string) => id ? '/evaluations?studentId=' + encodeURIComponent(id) : '/evaluations';
 
+  function updateQuestion(id: string, changes: Partial<QuestionDraft>) {
+    setQuestions((current) => current.map((question) => question.id === id ? { ...question, ...changes } : question));
+    setError('');
+  }
+
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (pending.current || !targetId) return;
     if (targetId.includes('/') || targetId === actorId) {
       setError('Selecione um aluno válido.');
+      return;
+    }
+    const preparedQuestions: EvaluationQuestion[] = questions.map(({ optionsText, ...question }) => ({
+      ...question,
+      pergunta: question.pergunta.trim(),
+      opcoes: question.tipo === 'multipla_escolha'
+        ? [...new Set(optionsText.split(/\r?\n/).map((option) => option.trim()).filter(Boolean))]
+        : [],
+    }));
+    const deadlineDate = deadline ? new Date(deadline + 'T23:59:59.999') : null;
+    if (type === 'personalizada' && preparedQuestions.some((question) => !question.pergunta || (question.tipo === 'multipla_escolha' && (question.opcoes?.length || 0) < 2))) {
+      setError('Escreva todas as perguntas e informe pelo menos duas opções diferentes nas de escolha única.');
+      return;
+    }
+    if (type === 'personalizada' && deadlineDate && (!Number.isFinite(deadlineDate.getTime()) || deadlineDate.getTime() <= Date.now())) {
+      setError('Informe uma data de prazo que ainda não tenha terminado.');
       return;
     }
 
@@ -92,7 +121,7 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
         ? await createPosturalEvaluation({ ...base, type, fotosPostura: {}, analise: { observacoes: text } })
         : type === 'fisica'
           ? await createPhysicalTestEvaluation({ ...base, type, testes: [], resultado: text })
-          : await createPersonalizedEvaluation({ ...base, type, perguntas: [], resultado: text });
+          : await createPersonalizedEvaluation({ ...base, type, perguntas: preparedQuestions, prazoResposta: deadlineDate, resultado: text });
       if (result.error || !result.data) {
         setError('Não foi possível criar a avaliação. Os dados do formulário foram mantidos.');
         return;
@@ -155,6 +184,44 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
               <option value="personalizada">Personalizada</option>
             </select>
           </label>
+          {type === 'personalizada' && (
+            <fieldset className={styles.questions} disabled={saving}>
+              <legend>Perguntas para o aluno</legend>
+              <label>Data limite para responder
+                <input type="date" value={deadline} onChange={(event) => setDeadline(event.target.value)} />
+              </label>
+              {questions.map((question, index) => (
+                <fieldset key={question.id} className={styles.question}>
+                  <legend>Pergunta {index + 1}</legend>
+                  <label>Enunciado
+                    <textarea required rows={2} value={question.pergunta} onChange={(event) => updateQuestion(question.id, { pergunta: event.target.value })} />
+                  </label>
+                  <label>Tipo de resposta
+                    <select value={question.tipo} onChange={(event) => updateQuestion(question.id, { tipo: event.target.value as EvaluationQuestion['tipo'] })}>
+                      <option value="texto">Texto</option>
+                      <option value="sim_nao">Sim ou não</option>
+                      <option value="escala">Número</option>
+                      <option value="multipla_escolha">Escolha única</option>
+                    </select>
+                  </label>
+                  {question.tipo === 'multipla_escolha' && (
+                    <label>Opções, uma por linha
+                      <textarea rows={3} required value={question.optionsText} onChange={(event) => updateQuestion(question.id, { optionsText: event.target.value })} />
+                    </label>
+                  )}
+                  <label className={styles.checkbox}>
+                    <input type="checkbox" checked={question.obrigatoria} onChange={(event) => updateQuestion(question.id, { obrigatoria: event.target.checked })} />
+                    Resposta obrigatória
+                  </label>
+                  {questions.length > 1 && <button type="button" className="button secondary" onClick={() => setQuestions((current) => current.filter((item) => item.id !== question.id))}>Remover pergunta</button>}
+                </fieldset>
+              ))}
+              <button type="button" className="button secondary" onClick={() => {
+                const question = blankQuestion(nextQuestionId.current++);
+                setQuestions((current) => [...current, question]);
+              }}>Adicionar pergunta</button>
+            </fieldset>
+          )}
           <label>
             Observações iniciais
             <textarea rows={4} value={notes} onChange={(event) => setNotes(event.target.value)} disabled={saving} />
@@ -168,7 +235,12 @@ function EvaluationForm({ actorId, isAdmin }: { actorId: string; isAdmin: boolea
                   Abrir avaliação
                 </Link>
                 <Link className="button secondary" href={historyUrl(saved.studentId)}>Ver histórico</Link>
-                <button type="button" className="button secondary" onClick={() => { setNotes(''); setSaved(null); }}>Criar outra</button>
+                <button type="button" className="button secondary" onClick={() => {
+                  setNotes('');
+                  setDeadline('');
+                  setQuestions([blankQuestion(nextQuestionId.current++)]);
+                  setSaved(null);
+                }}>Criar outra</button>
               </div>
             </div>
           ) : (

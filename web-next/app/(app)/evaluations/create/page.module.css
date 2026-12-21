@@ -40,3 +40,32 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.questions,
+.question {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.questions legend,
+.question legend {
+  padding-inline: 4px;
+  font-weight: 650;
+}
+
+.form .checkbox {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.form .checkbox input {
+  width: 20px;
+  min-height: 20px;
+  accent-color: var(--brand, #154870);
+}
