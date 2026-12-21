@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 import AiAccessStatus from '@/components/AiAccessStatus';
+import SubscriptionCheckoutButton from '@/components/SubscriptionCheckoutButton';
 import { useAuth } from '@/lib/auth';
-import { cancelSubscription, formatCurrency, getSubscriptionOffers, getSubscriptionStatus, openBillingPortal, subscriptionCheckoutUrl } from '@/lib/services/payments';
+import { cancelSubscription, formatCurrency, getSubscriptionOffers, getSubscriptionStatus, openBillingPortal } from '@/lib/services/payments';
 import styles from './page.module.css';
 
 const renewing = new Set(['active', 'trialing', 'past_due']);
@@ -29,11 +30,12 @@ function billingAmount(amount: unknown, currency: unknown) {
 }
 
 export default function ProfileSubscriptionPage() {
-  const { user, role } = useAuth();
+  const { user, role, refreshUser } = useAuth();
   const uid = user?.uid || '';
   const [result, setResult] = useState<{ uid: string; data: Awaited<ReturnType<typeof getSubscriptionStatus>>['data']; error: string | null } | null>(null);
   const [pending, setPending] = useState<'portal' | 'cancel' | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [checkoutReturn, setCheckoutReturn] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const request = useRef(0);
   const processing = useRef(false);
@@ -54,6 +56,10 @@ export default function ProfileSubscriptionPage() {
     const response = await getSubscriptionStatus(uid);
     if (generation === request.current) setResult({ uid, ...response });
   }, [uid]);
+
+  useEffect(() => {
+    setCheckoutReturn(new URLSearchParams(window.location.search).get('checkout'));
+  }, []);
 
   useEffect(() => {
     void refresh();
@@ -95,6 +101,17 @@ export default function ProfileSubscriptionPage() {
       <div className={styles.layout}>
         <section className={`card ${styles.billing}`} aria-labelledby="billing-details">
           <h2 id="billing-details">Sua assinatura</h2>
+          {checkoutReturn === 'canceled' && <p role="status">Você saiu do pagamento. Pode retomar o plano abaixo.</p>}
+          {checkoutReturn === 'returned' && (
+            <div>
+              <p role="status">{user?.assinatura ? 'Sua assinatura está ativa.' : 'Aguardando a confirmação do Stripe.'}</p>
+              {!user?.assinatura && (
+                <button type="button" className="button secondary" onClick={() => void Promise.allSettled([refresh(), refreshUser()])}>
+                  Atualizar status
+                </button>
+              )}
+            </div>
+          )}
           {!current && <p role="status">Consultando assinatura…</p>}
           {current?.error && <p role="alert">{current.error}</p>}
           {current && !current.error && (
@@ -155,19 +172,14 @@ export default function ProfileSubscriptionPage() {
           <section aria-labelledby="subscription-offers-title" className={styles.plans}>
             <h2 id="subscription-offers-title">{offerTitle}</h2>
             <div className="subscription-plan-grid">
-              {offers.map((plan) => {
-                const checkout = subscriptionCheckoutUrl(plan.paymentLink, user?.email);
-                return (
-                  <article className="subscription-plan-card" key={plan.id}>
-                    <h3>{plan.name}</h3>
-                    <p>{formatCurrency(plan.price)} {plan.interval}</p>
-                    <ul className="subscription-plan-features">{plan.features.map((feature) => <li key={feature}>{feature}</li>)}</ul>
-                    {checkout
-                      ? <a href={checkout} target="_blank" rel="noopener noreferrer" className="button primary">Assinar {plan.name}</a>
-                      : <p>Pagamento indisponível pelo portal.</p>}
-                  </article>
-                );
-              })}
+              {offers.map((plan) => (
+                <article className="subscription-plan-card" key={plan.id}>
+                  <h3>{plan.name}</h3>
+                  <p>{formatCurrency(plan.price)} {plan.interval}</p>
+                  <ul className="subscription-plan-features">{plan.features.map((feature) => <li key={feature}>{feature}</li>)}</ul>
+                  <SubscriptionCheckoutButton plan={plan.id} name={plan.name} />
+                </article>
+              ))}
             </div>
           </section>
         )}

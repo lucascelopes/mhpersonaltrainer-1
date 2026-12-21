@@ -152,7 +152,7 @@ export default function LoginPage() {
             <p className="auth-kicker">Portal profissional</p>
             <h1>Entrar no painel</h1>
             <p className={`subtle ${styles.desktopSubtitle}`}>
-              Acesso para personal, admin e academia. Aluno entra pelo painel mobile.
+              Acesso para personal, administrador e academia. Se você é aluno, use a opção Aluno abaixo.
             </p>
             <p className={styles.mobileSubtitle}>Acesse sua conta e continue evoluindo.</p>
           </div>

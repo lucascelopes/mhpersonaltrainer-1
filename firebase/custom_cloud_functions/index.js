@@ -22,6 +22,9 @@ exports.createAndVerifyStripeAccount =
 const subscriptionStatus = require("./subscription_status.js");
 exports.subscriptionStatus = subscriptionStatus.subscriptionStatus;
 
+const webSubscriptionCheckout = require("./web_subscription_checkout.js");
+exports.createWebSubscriptionCheckout = webSubscriptionCheckout.createWebSubscriptionCheckout;
+
 const cancelSubscription = require("./cancel_subscription.js");
 exports.cancelSubscription = cancelSubscription.cancelSubscription;
 

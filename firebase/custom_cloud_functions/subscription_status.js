@@ -3,6 +3,7 @@ const cors = require("cors")({ origin: true });
 const admin = require("firebase-admin");
 if (!admin.apps.length) admin.initializeApp();
 const { createBillingClient } = require("./billing_client");
+const { WEB_SUBSCRIPTION_SOURCE } = require("./web_subscription_checkout");
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -109,6 +110,11 @@ exports.subscriptionStatus = functions
           return res.status(403).json({ error: 'Assinatura não pertence à conta.' });
         }
 
+        if (subscription.metadata?.source === WEB_SUBSCRIPTION_SOURCE &&
+            ["active", "trialing", "past_due"].includes(subscription.status) &&
+            subscription.id !== subId) {
+          return res.status(200).json({ status: "incomplete", canManageBilling: false });
+        }
         return res.status(200).json(buildNormalized(subscription));
       } catch (err) {
         console.error("Erro ao consultar assinatura:", err?.code || err?.type);

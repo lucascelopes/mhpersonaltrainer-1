@@ -1,4 +1,5 @@
 import type { UserRole } from '@/lib/types/user';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || process.env.EXPO_PUBLIC_API_URL || '';
 const STRIPE_PUBLISHABLE_KEY =
@@ -36,26 +37,6 @@ const STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT =
   process.env.NEXT_PUBLIC_STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT ||
   process.env.EXPO_PUBLIC_STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT ||
   'cancelSubscription';
-const STRIPE_PAYMENT_LINK_MENSAL =
-  process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_MENSAL ||
-  process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_MENSAL ||
-  '';
-const STRIPE_PAYMENT_LINK_BIMESTRAL =
-  process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_BIMESTRAL ||
-  process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_BIMESTRAL ||
-  '';
-const STRIPE_PAYMENT_LINK_SEMESTRAL =
-  process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_SEMESTRAL ||
-  process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_SEMESTRAL ||
-  '';
-const STRIPE_PAYMENT_LINK_ANUAL =
-  process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_ANUAL ||
-  process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_ANUAL ||
-  '';
-const STRIPE_PAYMENT_LINK_ALUNO_MENSAL =
-  process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_ALUNO_MENSAL ||
-  process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_ALUNO_MENSAL ||
-  '';
 
 function buildStripeFunctionUrl(endpoint: string): string {
   const base = STRIPE_FUNCTIONS_BASE_URL.replace(/\/+$/, '');
@@ -484,7 +465,6 @@ export const subscriptionPlans = [
     price: 30,
     interval: '/mes',
     priceId: 'price_1RjKmIP3w93hGHYvwnQ25m13',
-    paymentLink: STRIPE_PAYMENT_LINK_MENSAL,
     highlight: true,
     features: [
       'Acesso completo ao app',
@@ -501,7 +481,6 @@ export const subscriptionPlans = [
     price: 54,
     interval: '/bimestre',
     priceId: 'price_1RQ5T8P3w93hGHYvCfnTTdnp',
-    paymentLink: STRIPE_PAYMENT_LINK_BIMESTRAL,
     features: [
       'Acesso completo ao app',
       'Historico de treinos',
@@ -517,7 +496,6 @@ export const subscriptionPlans = [
     price: 150,
     interval: '/6 meses',
     priceId: 'price_1RQ5T8P3w93hGHYve8VegKff',
-    paymentLink: STRIPE_PAYMENT_LINK_SEMESTRAL,
     features: [
       'Acesso completo ao app',
       'Historico de treinos',
@@ -533,7 +511,6 @@ export const subscriptionPlans = [
     price: 300,
     interval: '/ano',
     priceId: 'price_1RQ5T8P3w93hGHYvld6PCdaY',
-    paymentLink: STRIPE_PAYMENT_LINK_ANUAL,
     features: [
       'Acesso completo ao app',
       'Historico de treinos',
@@ -547,7 +524,7 @@ export const subscriptionPlans = [
 
 type SubscriptionOffer = Pick<
   (typeof subscriptionPlans)[number],
-  'id' | 'name' | 'price' | 'interval' | 'paymentLink' | 'features' | 'highlight'
+  'id' | 'name' | 'price' | 'interval' | 'features' | 'highlight'
 >;
 
 const studentOffer: SubscriptionOffer = {
@@ -555,7 +532,6 @@ const studentOffer: SubscriptionOffer = {
   name: 'Assistente Premium',
   price: 24.99,
   interval: '/mês',
-  paymentLink: STRIPE_PAYMENT_LINK_ALUNO_MENSAL,
   features: [
     'Assistente de IA mesmo sem personal',
     'Ajuda com treinos, ajustes e dúvidas',
@@ -569,16 +545,30 @@ export function getSubscriptionOffers(role: UserRole | null): SubscriptionOffer[
   return [];
 }
 
-export function subscriptionCheckoutUrl(link: string | undefined, email?: string): string | null {
-  if (!link) return null;
-  try {
-    const url = new URL(link);
-    if (url.protocol !== 'https:') return null;
-    if (email) url.searchParams.set('prefilled_email', email);
-    return url.href;
-  } catch {
-    return null;
+let checkoutFunctions: ReturnType<typeof getFunctions> | undefined;
+
+export async function openSubscriptionCheckout(plan: string): Promise<string> {
+  const auth = getFirebaseAuth();
+  if (!auth.currentUser) throw new Error('Entre na conta para assinar.');
+  if (!checkoutFunctions) {
+    checkoutFunctions = getFunctions(auth.app, 'southamerica-east1');
+    if (process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true' &&
+        process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === 'demo-mhportal-qa') {
+      connectFunctionsEmulator(checkoutFunctions, '127.0.0.1', 5001);
+    }
   }
+  const callable = httpsCallable<{ plan: string }, { url: string }>(checkoutFunctions, 'createWebSubscriptionCheckout');
+  try {
+    const { data } = await callable({ plan });
+    const url = new URL(data.url);
+    if (url.protocol === 'https:' && url.hostname === 'checkout.stripe.com') return url.href;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && [
+      'functions/failed-precondition', 'functions/permission-denied', 'functions/unauthenticated',
+      'functions/invalid-argument',
+    ].includes(String(error.code))) throw error;
+  }
+  throw new Error('Não foi possível abrir o pagamento. Tente novamente ou fale com o suporte financeiro.');
 }
 
 export function formatCurrency(value: number, currency: string = 'BRL'): string {
