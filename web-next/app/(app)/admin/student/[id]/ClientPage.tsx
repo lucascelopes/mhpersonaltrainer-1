@@ -42,9 +42,7 @@ export default function AdminStudentDetailPage({ params }: { params: { id: strin
   return (
     <PageShell
       title="Ficha do aluno"
-      description="Dados de cadastro e acesso para consulta no painel admin."
       breadcrumbs={[{ label: 'Admin', href: '/admin' }, { label: 'Alunos', href: '/admin/students' }]}
-      actions={[{ label: 'Voltar para alunos', href: '/admin/students' }]}
     >
       <AdminGate>
         <StudentDetails studentId={studentId} />
@@ -54,7 +52,7 @@ export default function AdminStudentDetailPage({ params }: { params: { id: strin
 }
 
 function StudentDetails({ studentId }: { studentId: string }) {
-  const { data, loading, error } = useDocumentData<StudentDoc>(['users', studentId]);
+  const { data, loading, error, online, refresh } = useDocumentData<StudentDoc>(['users', studentId]);
   const isStudent = data && getAdminDirectoryRole(data) === 'aluno';
   const name = data?.displayName || data?.display_name || data?.email?.split('@')[0] || 'Aluno sem nome';
   const joinedAt = data?.alunoDesde || data?.created_time || data?.createdTime;
@@ -65,9 +63,10 @@ function StudentDetails({ studentId }: { studentId: string }) {
     <>
         {loading ? (
           <div className={styles.state} role="status">Carregando ficha do aluno...</div>
-        ) : error ? (
+        ) : error && !data ? (
           <div className={styles.state} role="alert">
-            Não foi possível carregar esta ficha. Tente novamente mais tarde.
+            <p>{online ? 'Não foi possível abrir a ficha.' : 'Conecte-se à internet para abrir esta ficha.'}</p>
+            {online && <button className="button secondary" type="button" onClick={refresh}>Tentar novamente</button>}
           </div>
         ) : !data ? (
           <div className={styles.state} role="status">
@@ -83,10 +82,16 @@ function StudentDetails({ studentId }: { studentId: string }) {
           </div>
         ) : (
           <div className={styles.content}>
+            {!online && <p className="subtle" role="status">Exibindo a última versão disponível da ficha.</p>}
+            {online && error && (
+              <div className={styles.state} role="status">
+                <p>Não foi possível atualizar a ficha. Os dados exibidos são da última consulta.</p>
+                <button className="button secondary" type="button" onClick={refresh}>Tentar novamente</button>
+              </div>
+            )}
             <section className={styles.hero} aria-labelledby="student-name">
               <div className={styles.avatar} aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</div>
               <div className={styles.heroText}>
-                <span className={styles.eyebrow}>Cadastro do aluno</span>
                 <h2 id="student-name">{name}</h2>
                 <p>{data.email || 'E-mail não informado'}</p>
               </div>
@@ -98,7 +103,6 @@ function StudentDetails({ studentId }: { studentId: string }) {
             <section className={styles.card} aria-labelledby="registration-title">
               <h3 id="registration-title">Dados de cadastro</h3>
               <dl className={styles.fields}>
-                <div><dt>E-mail</dt><dd>{data.email || 'Não informado'}</dd></div>
                 <div><dt>Telefone</dt><dd>{data.phone_number || data.phoneNumber || 'Não informado'}</dd></div>
                 <div><dt>Localidade</dt><dd>{location || 'Não informada'}</dd></div>
                 <div><dt>Objetivo</dt><dd>{data.objetivoNoApp || 'Não informado'}</dd></div>

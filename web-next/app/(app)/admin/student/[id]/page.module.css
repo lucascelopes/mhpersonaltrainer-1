@@ -37,14 +37,6 @@
   min-width: 0;
 }
 
-.eyebrow {
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .heroText h2 {
   margin: 4px 0;
   font-size: clamp(1.25rem, 2vw, 1.8rem);
