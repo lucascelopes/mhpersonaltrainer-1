@@ -306,6 +306,7 @@ const mapPersonalizedData = (
     respondidoEm: coerceDate(data.respondidoEm) || undefined,
     respondeu: Boolean(data.respondidoEm) || data.terminou === true,
     confirmadoEm: coerceDate(data.confirmadoEm) || undefined,
+    devolutivaPersonal: typeof data.devolutivaPersonal === 'string' ? data.devolutivaPersonal : undefined,
     feedbackEnviado: data.feedbackEnviado === true,
     resultado: data.resultado || data.observacao || data.observacoes || '',
     recomendacoes: Array.isArray(data.recomendacoes) ? data.recomendacoes : [],
@@ -983,22 +984,42 @@ export async function submitPersonalizedAnswers(params: {
 export async function confirmPersonalizedEvaluation(params: {
   evaluationId: string;
   userId: string;
+  feedback: string;
 }): Promise<QueryResult<void>> {
   try {
-    const collectionName = COLLECTION_MAP.personalizada;
-    if (!params.userId) {
-      return { data: null, error: 'Usuario nao identificado' };
+    const reviewerId = getFirebaseAuth().currentUser?.uid;
+    if (!reviewerId || !params.userId || reviewerId === params.userId) {
+      return { data: null, error: 'A devolutiva deve ser registrada pelo responsável pela avaliação.' };
     }
-    const evalRef = doc(db, 'users', params.userId, collectionName, params.evaluationId);
-    await updateDoc(evalRef, {
-      status: 'concluida',
-      terminou: true,
-      confirmadoEm: Timestamp.now(),
-      updatedAt: Timestamp.now(),
+    const feedback = params.feedback.trim();
+    if (!feedback) return { data: null, error: 'Escreva a devolutiva para concluir a avaliação.' };
+    const evalRef = doc(db, 'users', params.userId, COLLECTION_MAP.personalizada, params.evaluationId);
+    await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(evalRef);
+      const data = snapshot.data();
+      if (!data) throw new Error('Avaliação não encontrada.');
+      const status = resolveEvaluationStatus('personalizada', data);
+      if (data.confirmadoEm || data.devolutivaPersonal || ['concluida', 'cancelada', 'nao_realizada'].includes(status)) {
+        throw new Error('Esta avaliação já foi concluída ou encerrada. Atualize a página para ver o estado atual.');
+      }
+      const hasAnswers = buildInlinePersonalizedQuestions(snapshot.id, data).respostas.some((item) => hasEvaluationAnswer(item.resposta));
+      if (!data.respondidoEm && data.terminou !== true && !hasAnswers) {
+        throw new Error('A conclusão fica disponível após o envio das respostas pelo aluno.');
+      }
+      transaction.update(evalRef, {
+        status: 'concluida',
+        terminou: true,
+        devolutivaPersonal: feedback,
+        revisadoPor: reviewerId,
+        confirmadoEm: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     });
     return { data: undefined, error: null };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    const message = error instanceof Error && !('code' in error) ? error.message
+      : 'Não foi possível concluir a avaliação. Sua devolutiva continua nesta tela.';
+    return { data: null, error: message };
   }
 }
 

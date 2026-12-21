@@ -9,6 +9,7 @@ import { formatDate, useUserScope } from '@/lib/firestoreHooks';
 import { hasEvaluationAnswer } from '@/lib/evaluationStatus';
 import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import {
+  confirmPersonalizedEvaluation,
   fetchEvaluationById,
   getEvaluationStatusColor,
   getEvaluationStatusLabel,
@@ -116,6 +117,61 @@ function PersonalizedAnswersForm({ evaluation, onSubmit }: {
       </fieldset>
       {error && <p role="alert">{error}</p>}
       <button type="submit" className="button primary" disabled={saving}>{saving ? 'Enviando…' : 'Enviar respostas'}</button>
+    </form>
+  );
+}
+
+function PersonalizedReviewForm({ evaluation, onReviewed }: {
+  evaluation: PersonalizedEvaluation;
+  onReviewed: (feedback: string) => void;
+}) {
+  const [feedback, setFeedback] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(false);
+  const text = feedback.trim();
+
+  async function review(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending.current || !text) return;
+    if (!navigator.onLine) {
+      setError('Sem conexão. Reconecte-se para concluir a avaliação.');
+      return;
+    }
+    pending.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      const result = await confirmPersonalizedEvaluation({
+        evaluationId: evaluation.id,
+        userId: evaluation.userId,
+        feedback: text,
+      });
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      onReviewed(text);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className={mobileStyles.questionForm} onSubmit={review}>
+      <label>
+        <span>Devolutiva para o aluno</span>
+        <textarea required value={feedback} rows={4} disabled={saving} onChange={(event) => {
+          setFeedback(event.target.value);
+          setError('');
+        }} />
+      </label>
+      <p>O aluno poderá ler a devolutiva nesta avaliação depois de concluída.</p>
+      {error && <p role="alert">{error}</p>}
+      <button type="submit" className="button primary" disabled={!text || saving}>
+        {saving ? 'Concluindo…' : 'Concluir e enviar devolutiva'}
+      </button>
     </form>
   );
 }
@@ -274,18 +330,14 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   const canAnswer = isStudent && personalizedData && personalizedData.userId === user?.uid
     && personalizedQuestions > 0 && !expired && !personalizedData.respondeu
     && !['concluida', 'cancelada', 'nao_realizada'].includes(personalizedData.status);
+  const canReview = (role === 'personal' || role === 'professor' || role === 'admin') &&
+    personalizedData && personalizedData.userId === scopedUserId && personalizedData.userId !== user?.uid &&
+    personalizedData.respondeu && personalizedAnswered > 0 &&
+    !['concluida', 'cancelada', 'nao_realizada'].includes(personalizedData.status);
 
-  function rememberPersonalizedAnswers(answers: EvaluationAnswer[]) {
+  function rememberPersonalizedChanges(changes: Partial<PersonalizedEvaluation>) {
     if (!personalizedData || !user?.uid) return;
-    const now = new Date();
-    const updated: PersonalizedEvaluation = {
-      ...personalizedData,
-      status: 'em_andamento',
-      respostas: answers,
-      respondeu: true,
-      respondidoEm: now,
-      updatedAt: now,
-    };
+    const updated = { ...personalizedData, ...changes, updatedAt: new Date() };
     setEvaluation(updated);
     if (cacheScope) rememberMemoryList(user.uid, cacheScope, [updated]);
   }
@@ -412,11 +464,13 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
           {personalizedData.resultado && (
             <p className="student-eval-detail-note">{personalizedData.resultado}</p>
           )}
-          {isStudent && personalizedData.respondeu && (
+          {isStudent && personalizedData.respondeu && personalizedData.status === 'em_andamento' && (
             <p className="student-eval-detail-note" role="status">Respostas enviadas ao personal.</p>
           )}
           {canAnswer ? (
-            <PersonalizedAnswersForm key={cacheScope} evaluation={personalizedData} onSubmit={rememberPersonalizedAnswers} />
+            <PersonalizedAnswersForm key={cacheScope} evaluation={personalizedData} onSubmit={(answers) => rememberPersonalizedChanges({
+              status: 'em_andamento', respostas: answers, respondeu: true, respondidoEm: new Date(),
+            })} />
           ) : personalizedQuestions > 0 ? (
             <ol className="student-eval-questions">
               {personalizedData.perguntas.map((question) => {
@@ -433,6 +487,18 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
           {expired && !personalizedData.respondeu && (
               <p className="student-eval-detail-note">O prazo para responder foi encerrado.</p>
             )}
+          {canReview && (
+            <PersonalizedReviewForm key={cacheScope} evaluation={personalizedData} onReviewed={(feedback) => rememberPersonalizedChanges({
+              status: 'concluida', devolutivaPersonal: feedback, confirmadoEm: new Date(),
+            })} />
+          )}
+          {personalizedData.devolutivaPersonal && (
+            <div className={mobileStyles.review}>
+              <h4>Devolutiva da avaliação</h4>
+              {personalizedData.confirmadoEm && <p className="subtle">{formatDate(personalizedData.confirmadoEm)}</p>}
+              <p>{personalizedData.devolutivaPersonal}</p>
+            </div>
+          )}
           {!!personalizedData.recomendacoes?.length && (
             <div className="student-eval-detail-tags">
               {personalizedData.recomendacoes.slice(0, 8).map((item, index) => (

@@ -280,8 +280,48 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    match /users/{userId}/{collectionId}/{document=**} {
-      allow read, write: if canAccessUser(userId);
+    function hasPersonalizedReview(data) {
+      return hasValue(data, 'devolutivaPersonal') ||
+        hasValue(data, 'revisadoPor') ||
+        hasValue(data, 'confirmadoEm') ||
+        (hasField(data, 'feita') && data.feita == true) ||
+        (hasField(data, 'concluida') && data.concluida == true) ||
+        (hasField(data, 'status') && data.status is string &&
+          data.status.lower().matches('^ *conclu[ií]da *$'));
+    }
+
+    function canReviewPersonalizedEvaluation(userId) {
+      return signedIn() && request.auth.uid != userId &&
+        (isAdmin() || (userExists(userId) && linkedToCurrentPersonal(userData(userId))));
+    }
+
+    match /users/{userId}/{collectionId}/{documentId} {
+      allow read: if canAccessUser(userId);
+      allow write: if collectionId != 'avaliacaoPersonalizada' && canAccessUser(userId);
+    }
+
+    match /users/{userId}/avaliacaoPersonalizada/{evaluationId} {
+      allow create: if canReviewPersonalizedEvaluation(userId) ||
+        (signedIn() && request.auth.uid == userId && !hasPersonalizedReview(request.resource.data));
+      allow update: if canReviewPersonalizedEvaluation(userId) ||
+        (signedIn() && request.auth.uid == userId &&
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['devolutivaPersonal', 'revisadoPor', 'confirmadoEm']) &&
+          (!hasPersonalizedReview(request.resource.data) || hasPersonalizedReview(resource.data)) &&
+          (!hasPersonalizedReview(resource.data) ||
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['feedbackEnviado', 'updatedAt'])));
+      allow delete: if canReviewPersonalizedEvaluation(userId) ||
+        (signedIn() && request.auth.uid == userId && !hasPersonalizedReview(resource.data));
+    }
+
+    match /users/{userId}/{collectionId}/{documentId}/{childCollection}/{document=**} {
+      allow read: if canAccessUser(userId);
+      allow write: if canAccessUser(userId) &&
+        (collectionId != 'avaliacaoPersonalizada' ||
+          childCollection != 'perguntasDasAvaliacoesPersonalizadas' ||
+          canReviewPersonalizedEvaluation(userId) ||
+          !exists(/databases/$(database)/documents/users/$(userId)/avaliacaoPersonalizada/$(documentId)) ||
+          !hasPersonalizedReview(get(/databases/$(database)/documents/users/$(userId)/avaliacaoPersonalizada/$(documentId)).data));
     }
 
     // A collection-group query cannot infer access from the parent user path.

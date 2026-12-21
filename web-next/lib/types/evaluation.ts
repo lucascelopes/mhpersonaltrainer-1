@@ -52,6 +52,7 @@ export interface PersonalizedEvaluation extends PhysicalEvaluation {
   respondidoEm?: Date;
   respondeu?: boolean;
   confirmadoEm?: Date;
+  devolutivaPersonal?: string;
   feedbackEnviado?: boolean;
   resultado?: string;
   recomendacoes?: string[];

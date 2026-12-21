@@ -51,3 +51,22 @@
 .questionForm button {
   min-height: 48px;
 }
+
+.review {
+  display: grid;
+  gap: 5px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.review > :is(h4, p) {
+  margin: 0;
+}
+
+.review p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
