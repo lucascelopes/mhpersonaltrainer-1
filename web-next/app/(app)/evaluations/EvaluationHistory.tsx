@@ -15,6 +15,7 @@ import {
 } from '@/lib/services/evaluations';
 import { getEvaluationDate, resolveEvaluationStatus } from '@/lib/evaluationStatus';
 import type { EvaluationType } from '@/lib/types/evaluation';
+import styles from './evaluationMobile.module.css';
 
 interface EvaluationRow {
   id: string;
@@ -236,28 +237,32 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
       title={title}
       description={focus ? 'Acompanhe os registros do aluno selecionado.' : 'Acompanhe o histórico e os resultados dos alunos.'}
       breadcrumbs={focus ? [{ label: 'Avaliações', href: scopedUrl('/evaluations') }] : undefined}
-      actions={focus && canCreate ? [{ label: 'Nova avaliação', href: newEvaluationUrl }] : undefined}
     >
-      {hasAdminTarget
-        ? <Link href={focus ? `/evaluations/${focus}` : "/evaluations"} className="button secondary">Trocar aluno</Link>
-        : <UserScopePicker />}
-      {isPersonal && (
-        <div className="portal-card">
-          <label>
-            Aluno
-            <select
-              className="workout-input"
-              value={selectedStudent?.id || ''}
-              onChange={(event) => setPickedStudentId(event.target.value)}
-              disabled={!roster.students.length}
-            >
-              <option value="">Selecione um aluno</option>
-              {roster.students.map((student) => <option value={student.id} key={student.id}>{student.nome}{student.email ? ` · ${student.email}` : ''}</option>)}
-            </select>
-          </label>
-          {roster.loading && !roster.students.length && <p className="subtle" role="status">Buscando alunos…</p>}
-          {roster.hasUnconfirmedLinks && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para exibir avaliações.</p>}
-          {roster.error && <p role="status">{roster.error} <button type="button" className="button secondary sm" onClick={roster.retry}>Atualizar lista</button></p>}
+      {canCreate && (
+        <div className={styles.historyScope}>
+          {hasAdminTarget
+            ? <Link href={focus ? `/evaluations/${focus}` : "/evaluations"} className="button secondary">Trocar aluno</Link>
+            : <UserScopePicker />}
+          {isPersonal && (
+            <div className={`portal-card ${styles.historyRoster}`}>
+              <label>
+                Aluno
+                <select
+                  className="workout-input"
+                  value={selectedStudent?.id || ''}
+                  onChange={(event) => setPickedStudentId(event.target.value)}
+                  disabled={!roster.students.length}
+                >
+                  <option value="">Selecione um aluno</option>
+                  {roster.students.map((student) => <option value={student.id} key={student.id}>{student.nome}{student.email ? ` · ${student.email}` : ''}</option>)}
+                </select>
+              </label>
+              {roster.loading && !roster.students.length && <p className="subtle" role="status">Buscando alunos…</p>}
+              {roster.hasUnconfirmedLinks && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para exibir avaliações.</p>}
+              {roster.error && <p role="status">{roster.error} <button type="button" className="button secondary sm" onClick={roster.retry}>Atualizar lista</button></p>}
+            </div>
+          )}
+          {focus && <Link className="button" href={newEvaluationUrl}>Nova avaliação</Link>}
         </div>
       )}
 

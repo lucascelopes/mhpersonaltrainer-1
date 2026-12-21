@@ -70,3 +70,26 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.historyScope {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin-bottom: 16px;
+}
+
+.historyScope > :global(.card),
+.historyRoster {
+  width: 100%;
+  min-width: 0;
+}
+
+.historyRoster label {
+  display: grid;
+  gap: 6px;
+}
+
+.historyRoster select {
+  width: 100%;
+  min-width: 0;
+}
