@@ -1,11 +1,7 @@
 import {
   addDoc,
   collection,
-  collectionGroup,
   getDoc,
-  getDocs,
-  query,
-  where,
   updateDoc,
   doc,
   Timestamp,
@@ -90,7 +86,7 @@ const extractUserIdFromFeedbackPath = (path: string): string | null => {
   return null;
 };
 
-const mapFeedback = (id: string, data: any, refPath?: string): FeedbackItem => ({
+export const mapFeedback = (id: string, data: any, refPath?: string): FeedbackItem => ({
   id,
   uid: data.uid,
   codigoDoPersonal: data.codigoDoPersonal,
@@ -126,53 +122,6 @@ export async function submitAIFeedback(payload: {
     return { data: undefined, error: null };
   } catch (error: any) {
     return { data: null, error: error.message || 'Erro ao enviar feedback' };
-  }
-}
-
-export async function fetchFeedbacksByPersonalCode(
-  codigoDoPersonal: number
-): Promise<QueryResult<FeedbackItem[]>> {
-  try {
-    const ref = collectionGroup(db, 'feedback');
-    const snapshot = await getDocs(
-      query(ref, where('codigoDoPersonal', '==', codigoDoPersonal))
-    );
-
-    const items = snapshot.docs.map((docItem) =>
-      mapFeedback(docItem.id, docItem.data(), docItem.ref.path)
-    );
-
-    items.sort((a, b) => {
-      const aTime = a.horaDeTermino ? a.horaDeTermino.getTime() : 0;
-      const bTime = b.horaDeTermino ? b.horaDeTermino.getTime() : 0;
-      return bTime - aTime;
-    });
-
-    return { data: items, error: null };
-  } catch (error: any) {
-    return { data: null, error: error.message || 'Erro ao carregar feedbacks' };
-  }
-}
-
-export async function fetchFeedbacksByUser(
-  uid: string
-): Promise<QueryResult<FeedbackItem[]>> {
-  try {
-    const ref = collectionGroup(db, 'feedback');
-    const snapshot = await getDocs(query(ref, where('uid', '==', uid)));
-    const items = snapshot.docs.map((docItem) =>
-      mapFeedback(docItem.id, docItem.data(), docItem.ref.path)
-    );
-
-    items.sort((a, b) => {
-      const aTime = a.horaDeTermino ? a.horaDeTermino.getTime() : 0;
-      const bTime = b.horaDeTermino ? b.horaDeTermino.getTime() : 0;
-      return bTime - aTime;
-    });
-
-    return { data: items, error: null };
-  } catch (error: any) {
-    return { data: null, error: error.message || 'Erro ao carregar feedbacks' };
   }
 }
 

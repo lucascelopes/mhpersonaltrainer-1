@@ -15,7 +15,7 @@ const documents: DocumentEntry[] = [];
 type StoredCollection = { ownerUid: string; path: string; savedAt: number; data: DocumentData[] };
 
 const canPersistPath = (path: string) =>
-  /^users\/[^/]+\/(arquivos|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas|pagamentos)$/.test(path);
+  /^users\/[^/]+\/(arquivos|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas|pagamentos|feedback)$/.test(path);
 
 const reviveFirestoreValue = (key: string, value: unknown) => {
   if (value && typeof value === 'object' && 'seconds' in value && 'nanoseconds' in value &&

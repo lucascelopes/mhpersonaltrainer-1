@@ -12,9 +12,7 @@ import { refreshAerobicWorkoutsNow, refreshUserWorkoutsNow } from '@/lib/service
 import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, subscribeAerobicWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { AerobicWorkout, UserWorkout } from '@/lib/types/workout';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { fetchFeedbacksByPersonalCode } from '@/lib/services/feedback';
-import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
-import type { FeedbackItem } from '@/lib/types/feedback';
+import { useStudentFeedback } from '@/lib/hooks/useStudentFeedback';
 import PersonalWorkoutsDashboard from '@/components/personal/PersonalWorkoutsDashboard';
 
 interface WorkoutRow {
@@ -105,10 +103,6 @@ export default function WorkoutsPage() {
   const [studentSyncing, setStudentSyncing] = useState(true);
   const [studentWorkoutErrors, setStudentWorkoutErrors] = useState<string[]>([]);
   const [workoutsAttempt, setWorkoutsAttempt] = useState(0);
-  const feedbackCacheScope = user?.codigoPersonal ? `feedback:personal:${user.codigoPersonal}` : '';
-  const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>(() => user?.uid && feedbackCacheScope ? getCachedMemoryList<FeedbackItem>(user.uid, feedbackCacheScope) || [] : []);
-  const [feedbacksOwner, setFeedbacksOwner] = useState(user?.uid || '');
-  const [loadingFeedbacks, setLoadingFeedbacks] = useState(false);
   const paramStudentId = searchParams.get('studentId') || '';
   const assistantPrompts = [
     'Treino para emagrecimento 4x na semana',
@@ -240,36 +234,6 @@ export default function WorkoutsPage() {
     };
   }, [isStudent, user?.uid, workoutsAttempt]);
 
-  useEffect(() => {
-    const rawCode = user?.codigoPersonal;
-    const personalCode = typeof rawCode === 'number' ? rawCode : Number(rawCode);
-    if (!isPersonal || !personalCode) {
-      setFeedbacks([]);
-      setFeedbacksOwner(user?.uid || '');
-      setLoadingFeedbacks(false);
-      return;
-    }
-    let active = true;
-    const scope = feedbackCacheScope;
-    const cached = user?.uid ? getCachedMemoryList<FeedbackItem>(user.uid, scope) : null;
-    setFeedbacks(cached || []);
-    setFeedbacksOwner(user?.uid || '');
-    setLoadingFeedbacks(!cached);
-    fetchFeedbacksByPersonalCode(personalCode).then((result) => {
-      if (!active) return;
-      if (result.data) {
-        setFeedbacks(result.data);
-        if (user?.uid) rememberMemoryList(user.uid, scope, result.data);
-      }
-      setLoadingFeedbacks(false);
-    }).catch(() => {
-      if (active) setLoadingFeedbacks(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [isPersonal, user?.uid, user?.codigoPersonal]);
-
   const filteredStudents = useMemo(() => {
     if (!normalizedStudentQuery) return activeStudents;
     return activeStudents.filter((aluno) => {
@@ -311,8 +275,10 @@ export default function WorkoutsPage() {
       .slice(0, 3);
   }, [activeStudents]);
 
-  const recentFeedbacks = useMemo(() => feedbacksOwner === user?.uid ? feedbacks.slice(0, 3) : [], [feedbacks, feedbacksOwner, user?.uid]);
-  const feedbacksPending = loadingFeedbacks || feedbacksOwner !== (user?.uid || '');
+  const { feedbacks, loading: feedbacksPending, error: feedbacksError } = useStudentFeedback(
+    isPersonal ? selectedStudent?.uid : undefined
+  );
+  const recentFeedbacks = feedbacks.slice(0, 3);
 
   const handleAssistantPrompt = (prompt: string) => {
     if (typeof window !== 'undefined') {
@@ -485,6 +451,8 @@ export default function WorkoutsPage() {
         workoutsError={loadedWorkoutsStudentId === effectiveStudentId ? workoutsError : ''}
         onRetryWorkouts={() => setWorkoutsAttempt((attempt) => attempt + 1)}
         feedbacks={recentFeedbacks}
+        loadingFeedbacks={feedbacksPending}
+        feedbacksError={Boolean(feedbacksError)}
         onAssistant={handleAssistantPrompt}
       />
     );
@@ -647,11 +615,13 @@ export default function WorkoutsPage() {
             <div className="card workouts-insight-card">
               <div className="workouts-card-header">
                 <h3>Feedbacks recentes</h3>
-                <Link href="/feedbacks" className="students-action">
+                <Link href={selectedStudent ? `/feedbacks?studentId=${encodeURIComponent(selectedStudent.uid)}` : '/feedbacks'} className="students-action">
                   Ver todos
                 </Link>
               </div>
-              {feedbacksPending ? (
+              {feedbacksError ? (
+                <p className="subtle" role="alert">Não foi possível atualizar os feedbacks.</p>
+              ) : feedbacksPending ? (
                 <p className="subtle">Carregando...</p>
               ) : recentFeedbacks.length ? (
                 <ul className="workouts-activity-list">

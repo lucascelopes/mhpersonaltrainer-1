@@ -21,6 +21,8 @@ type Props = {
   workoutsError: string;
   onRetryWorkouts: () => void;
   feedbacks: FeedbackItem[];
+  loadingFeedbacks: boolean;
+  feedbacksError: boolean;
   onAssistant: (prompt: string) => void;
 };
 
@@ -63,6 +65,8 @@ export default function PersonalWorkoutsDashboard({
   workoutsError,
   onRetryWorkouts,
   feedbacks,
+  loadingFeedbacks,
+  feedbacksError,
   onAssistant,
 }: Props) {
   const filteredStudents = useMemo(() => {
@@ -96,7 +100,7 @@ export default function PersonalWorkoutsDashboard({
 
   const completedByDay = week.map((day) => workouts.filter((workout) => workout.lastCompletedAt?.toDateString() === day.date.toDateString()).length);
   const maxCompletedByDay = Math.max(0, ...completedByDay);
-  const feedback = selectedStudent ? feedbacks.find((item) => item.yourName === selectedStudent.nome) : undefined;
+  const feedback = feedbacks[0];
   const firstName = selectedStudent?.nome?.split(' ')[0] || 'seu aluno';
 
   return (
@@ -246,8 +250,14 @@ export default function PersonalWorkoutsDashboard({
           {loadingStudents || loadingWorkouts ? <p className="personal-workouts-bars-empty" role="status">Carregando atividade...</p> : maxCompletedByDay ? completedByDay.map((count, index) => <i key={weekday[index]} style={{ height: `${count ? Math.max(14, (count / maxCompletedByDay) * 86) : 0}%` }}><span>{weekday[index]}{count ? ` · ${count}` : ''}</span></i>) : <p className="personal-workouts-bars-empty">Sem treinos concluídos nesta semana.</p>}
         </div>
         <div className="personal-workouts-feedback">
-          <strong>{loadingStudents ? 'Carregando alunos...' : feedback?.yourName || (selectedStudent ? 'Sem feedback pendente' : 'Selecione um aluno')}</strong>
-          <span>{loadingStudents ? 'Buscando os dados de acompanhamento.' : feedback?.comentarioDoAluno || (selectedStudent ? 'Quando o aluno concluir treinos, os retornos aparecerão neste espaço.' : 'O acompanhamento semanal aparecerá quando houver um aluno selecionado.')}</span>
+          <strong>{feedback?.nomeDoTreino || 'Feedback do aluno'}</strong>
+          {feedback?.comentarioDoAluno && <span>{feedback.comentarioDoAluno}</span>}
+          {feedbacksError && <span role="alert">Não foi possível atualizar os feedbacks.</span>}
+          {loadingFeedbacks && !feedback && <span role="status">Buscando feedbacks…</span>}
+          {!loadingFeedbacks && !feedbacksError && !feedback && selectedStudent && <span>Nenhum feedback registrado.</span>}
+          {selectedStudent && (
+            <Link href={`/feedbacks?studentId=${encodeURIComponent(selectedStudent.uid)}`}>Ver feedbacks</Link>
+          )}
         </div>
       </section>
     </div>
