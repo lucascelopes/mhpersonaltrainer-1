@@ -80,7 +80,7 @@ const buildDailySeries = (
   for (let i = 0; i < days; i += 1) {
     const day = new Date(start);
     day.setDate(start.getDate() + i);
-    const key = day.toISOString().slice(0, 10);
+    const key = day.toDateString();
     buckets.set(key, {
       day: day.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
       total: 0,
@@ -91,7 +91,7 @@ const buildDailySeries = (
   items.forEach((item) => {
     if (!item.date) return;
     if (item.date < start) return;
-    const key = item.date.toISOString().slice(0, 10);
+    const key = item.date.toDateString();
     const bucket = buckets.get(key);
     if (bucket) {
       bucket.total += 1;
@@ -129,7 +129,7 @@ export default function AdminIndexPage() {
 }
 
 function AdminDashboard() {
-  const { overview, loading, error } = useAdminDashboardData(true);
+  const { overview, loading, error, refresh } = useAdminDashboardData(true);
   const recentUsers = overview?.recentUsers || [];
   const [sheetUser, setSheetUser] = useState<AdminUserSheetSeed | null>(null);
   const [isThemeDark, setIsThemeDark] = useState(false);
@@ -161,7 +161,7 @@ function AdminDashboard() {
     recentUsers.forEach((user) => {
       const date = parseDate(user.createdAt);
       if (!date) return;
-      const key = date.toISOString().slice(0, 10);
+      const key = date.toDateString();
       const label = date.toLocaleDateString('pt-BR');
       const timestamp = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
       const existing = grouped.get(key);
@@ -174,36 +174,11 @@ function AdminDashboard() {
     return Array.from(grouped.values()).sort((a, b) => a.timestamp - b.timestamp);
   }, [recentUsers]);
 
-  const signupsSummary = useMemo(() => {
-    const now = new Date();
-    const last7 = new Date(now);
-    last7.setDate(now.getDate() - 7);
-    const last30 = new Date(now);
-    last30.setDate(now.getDate() - 30);
-    let count7 = 0;
-    let count30 = 0;
-    recentUsers.forEach((user) => {
-      const date = parseDate(user.createdAt);
-      if (!date) return;
-      if (date >= last30) count30 += 1;
-      if (date >= last7) count7 += 1;
-    });
-    return { count7, count30 };
-  }, [recentUsers]);
-
   const totalUsers = overview?.totalUsers ?? 0;
   const totalAdmins = overview?.totalAdmins ?? 0;
   const totalPersonals = overview?.totalPersonals ?? 0;
   const totalAcademies = overview?.totalAcademies ?? 0;
   const totalAlunos = overview?.totalAlunos ?? 0;
-
-  const hasOpenRouter = Boolean(
-    process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
-  );
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || process.env.EXPO_PUBLIC_API_URL || '';
-  const stripeFunctionsUrl =
-    process.env.NEXT_PUBLIC_STRIPE_FUNCTIONS_URL || process.env.EXPO_PUBLIC_STRIPE_FUNCTIONS_URL || '';
-  const stripeReady = Boolean(stripeFunctionsUrl) || (Boolean(apiUrl) && !apiUrl.includes('api.stripe.com'));
 
   const adminShare = totalUsers ? Math.round((totalAdmins / totalUsers) * 100) : 0;
   const personalShare = totalUsers ? Math.round((totalPersonals / totalUsers) * 100) : 0;
@@ -319,10 +294,11 @@ function AdminDashboard() {
     return { count7, count30, broadcast30, direct30, recipients30 };
   }, [estimateRecipients, normalizedNotifications]);
 
-  const errorStatusLabel = errorSummary.count24 > 0 ? 'Atencao' : 'Estavel';
+  const errorStatusLabel = errorsLoading ? 'Atualizando' : errorsError ? 'Indisponível'
+    : errorSummary.count24 > 0 ? 'Com registros' : 'Sem registro em 24 h';
   const errorStatusClass = errorSummary.count24 > 0 ? 'is-danger' : 'is-info';
   const recipientsLabel =
-    loading || notificationsLoading ? '...' : String(notificationSummary.recipients30);
+    !overview || notificationsLoading || notificationsError ? '—' : String(notificationSummary.recipients30);
 
   const chartAxisColor = isThemeDark ? '#aebad1' : '#5f6b7a';
   const signupLineColor = isThemeDark ? '#72b2ee' : '#2563eb';
@@ -385,14 +361,14 @@ function AdminDashboard() {
   }, []);
 
   return (
-    <PageShell title="Resumo admin" description="Indicadores gerais, integracoes e atividade do painel.">
+    <PageShell title="Resumo administrativo" description="Cadastros, alertas e notificações do portal.">
         <section className={`admin-overview${isThemeDark ? ' is-theme-dark' : ''}`}>
           <header className="admin-overview-hero">
             <div className="admin-overview-hero-copy">
               <span className="admin-overview-kicker">Central admin</span>
-              <h1>Visao geral do MH Personal</h1>
+              <h1>Visão geral do MH Personal</h1>
               <p>
-                Monitore a base, os riscos e o volume de envios com um painel direto e facil de ler.
+                Acompanhe os cadastros e a atividade recente do portal.
               </p>
               <div className="admin-overview-actions">
                 <Link href="/admin/users" className="button">
@@ -410,41 +386,14 @@ function AdminDashboard() {
               </div>
             </div>
             <div className="admin-overview-hero-side">
-              <div className="admin-overview-status">
-                <div className="admin-overview-status-card">
-                  <div>
-                    <strong>OpenRouter IA</strong>
-                    <span className="subtle">Assistente e recomendacoes</span>
-                  </div>
-                  <span className={`admin-overview-chip ${hasOpenRouter ? 'is-on' : 'is-off'}`}>
-                    {hasOpenRouter ? 'Ativo' : 'Pendente'}
-                  </span>
-                </div>
-                <div className="admin-overview-status-card">
-                  <div>
-                    <strong>Pagamentos</strong>
-                    <span className="subtle">Checkouts e conectados</span>
-                  </div>
-                  <span className={`admin-overview-chip ${stripeReady ? 'is-on' : 'is-off'}`}>
-                    {stripeReady ? 'Ativo' : 'Pendente'}
-                  </span>
-                </div>
-                <div className="admin-overview-status-card">
-                  <div>
-                    <strong>Portal web</strong>
-                    <span className="subtle">Painel administrativo</span>
-                  </div>
-                  <span className="admin-overview-chip is-on">Online</span>
-                </div>
-              </div>
               <div className="admin-overview-signal">
                 <div>
                   <span>Erros 24h</span>
-                  <strong>{errorSummary.count24}</strong>
+                  <strong>{errorsLoading || errorsError ? '—' : errorSummary.count24}</strong>
                 </div>
                 <div>
                   <span>Notificacoes 30 dias</span>
-                  <strong>{notificationSummary.count30}</strong>
+                  <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.count30}</strong>
                 </div>
                 <div>
                   <span>Destinos estimados</span>
@@ -456,35 +405,36 @@ function AdminDashboard() {
 
           {error && (
             <div className="admin-overview-alert">
-              <p>{error}</p>
+              <p role="alert">Não foi possível atualizar os dados de cadastro.</p>
+              <button className="button secondary sm" type="button" onClick={() => void refresh()}>Tentar novamente</button>
             </div>
           )}
 
           <div className="admin-overview-kpis">
             <div className="admin-overview-kpi is-primary">
               <span>Total de usuarios</span>
-              <strong>{loading ? '...' : totalUsers}</strong>
-              <small>Base ativa</small>
+              <strong>{overview ? totalUsers : '—'}</strong>
+              <small>Cadastros na base</small>
             </div>
             <div className="admin-overview-kpi">
               <span>Personals</span>
-              <strong>{loading ? '...' : totalPersonals}</strong>
-              <small>{personalShare}% da base</small>
+              <strong>{overview ? totalPersonals : '—'}</strong>
+              <small>{overview ? `${personalShare}% da base` : '—'}</small>
             </div>
             <div className="admin-overview-kpi">
               <span>Academias</span>
-              <strong>{loading ? '...' : totalAcademies}</strong>
-              <small>{academyShare}% da base</small>
+              <strong>{overview ? totalAcademies : '—'}</strong>
+              <small>{overview ? `${academyShare}% da base` : '—'}</small>
             </div>
             <div className="admin-overview-kpi">
               <span>Alunos</span>
-              <strong>{loading ? '...' : totalAlunos}</strong>
-              <small>{alunoShare}% da base</small>
+              <strong>{overview ? totalAlunos : '—'}</strong>
+              <small>{overview ? `${alunoShare}% da base` : '—'}</small>
             </div>
             <div className="admin-overview-kpi">
               <span>Admins</span>
-              <strong>{loading ? '...' : totalAdmins}</strong>
-              <small>{adminShare}% do total</small>
+              <strong>{overview ? totalAdmins : '—'}</strong>
+              <small>{overview ? `${adminShare}% da base` : '—'}</small>
             </div>
           </div>
 
@@ -493,9 +443,9 @@ function AdminDashboard() {
               <div className="admin-overview-card-header">
                 <div>
                   <h3>Cadastros recentes</h3>
-                  <p className="subtle">Tendencia dos ultimos registros carregados.</p>
+                  <p className="subtle">Distribuição dos últimos cadastros com data registrada.</p>
                 </div>
-                <span className="admin-overview-pill">Ultimos 30 dias</span>
+                <span className="admin-overview-pill">Até 10 cadastros</span>
               </div>
               <div className="admin-overview-chart">
                 {signupsChartData.length ? (
@@ -520,14 +470,15 @@ function AdminDashboard() {
                   <p className="subtle">Sem dados para exibir.</p>
                 )}
               </div>
+              {overview && !overview.signupCounts && <p className="admin-overview-inline-alert" role="status">Contagens por período indisponíveis.</p>}
               <div className="admin-overview-foot">
                 <div>
-                  <span>Ultimos 7 dias</span>
-                  <strong>{signupsSummary.count7}</strong>
+                  <span>Últimos 7 dias</span>
+                  <strong>{overview?.signupCounts?.count7 ?? '—'}</strong>
                 </div>
                 <div>
                   <span>Ultimos 30 dias</span>
-                  <strong>{signupsSummary.count30}</strong>
+                  <strong>{overview?.signupCounts?.count30 ?? '—'}</strong>
                 </div>
               </div>
             </div>
@@ -574,28 +525,28 @@ function AdminDashboard() {
                   <div>
                     <span style={{ width: `${personalShare}%` }} />
                   </div>
-                  <strong>{personalShare}%</strong>
+                  <strong>{overview ? `${personalShare}%` : '—'}</strong>
                 </div>
                 <div>
                   <span>Academias</span>
                   <div>
                     <span style={{ width: `${academyShare}%` }} />
                   </div>
-                  <strong>{academyShare}%</strong>
+                  <strong>{overview ? `${academyShare}%` : '—'}</strong>
                 </div>
                 <div>
                   <span>Alunos</span>
                   <div>
                     <span style={{ width: `${alunoShare}%` }} />
                   </div>
-                  <strong>{alunoShare}%</strong>
+                  <strong>{overview ? `${alunoShare}%` : '—'}</strong>
                 </div>
                 <div>
                   <span>Admins</span>
                   <div>
                     <span style={{ width: `${adminShare}%` }} />
                   </div>
-                  <strong>{adminShare}%</strong>
+                  <strong>{overview ? `${adminShare}%` : '—'}</strong>
                 </div>
               </div>
             </div>
@@ -606,12 +557,12 @@ function AdminDashboard() {
               <div className="admin-overview-card-header">
                 <div>
                   <h3>Alertas de erro</h3>
-                  <p className="subtle">Falhas do app e firebase registradas no painel.</p>
+                  <p className="subtle">Amostra dos 160 alertas mais recentes.</p>
                 </div>
                 <span className={`admin-overview-pill ${errorStatusClass}`}>{errorStatusLabel}</span>
               </div>
               <div className="admin-overview-chart">
-                {errorsLoading ? (
+                {errorsError ? null : errorsLoading ? (
                   <p className="subtle">Carregando alertas...</p>
                 ) : (
                   <ResponsiveContainer>
@@ -635,7 +586,7 @@ function AdminDashboard() {
               </div>
               {errorsError && (
                 <p className="admin-overview-inline-alert">
-                  {errorsError.message || 'Erro ao carregar alertas.'}
+                  Não foi possível carregar os alertas.
                 </p>
               )}
               {topErrors.length ? (
@@ -654,16 +605,16 @@ function AdminDashboard() {
                   ))}
                 </div>
               ) : (
-                !errorsLoading && <p className="subtle">Sem erros registrados.</p>
+                !errorsLoading && !errorsError && <p className="subtle">Sem erros registrados.</p>
               )}
               <div className="admin-overview-foot">
                 <div>
                   <span>Ultimas 24h</span>
-                  <strong>{errorSummary.count24}</strong>
+                  <strong>{errorsLoading || errorsError ? '—' : errorSummary.count24}</strong>
                 </div>
                 <div>
                   <span>Ultimos 7 dias</span>
-                  <strong>{errorSummary.count7}</strong>
+                  <strong>{errorsLoading || errorsError ? '—' : errorSummary.count7}</strong>
                 </div>
               </div>
             </div>
@@ -672,12 +623,12 @@ function AdminDashboard() {
               <div className="admin-overview-card-header">
                 <div>
                   <h3>Notificacoes disparadas</h3>
-                  <p className="subtle">Envios recentes e alcance estimado.</p>
+                  <p className="subtle">Amostra dos 240 envios mais recentes, com alcance estimado.</p>
                 </div>
                 <span className="admin-overview-pill">Ultimos 30 dias</span>
               </div>
               <div className="admin-overview-chart">
-                {notificationsLoading ? (
+                {notificationsError ? null : notificationsLoading ? (
                   <p className="subtle">Carregando notificacoes...</p>
                 ) : (
                   <ResponsiveContainer>
@@ -706,21 +657,21 @@ function AdminDashboard() {
               </div>
               {notificationsError && (
                 <p className="admin-overview-inline-alert">
-                  {notificationsError.message || 'Erro ao carregar notificacoes.'}
+                  Não foi possível carregar as notificações.
                 </p>
               )}
               <div className="admin-overview-note">
-                Para todos: <strong>{notificationSummary.broadcast30}</strong> | Diretos:{' '}
-                <strong>{notificationSummary.direct30}</strong>
+                Para todos: <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.broadcast30}</strong> | Diretos:{' '}
+                <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.direct30}</strong>
               </div>
               <div className="admin-overview-foot">
                 <div>
                   <span>Ultimos 7 dias</span>
-                  <strong>{notificationSummary.count7}</strong>
+                  <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.count7}</strong>
                 </div>
                 <div>
                   <span>Ultimos 30 dias</span>
-                  <strong>{notificationSummary.count30}</strong>
+                  <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.count30}</strong>
                 </div>
               </div>
             </div>
@@ -769,7 +720,7 @@ function AdminDashboard() {
                   ),
                 },
               ]}
-              emptyMessage={loading ? 'Carregando...' : 'Nenhum usuario recente.'}
+              emptyMessage={loading ? 'Buscando usuários…' : error && !overview ? 'Consulta indisponível.' : 'Nenhum usuário recente.'}
               onRowClick={(row) =>
                 setSheetUser({
                   id: row.id,

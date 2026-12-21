@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
@@ -46,7 +47,9 @@ const roleLabel = (role: UserRow['role']) => {
 export default function AdminUsersPage() {
   return (
     <AdminGate>
-      <AdminUsersContent />
+      <Suspense fallback={<p className="card" role="status">Buscando usuários…</p>}>
+        <AdminUsersContent />
+      </Suspense>
     </AdminGate>
   );
 }
@@ -54,7 +57,10 @@ export default function AdminUsersPage() {
 function AdminUsersContent() {
   const { data, loading, error } = useCollectionData<RawUserRow>(['users']);
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'all' | UserRow['role']>('all');
+  const requestedRole = useSearchParams().get('role');
+  const initialRole = (requestedRole === 'personal' || requestedRole === 'admin') ? requestedRole : 'all';
+  const [roleFilter, setRoleFilter] = useState<'all' | UserRow['role']>(initialRole);
+  useEffect(() => { setRoleFilter(initialRole); }, [initialRole]);
   const [accessFilter, setAccessFilter] = useState<'all' | UserRow['status']>('all');
   const { savingId, feedback, canChangeStatus, changeStatus } = useAdminAccountStatus();
   const [sheetUser, setSheetUser] = useState<AdminUserSheetSeed | null>(null);

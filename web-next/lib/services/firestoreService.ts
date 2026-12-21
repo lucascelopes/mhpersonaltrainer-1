@@ -16,7 +16,8 @@ import {
   serverTimestamp,
   arrayRemove,
   deleteField,
-  DocumentReference
+  DocumentReference,
+  Timestamp
 } from 'firebase/firestore';
 import { getFirebaseDb } from './firebase';
 import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
@@ -101,6 +102,7 @@ export interface AdminOverview {
   totalAcademies: number;
   totalAlunos: number;
   recentUsers: AdminUserSummary[];
+  signupCounts: { count7: number; count30: number } | null;
 }
 
 export interface PersonalProfile {
@@ -1101,11 +1103,25 @@ async function getAdminOverview(): Promise<AdminOverview> {
     }
   };
 
-  const [totalUsers, totalAdmins, totalPersonals, totalAcademies] = await Promise.all([
+  const now = new Date();
+  const countSignups = async (days: number) => {
+    const start = new Date(now);
+    start.setDate(start.getDate() - days);
+    const result = await getCountFromServer(query(usersRef,
+      where('created_time', '>=', Timestamp.fromDate(start)),
+      where('created_time', '<=', Timestamp.fromDate(now)),
+    ));
+    return result.data().count;
+  };
+  const signupCountsRequest = Promise.all([countSignups(7), countSignups(30)])
+    .then(([count7, count30]) => ({ count7, count30 }))
+    .catch(() => null);
+  const [totalUsers, totalAdmins, totalPersonals, totalAcademies, signupCounts] = await Promise.all([
     getCount(usersRef),
     getCount(query(usersRef, where('admin', '==', true))),
     getCount(query(usersRef, where('professorAccount', '==', true))),
     getCount(query(usersRef, where('academyAccount', '==', true))),
+    signupCountsRequest,
   ]);
 
   const totalAlunos = Math.max(0, totalUsers - totalAdmins - totalPersonals - totalAcademies);
@@ -1137,5 +1153,6 @@ async function getAdminOverview(): Promise<AdminOverview> {
     totalAcademies,
     totalAlunos,
     recentUsers,
+    signupCounts,
   };
 }
