@@ -41,6 +41,8 @@ Para WEB-05, WEB-09, WEB-17 e WEB-38, os documentos do portal usam a mesma bibli
 
 O início do personal passou a abrir com a ação de criar treino, a agenda de atendimentos do dia e o resumo dos alunos. Os atalhos permanecem acessíveis enquanto as consultas carregam. Avaliações passadas foram retiradas da lista de próximas avaliações e o último acesso do aluno é identificado como atividade. A primeira seção foi renderizada em 390 px e 1280 px com o componente real e dados sintéticos. A rota local respondeu com HTTP 200. A consulta autenticada da agenda e a integração do visual no portal com a conta de personal ainda precisam de verificação.
 
+Para WEB-08 e WEB-35, a Agenda passou a exibir os sete dias e a lista do dia em larguras estreitas, mantendo a grade em espaço suficiente. A criação usa o personal já vinculado para solicitações de alunos e um seletor de alunos para o personal. O formulário preserva a data local, valida a ordem dos horários e confere sobreposições nas agendas que o papel pode consultar. A verificação com dados sintéticos mostrou os sete dias sem rolagem lateral em 390 e 768 px. O formulário foi verificado com destino vinculado, intervalo inválido, conflito e horários adjacentes simulados. Ainda falta testar a gravação e confirmação em duas contas. A verificação de horários no formulário não reserva o intervalo de forma transacional.
+
 ## Achados confirmados
 
 | ID | Prioridade | Área | Evidência e efeito | Direção de correção |

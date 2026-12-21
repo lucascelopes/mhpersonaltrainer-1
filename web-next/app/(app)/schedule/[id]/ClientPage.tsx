@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import PageShell from '@/components/PageShell';
-import { useUserScope, formatDate } from '@/lib/firestoreHooks';
-import { fetchAppointmentById, confirmAppointment, cancelAppointment } from '@/lib/services/scheduling';
+import { formatDate } from '@/lib/firestoreHooks';
+import { fetchAppointmentById, confirmAppointment, cancelAppointment, getAppointmentTypeLabel, getAppointmentStatusLabel } from '@/lib/services/scheduling';
 import { getCachedAgenda, rememberAgenda } from '@/lib/agendaCache';
 import { useAuth } from '@/lib/auth';
 import type { Appointment, AppointmentStatus } from '@/lib/types/scheduling';
@@ -22,7 +22,6 @@ export default function ScheduleDetailPage({ params }: { params: { id: string } 
 }
 
 function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
-  const { userId } = useUserScope();
   const { user, role } = useAuth();
   const getCachedAppointment = () => user?.uid && role
     ? getCachedAgenda<AgendaAppointment>(user.uid, role)?.find((item) => item.id === appointmentId && item.source === 'appointment') || null
@@ -39,7 +38,7 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
       setAppointment(cached);
       setLoading(!cached);
       setError('');
-      if (!userId) {
+      if (!user?.uid) {
         if (role) {
           setLoading(false);
           setError('Usuario nao encontrado.');
@@ -60,7 +59,7 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
     return () => {
       active = false;
     };
-  }, [appointmentId, userId, user?.uid, role]);
+  }, [appointmentId, user?.uid, role]);
 
   const rememberStatus = (status: AppointmentStatus) => {
     if (!user?.uid || !role) return;
@@ -68,8 +67,12 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
     if (cached) rememberAgenda(user.uid, role, cached.map((item) => item.id === appointmentId && item.source === 'appointment' ? { ...item, status } : item));
   };
 
+  const appointmentOpen = appointment?.status === 'agendado' || appointment?.status === 'confirmado';
+  const waitingForPersonal = appointment?.requestedByStudent && appointment.status === 'agendado';
+  const canConfirm = appointment?.status === 'agendado' && !(role === 'aluno' && waitingForPersonal);
+
   const handleConfirm = async () => {
-    if (!userId || !appointment) return;
+    if (!user?.uid || !appointment || !canConfirm || saving) return;
     setSaving(true);
     const result = await confirmAppointment(appointment.id);
     if (result.error) {
@@ -84,7 +87,7 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
   };
 
   const handleCancel = async () => {
-    if (!userId || !appointment) return;
+    if (!user?.uid || !appointment || !appointmentOpen || saving) return;
     setSaving(true);
     const result = await cancelAppointment(appointment.id);
     if (result.error) {
@@ -100,29 +103,28 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
 
   return (
     <PageShell
-      title={`Horario ${appointmentId}`}
-      description="Detalhes do horario agendado."
+      title={appointment ? getAppointmentTypeLabel(appointment.tipo) : 'Compromisso'}
+      description={appointment?.alunoNome ? `Aluno: ${appointment.alunoNome}` : undefined}
       breadcrumbs={[{ label: 'Agenda', href: '/schedule' }]}
     >
       {loading && <p className="subtle">Carregando...</p>}
       {error && <p style={{ color: '#c0392b' }}>{error}</p>}
       {appointment && (
         <div className="card">
-          <p><strong>Tipo:</strong> {appointment.tipo}</p>
-          <p><strong>Status:</strong> {appointment.status}</p>
+          <p><strong>Status:</strong> {waitingForPersonal ? 'Aguardando confirmação do personal' : getAppointmentStatusLabel(appointment.status)}</p>
           <p><strong>Data:</strong> {formatDate(appointment.data)}</p>
-          <p><strong>Inicio:</strong> {appointment.horaInicio}</p>
+          <p><strong>Início:</strong> {appointment.horaInicio}</p>
           <p><strong>Fim:</strong> {appointment.horaFim}</p>
           {appointment.observacoes && (
-            <p style={{ marginTop: 8 }}><strong>Observacoes:</strong> {appointment.observacoes}</p>
+            <p style={{ marginTop: 8 }}><strong>Observações:</strong> {appointment.observacoes}</p>
           )}
           <div style={{ marginTop: 16, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            <button className="button" type="button" onClick={handleConfirm} disabled={saving}>
+            {canConfirm && <button className="button" type="button" onClick={handleConfirm} disabled={saving}>
               Confirmar
-            </button>
-            <button className="button secondary" type="button" onClick={handleCancel} disabled={saving}>
-              Cancelar
-            </button>
+            </button>}
+            {appointmentOpen && <button className="button secondary" type="button" onClick={handleCancel} disabled={saving}>
+              Cancelar compromisso
+            </button>}
           </div>
         </div>
       )}

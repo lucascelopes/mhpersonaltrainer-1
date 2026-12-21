@@ -9,6 +9,7 @@ export interface Appointment {
   horaFim: string;
   tipo: AppointmentType;
   status: AppointmentStatus;
+  requestedByStudent?: boolean;
   servico?: string;
   valor?: number;
   observacoes?: string;

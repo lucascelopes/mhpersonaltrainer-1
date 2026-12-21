@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { useUserScope } from '@/lib/firestoreHooks';
 import { fetchAppointments } from '@/lib/services/scheduling';
@@ -10,6 +10,7 @@ import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
 import { useAuth } from '@/lib/auth';
 import { clearAgendaCache, getCachedAgenda, rememberAgenda } from '@/lib/agendaCache';
 import { getCachedPersonalStudents } from '@/lib/personalStudentsCache';
+import { parseScheduleDate } from '@/lib/scheduleDate';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { Appointment, AppointmentStatus, AppointmentType } from '@/lib/types/scheduling';
@@ -145,14 +146,6 @@ const sortAgendaItems = (items: AgendaItem[]) =>
     return (a.horaInicio || '').localeCompare(b.horaInicio || '');
   });
 
-const parseDateParam = (value?: string | null) => {
-  if (!value) return null;
-  const [year, month, day] = value.split('-').map((part) => Number(part));
-  if (!year || !month || !day) return null;
-  const parsed = new Date(year, month - 1, day);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
-
 const getDateKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
     date.getDate()
@@ -238,12 +231,14 @@ export default function SchedulePage() {
   const { userId } = useUserScope();
   const { user, role } = useAuth();
   const isStudent = role === 'aluno';
+  const canManage = role === 'personal' || role === 'professor' || role === 'admin';
+  const personalCode = String(user?.codigoPersonal ?? '').trim();
+  const hasLinkedPersonal = Boolean(user?.personalAccountId || (personalCode && personalCode !== '0'));
   const searchParams = useSearchParams();
   const dateParam = searchParams.get('date');
   const [agendaItems, setAgendaItems] = useState<AgendaItem[]>(() => user?.uid && role ? getCachedAgenda<AgendaItem>(user.uid, role) || [] : []);
   const [selectedFilter, setSelectedFilter] = useState<AppointmentType | null>(null);
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const weekHeaderScrollRef = useRef<HTMLDivElement>(null);
+  const [selectedDate, setSelectedDate] = useState<Date>(() => parseScheduleDate(searchParams.get('date') || '') || new Date());
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('week');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -364,7 +359,7 @@ export default function SchedulePage() {
   }, [selectedDate, viewMode]);
 
   useEffect(() => {
-    const paramDate = parseDateParam(dateParam);
+    const paramDate = parseScheduleDate(dateParam || '');
     if (!paramDate) return;
     setSelectedDate(paramDate);
   }, [dateParam]);
@@ -402,19 +397,6 @@ export default function SchedulePage() {
   const weekStart = weekDays[0];
   const weekEnd = weekDays[6];
 
-  useEffect(() => {
-    if (viewMode !== 'week') return;
-    const container = weekHeaderScrollRef.current;
-    const selected = container?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
-    if (!container || !selected) return;
-    const containerRect = container.getBoundingClientRect();
-    const selectedRect = selected.getBoundingClientRect();
-    if (selectedRect.left < containerRect.left) {
-      container.scrollLeft += selectedRect.left - containerRect.left;
-    } else if (selectedRect.right > containerRect.right) {
-      container.scrollLeft += selectedRect.right - containerRect.right;
-    }
-  }, [selectedDate, viewMode]);
   const weekItems = useMemo(() => {
     const startKey = getDateKey(weekStart);
     const endKey = getDateKey(weekEnd);
@@ -536,34 +518,31 @@ export default function SchedulePage() {
         <div className={styles.scope}><UserScopePicker /></div>
         <header className={styles.overview}>
           <div className={styles.intro}>
-            <h2>{isStudent ? 'Minha agenda' : 'Agenda'}</h2>
-            <p>{isStudent ? 'Acompanhe seus treinos, avaliações e horários combinados com seu personal.' : 'Organize seus compromissos, otimize seu tempo e continue fazendo a diferença na vida dos seus alunos.'}</p>
-          </div>
-          <div className={styles.headStats} aria-label="Resumo da semana">
-            <div><strong>{weekItems.length}</strong><span>COMPROMISSOS</span><small>nesta semana</small></div>
-            <div><strong>{weekCount('treino')}</strong><span>TREINOS</span><small>{isStudent ? 'na sua rotina' : 'com alunos'}</small></div>
-            <div><strong>{weekCount('avaliacao')}</strong><span>AVALIAÇÕES</span><small>nesta semana</small></div>
+            <h1>{isStudent ? 'Minha agenda' : 'Agenda'}</h1>
           </div>
           <div className={styles.headActions}>
             <button className={styles.periodButton} type="button" onClick={() => setViewMode(viewMode === 'week' ? 'month' : 'week')} aria-label={viewMode === 'week' ? 'Ver mês' : 'Ver semana'}>
               <CalendarBlank size={22} />
               <span><strong>{viewMode === 'week' ? 'Semana' : 'Mês'}</strong><small>{viewMode === 'week' ? weekRange : formatMonthYear(currentMonth)}</small></span>
             </button>
-            {!isStudent && <Link href="/schedule/create" className={styles.createButton}>Novo compromisso <Plus size={19} weight="bold" /></Link>}
+            {(canManage || (isStudent && hasLinkedPersonal)) && (
+              <Link href={`/schedule/create?date=${getDateKey(selectedDate)}`} className={styles.createButton}>
+                {isStudent ? 'Solicitar horário' : 'Novo compromisso'} <Plus size={19} weight="bold" aria-hidden="true" />
+              </Link>
+            )}
           </div>
         </header>
         <div className={styles.mainGrid}>
           <section className={styles.calendarCard} aria-label="Calendário de compromissos">
             <div className={styles.calendarToolbar}>
               <div className={styles.calendarTitle}>
-                <button type="button" className={styles.iconButton} onClick={viewMode === 'month' ? handlePreviousMonth : handlePreviousWeek} aria-label={viewMode === 'month' ? 'Mês anterior' : 'Semana anterior'}><CaretLeft size={19} /></button>
                 <strong>{viewMode === 'month' ? formatMonthYear(currentMonth) : formatShortDate(weekStart) + ' – ' + formatShortDate(weekEnd) + ' ' + weekEnd.getFullYear()}</strong>
               </div>
               <div className={styles.calendarActions}>
                 <button type="button" className={styles.filterButton} onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen} aria-controls="agenda-filters"><FunnelSimple size={16} /> <span>{selectedFilter ? TYPE_LABELS[selectedFilter] : 'Filtrar'}</span></button>
                 <button type="button" className={styles.todayButton} onClick={() => { setSelectedDate(new Date()); setCurrentMonth(new Date()); }}>Hoje</button>
-                <button type="button" className={styles.iconButton} onClick={viewMode === 'month' ? handlePreviousMonth : handlePreviousWeek} aria-label="Anterior"><CaretLeft size={17} /></button>
-                <button type="button" className={styles.iconButton} onClick={viewMode === 'month' ? handleNextMonth : handleNextWeek} aria-label="Próximo"><CaretRight size={17} /></button>
+                <button type="button" className={styles.iconButton} onClick={viewMode === 'month' ? handlePreviousMonth : handlePreviousWeek} aria-label={viewMode === 'month' ? 'Mês anterior' : 'Semana anterior'}><CaretLeft size={17} /></button>
+                <button type="button" className={styles.iconButton} onClick={viewMode === 'month' ? handleNextMonth : handleNextWeek} aria-label={viewMode === 'month' ? 'Próximo mês' : 'Próxima semana'}><CaretRight size={17} /></button>
               </div>
             </div>
             {filtersOpen && <div id="agenda-filters" className={styles.filters} aria-label="Filtrar compromissos">
@@ -573,11 +552,11 @@ export default function SchedulePage() {
             </div>}
             {viewMode === 'month' ? renderMonth() : (
               <div className={styles.weekScroll}>
-                <div className={styles.weekHeaderScroll} ref={weekHeaderScrollRef}>
+                <div className={styles.weekHeaderScroll}>
                   <div className={styles.weekHeader}>
                     <span aria-hidden="true" />
                     {weekDays.map((day) => (
-                      <button key={getDateKey(day)} type="button" className={[styles.dayHeader, isSameDay(day, selectedDate) ? styles.selectedDay : ''].join(' ')} onClick={() => setSelectedDate(day)} aria-pressed={isSameDay(day, selectedDate)}>
+                      <button key={getDateKey(day)} type="button" className={[styles.dayHeader, isSameDay(day, selectedDate) ? styles.selectedDay : ''].join(' ')} onClick={() => setSelectedDate(day)} aria-label={formatSelectedDate(day)} aria-pressed={isSameDay(day, selectedDate)}>
                         <strong>{DAY_LABELS[day.getDay()]}</strong><span>{day.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</span>
                       </button>
                     ))}
@@ -623,21 +602,24 @@ export default function SchedulePage() {
             {loading && <p className={styles.message}>Carregando agenda...</p>}
             {!loading && hydrating && <p className={styles.message}>Atualizando compromissos...</p>}
             {error && <p className={styles.error} role="alert">{error}</p>}
-            {!loading && !hydrating && filteredAppointments.length === 0 && <p className={styles.message}>{isStudent ? 'Sem compromissos para esta data. Seus próximos treinos e avaliações aparecerão aqui.' : 'Nenhum compromisso nesta data. Escolha outro dia ou crie um novo compromisso.'}</p>}
+            {!loading && !hydrating && !error && filteredAppointments.length === 0 && <p className={styles.message}>Nenhum compromisso encontrado neste dia.</p>}
             {!loading && filteredAppointments.length > 0 && (
               <div className={styles.dayList}>
                 {filteredAppointments.map((item) => (
                   <Link key={item.id} href={item.route || '/schedule/' + item.id} className={styles.dayItem}>
                     <span className={[styles.dayDot, getItemTone(item.tipo)].join(' ')} />
                     <span className={styles.dayTime}>{item.horaInicio || '—'}</span>
-                    <span className={styles.dayItemCopy}><strong>{TYPE_LABELS[item.tipo] || item.tipo}</strong><small>{getItemContext(item, isStudent) || STATUS_LABELS[item.status]}</small></span>
+                    <span className={styles.dayItemCopy}>
+                      <strong>{TYPE_LABELS[item.tipo] || item.tipo}</strong>
+                      <small>{item.requestedByStudent && item.status === 'agendado' ? 'Aguardando confirmação'
+                        : getItemContext(item, isStudent) === TYPE_LABELS[item.tipo] ? STATUS_LABELS[item.status] : getItemContext(item, isStudent)}</small>
+                    </span>
                     <CaretRight size={17} />
                   </Link>
                 ))}
               </div>
             )}
             {unscheduledDayItems.length > 0 && <p className={styles.unscheduledNote}>“—” indica item sem horário definido.</p>}
-            <div className={styles.panelHint}><TrendUp size={21} /><div><strong>Lembrete do dia</strong><p>{filteredAppointments.length ? (isStudent ? 'Confira o horário e deixe tudo pronto para o próximo encontro.' : 'Confira os horários e prepare os próximos atendimentos dos seus alunos.') : (isStudent ? 'Quando seu personal marcar um horário, ele aparecerá aqui.' : 'Selecione outro dia da semana para conferir os próximos atendimentos.')}</p></div></div>
           </aside>
         </div>
         <section className={styles.weekSummary} aria-label="Resumo da semana">
