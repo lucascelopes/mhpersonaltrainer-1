@@ -5190,6 +5190,12 @@
     font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.2rem);
   }
 
+  .student-workouts-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+
   .student-workouts-list {
     display: grid;
     gap: 12px;

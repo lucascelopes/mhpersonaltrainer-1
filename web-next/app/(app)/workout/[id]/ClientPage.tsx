@@ -3,6 +3,7 @@
 import { exportedRouteId } from '@/lib/exportedRouteId';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { useDocumentData, useUserScope, formatDate } from '@/lib/firestoreHooks';
@@ -20,6 +21,7 @@ import type {
   PersonalizedEvaluation,
 } from '@/lib/types/evaluation';
 import {
+  archiveUserWorkout,
   deleteUserWorkout,
   deleteWorkout,
   fetchAvailableExercises,
@@ -70,6 +72,7 @@ interface WorkoutDetail {
   fotoUrls?: string[];
   exercicios?: Array<{ exerciseId?: string }>;
   obsInstrucao?: string;
+  arquivos?: boolean;
   lastCompletedAt?: Date;
   updatedAt?: Date;
 }
@@ -201,6 +204,9 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     ? requestedStudentId || userId
     : userId;
   const [workout, setWorkout] = useState<WorkoutDetail | null>(null);
+  const [verifiedAssignment, setVerifiedAssignment] = useState('');
+  const [archiveStatus, setArchiveStatus] = useState<{ scope: string; message: string; failed: boolean } | null>(null);
+  const pendingArchive = useRef(false);
   const [source, setSource] = useState<WorkoutSource>('public');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -245,6 +251,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const targetUserId = scopedUserId || userId;
+  const assignmentScope = JSON.stringify([user?.uid, targetUserId, workoutId]);
   const hasOpenRouter = Boolean(
     process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
   );
@@ -297,6 +304,8 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       setError('');
       setWorkout(cachedWorkout || null);
       setSource(cachedWorkout ? 'user' : 'public');
+      setVerifiedAssignment('');
+      setArchiveStatus(null);
       setInsights(null);
       setInsightsMeta(null);
       setHasStoredInsights(false);
@@ -316,6 +325,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           if (editingIndexRef.current === null) {
             setWorkout(userResult.data);
             setSource('user');
+            setVerifiedAssignment(assignmentScope);
           }
         } else if (!cachedWorkout || userResult.error === 'Treino não encontrado' || /permission|permissão|insufficient/i.test(userResult.error || '')) {
           if (/permission|permissão|insufficient/i.test(userResult.error || '')) {
@@ -344,6 +354,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           if (editingIndexRef.current === null) {
             setWorkout(userResult.data);
             setSource('user');
+            setVerifiedAssignment(assignmentScope);
           }
         } else if (!cachedWorkout || userResult.error === 'Treino não encontrado' || /permission|permissão|insufficient/i.test(userResult.error || '')) {
           if (/permission|permissão|insufficient/i.test(userResult.error || '')) {
@@ -363,7 +374,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     return () => {
       active = false;
     };
-  }, [authLoading, isStudent, requestedStudentId, role, user?.uid, workoutId, scopedUserId, targetUserId]);
+  }, [assignmentScope, authLoading, isStudent, requestedStudentId, role, user?.uid, workoutId, scopedUserId, targetUserId]);
 
   const syncFromWorkout = (nextWorkout: WorkoutDetail | null) => {
     if (!nextWorkout?.treino?.length) {
@@ -582,6 +593,36 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const canEdit =
     (isPersonal && source === 'user' && Boolean(scopedUserId)) ||
     (source === 'public' && role === 'admin');
+  const canArchive = source === 'user' && verifiedAssignment === assignmentScope && Boolean(targetUserId) &&
+    (isPersonal || role === 'admin');
+  const archiveHref = `/workout/archived${isPersonal && targetUserId ? `?studentId=${encodeURIComponent(targetUserId)}` : ''}`;
+  const archived = workout?.arquivos === true;
+
+  const toggleArchived = async () => {
+    if (!canArchive || !workout || saving || pendingArchive.current) return;
+    if (!navigator.onLine) {
+      setArchiveStatus({ scope: assignmentScope, message: 'Sem conexão. Reconecte-se para mudar a situação do treino.', failed: true });
+      return;
+    }
+    pendingArchive.current = true;
+    setSaving(true);
+    setArchiveStatus(null);
+    try {
+      const result = await archiveUserWorkout(targetUserId, workout.id, !archived);
+      if (result.error) throw new Error(result.error);
+      setWorkout((current) => current === workout ? { ...current, arquivos: !archived } : current);
+      setArchiveStatus({
+        scope: assignmentScope,
+        message: archived ? 'Treino restaurado aos ativos.' : 'Treino arquivado.',
+        failed: false,
+      });
+    } catch {
+      setArchiveStatus({ scope: assignmentScope, message: 'Não foi possível atualizar a situação do treino. Tente novamente.', failed: true });
+    } finally {
+      pendingArchive.current = false;
+      setSaving(false);
+    }
+  };
   const canReplicateSeries =
     source === 'user' && isPersonal && Boolean(targetUserId) && exerciseNames.length > 0;
   const workoutRows = useMemo(() => workout?.treino || [], [workout?.treino]);
@@ -1424,7 +1465,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           </button>
           <div className="student-workout-title">
             <strong role="heading" aria-level={1}>{studentWorkout.nomeDoTreino || 'Treino'}</strong>
-            <span>{completedToday ? 'Concluído hoje' : studentWorkout.arquivos ? 'Treino arquivado' : 'Treino ativo'}</span>
+            <span>{studentWorkout.arquivos ? 'Treino arquivado' : completedToday ? 'Concluído hoje' : 'Treino ativo'}</span>
           </div>
           <div className="student-workout-header-spacer" style={{ minWidth: 48, minHeight: 48 }} />
         </header>
@@ -1462,10 +1503,10 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
             type="button"
             className="student-workout-start"
             onClick={() => router.push(`/start-workout?workoutId=${encodeURIComponent(studentWorkout.id)}`)}
-            disabled={completedToday || studentExercises.length === 0}
+            disabled={studentWorkout.arquivos || completedToday || studentExercises.length === 0}
             aria-describedby={studentExercises.length === 0 ? 'student-workout-empty-message' : undefined}
           >
-            {completedToday ? (
+            {studentWorkout.arquivos ? 'Treino indisponível para iniciar' : completedToday ? (
               <>
                 <IconCheck />
                 Treino concluído hoje
@@ -1544,28 +1585,36 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
     >
       <UserScopePicker />
-      {workout && canEdit && (
+      {workout && (canEdit || canArchive) && (
         <div className="workout-page-actions">
-          <button className="button sm" onClick={handleComplete} disabled={saving}>
-            {saving ? 'Salvando...' : 'Marcar como concluido'}
-          </button>
-          <button
-            className="button secondary sm"
-            type="button"
-            onClick={handleOpenExerciseModal}
-            disabled={saving}
-          >
-            Adicionar exercicio
-          </button>
-          <button
-            className="button danger sm"
-            type="button"
-            onClick={handleDelete}
-            disabled={saving}
-          >
-            Excluir treino inteiro
-          </button>
+          {canArchive && (
+            <>
+              <button type="button" className="button secondary sm" onClick={toggleArchived} disabled={saving || editingIndex !== null}>
+                {archived ? 'Restaurar treino' : 'Arquivar treino'}
+              </button>
+              <Link href={archiveHref} className="button secondary sm">Treinos arquivados</Link>
+            </>
+          )}
+          {canEdit && (
+            <>
+              {!archived && (
+                <button className="button sm" onClick={handleComplete} disabled={saving}>
+                  {saving ? 'Salvando...' : 'Marcar como concluído'}
+                </button>
+              )}
+              <button className="button secondary sm" type="button" onClick={handleOpenExerciseModal} disabled={saving}>
+                Adicionar exercício
+              </button>
+              <button className="button danger sm" type="button" onClick={handleDelete} disabled={saving}>
+                Excluir treino inteiro
+              </button>
+            </>
+          )}
         </div>
+      )}
+      {archived && <p className="subtle">Este treino está arquivado.</p>}
+      {archiveStatus?.scope === assignmentScope && (
+        <p role={archiveStatus.failed ? 'alert' : 'status'}>{archiveStatus.message}</p>
       )}
       {loading && <p className="subtle">Carregando treino...</p>}
       {error && <p style={{ color: '#c0392b' }}>{error}</p>}

@@ -381,6 +381,16 @@ export default function StartWorkoutPage() {
   );
 
   if (isStudent) {
+    if (workout?.arquivos) {
+      return (
+        <PageShell title="Treino arquivado">
+          <div className={`card ${styles.completion}`}>
+            <p>Esta rotina está disponível no histórico.</p>
+            <Link href="/workouts" className="button primary">Ver treinos ativos</Link>
+          </div>
+        </PageShell>
+      );
+    }
     const currentSet = currentExercise?.sets?.[currentSetIndex];
     const repsLabel = String(currentSet?.reps ?? currentExercise?.reps ?? '').trim();
     const cargaLabel = String(currentSet?.load ?? currentExercise?.carga ?? '').trim();

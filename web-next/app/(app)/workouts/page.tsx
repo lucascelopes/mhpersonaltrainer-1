@@ -279,7 +279,10 @@ export default function WorkoutsPage() {
             <p className="student-home-kicker">Treinos</p>
             <h1>Meus treinos</h1>
             <p className="student-home-sub">Acompanhe suas rotinas liberadas.</p>
-            <Link href="/workout/categories" className="student-link">Biblioteca de exercícios</Link>
+            <div className="student-workouts-links">
+              <Link href="/workout/categories" className="student-link">Biblioteca de exercícios</Link>
+              <Link href="/workout/archived" className="student-link">Treinos arquivados</Link>
+            </div>
           </div>
         </header>
 
@@ -386,11 +389,13 @@ export default function WorkoutsPage() {
   }
 
   if (isPersonal) {
+    const archivedStudentId = effectiveStudentId || paramStudentId;
     return (
       <PersonalWorkoutsDashboard
         students={visibleStudents}
         selectedStudent={selectedStudent}
         selectedStudentId={effectiveStudentId}
+        archivedHref={archivedStudentId ? `/workout/archived?studentId=${encodeURIComponent(archivedStudentId)}` : '/workout/archived'}
         onSelectStudent={(id) => router.replace(`/workouts?studentId=${encodeURIComponent(id)}`, { scroll: false })}
         unavailableSelection={unavailableSelection}
         workouts={workoutsPending ? [] : visiblePersonalWorkouts}

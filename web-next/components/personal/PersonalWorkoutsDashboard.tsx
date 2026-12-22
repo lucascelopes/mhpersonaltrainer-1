@@ -11,6 +11,7 @@ type Props = {
   students: Aluno[];
   selectedStudent: Aluno | null;
   selectedStudentId: string;
+  archivedHref: string;
   onSelectStudent: (id: string) => void;
   unavailableSelection: boolean;
   workouts: UserWorkout[];
@@ -63,6 +64,7 @@ export default function PersonalWorkoutsDashboard({
   students,
   selectedStudent,
   selectedStudentId,
+  archivedHref,
   onSelectStudent,
   unavailableSelection,
   workouts,
@@ -143,6 +145,7 @@ export default function PersonalWorkoutsDashboard({
           <div className="personal-workouts-resources">
             <Link href={`/workout/templates${createQuery}`} className="button secondary sm">Modelos de treino</Link>
             <Link href="/workout/categories" className="button secondary sm">Biblioteca de exercícios</Link>
+            <Link href={archivedHref} className="button secondary sm">Treinos arquivados</Link>
           </div>
           <div className="personal-workouts-week-card">
             <div className="personal-workouts-week-head">
