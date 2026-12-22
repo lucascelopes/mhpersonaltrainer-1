@@ -7,7 +7,7 @@ import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { useUserScope, formatDate } from '@/lib/firestoreHooks';
 import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
-import { getCachedUserWorkouts, invalidateUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { useAuth } from '@/lib/auth';
 import type { UserWorkout } from '@/lib/types/workout';
@@ -54,20 +54,18 @@ function ArchivedWorkouts() {
     let active = true;
     const previous = getCachedUserWorkouts(viewerId, userId, true);
     setState({ scope, rows: previous?.items || [], loading: !previous, error: false });
-    const unsubscribe = subscribeUserWorkouts(viewerId, userId, true, (items) => {
-      if (active) setState({ scope, rows: items, loading: false, error: false });
+    const unsubscribe = subscribeUserWorkouts(viewerId, userId, true, (items, accessDenied) => {
+      if (active) setState({ scope, rows: items, loading: false, error: Boolean(accessDenied) });
     });
-    const fail = (message?: string | null) => {
+    const fail = (accessDenied?: boolean) => {
       if (!active) return;
-      const denied = /permission|permissão|insufficient|acesso negado/i.test(message || '');
-      if (denied) invalidateUserWorkouts(viewerId, userId);
-      const items = !denied && viewerId === userId ? previous?.items : null;
+      const items = accessDenied ? null : getCachedUserWorkouts(viewerId, userId, true)?.items;
       setState({ scope, rows: items || [], loading: false, error: true });
     };
     void refreshUserWorkoutsNow(userId, true).then((result) => {
       if (!active) return;
       if (result.data) setState({ scope, rows: result.data, loading: false, error: false });
-      else fail(result.error);
+      else fail(result.accessDenied);
     }, () => fail());
     const reconnect = () => setRetry((value) => value + 1);
     window.addEventListener('online', reconnect);

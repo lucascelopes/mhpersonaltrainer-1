@@ -8,7 +8,7 @@ import { useUserScope, formatDate } from '@/lib/firestoreHooks';
 import { listenToAerobicWorkouts } from '@/lib/services/workouts';
 import { useAuth } from '@/lib/auth';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
-import { getCachedAerobicWorkouts, invalidateAerobicWorkouts, subscribeAerobicWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedAerobicWorkouts, subscribeAerobicWorkouts } from '@/lib/userWorkoutsCache';
 import type { AerobicWorkout } from '@/lib/types/workout';
 import AerobicEditor from '@/components/workout/AerobicEditor';
 import styles from './page.module.css';
@@ -97,24 +97,24 @@ function AerobicList({ actor, owner, canEdit, requestedRoutine, editId, onEdit, 
 
   useEffect(() => {
     function syncConnection() { setOffline(!navigator.onLine); }
+    const reconnect = () => {
+      syncConnection();
+      setAttempt((value) => value + 1);
+    };
     syncConnection();
-    window.addEventListener('online', syncConnection);
+    window.addEventListener('online', reconnect);
     window.addEventListener('offline', syncConnection);
-    const unsubscribeCache = subscribeAerobicWorkouts(actor, owner, (items) => {
+    const unsubscribeCache = subscribeAerobicWorkouts(actor, owner, (items, accessDenied) => {
       setRows(items);
       setLoading(false);
-      setError(false);
+      setError(Boolean(accessDenied));
     });
-    const unsubscribe = listenToAerobicWorkouts(actor, owner, (code) => {
-      if (code === 'permission-denied') {
-        invalidateAerobicWorkouts(actor, owner);
-        setRows([]);
-      }
+    const unsubscribe = listenToAerobicWorkouts(actor, owner, () => {
       setLoading(false);
       setError(true);
     });
     return () => {
-      window.removeEventListener('online', syncConnection);
+      window.removeEventListener('online', reconnect);
       window.removeEventListener('offline', syncConnection);
       unsubscribe();
       unsubscribeCache();
