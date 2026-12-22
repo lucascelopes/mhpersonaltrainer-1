@@ -245,6 +245,8 @@ Critério para encerrar a auditoria: cada rota deve ter resultado visual por pap
 
 ## Verificação integrada com três perfis
 
+A recuperação de senha conserva o login de origem e a página que o usuário estava tentando abrir. No Chromium, com contas fictícias, aluno, personal e administrador solicitaram a recuperação, trocaram a senha pelo emulador de Auth, voltaram ao login e abriram a página original, com parâmetros e fragmento. A validação conferiu o aviso de e-mail inválido, a opção de reenviar, o link de volta para academia e a ausência de rolagem lateral em 390 e 1280 px. A entrega de e-mail real segue pendente. O emulador de Hosting também conferiu a rota de recuperação com os parâmetros de retorno.
+
 Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite, com contas e dados fictícios. A aplicação usou as regras de Firestore e Storage do repositório.
 
 | Perfil | Fluxo verificado | Resultado |

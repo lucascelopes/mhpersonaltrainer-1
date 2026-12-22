@@ -150,7 +150,7 @@ export default function LoginAlunoPage() {
       </div>
 
       <div className="auth-links">
-        <Link href="/forgot-password?from=student" className="auth-link">
+        <Link href={loginLinkWithRedirect('/forgot-password?from=student', redirectParam)} className="auth-link">
           Esqueci a senha
         </Link>
         <Link href="/register-aluno" className="auth-link">

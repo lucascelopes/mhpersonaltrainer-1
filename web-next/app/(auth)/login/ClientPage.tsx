@@ -200,7 +200,7 @@ export default function LoginPage() {
                 </button>
               </div>
             </label>
-            <Link href="/forgot-password" className={styles.mobileForgot}>
+            <Link href={loginLinkWithRedirect('/forgot-password', redirectParam)} className={styles.mobileForgot}>
               Esqueci a senha
             </Link>
             {error && <p className="auth-error" role="alert">{error}</p>}
@@ -244,7 +244,7 @@ export default function LoginPage() {
         <section className="auth-access">
           <div className="auth-access-header">
             <span className="subtle">Outras opções de acesso</span>
-            <Link href="/forgot-password" className="auth-link">
+            <Link href={loginLinkWithRedirect('/forgot-password', redirectParam)} className="auth-link">
               Esqueci a senha
             </Link>
           </div>

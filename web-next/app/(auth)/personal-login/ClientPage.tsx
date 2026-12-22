@@ -99,7 +99,7 @@ export default function PersonalLoginPage() {
         </button>
       </form>
       <div className="auth-links">
-        <Link href="/forgot-password" className="auth-link">
+        <Link href={loginLinkWithRedirect('/forgot-password?from=personal', redirectParam)} className="auth-link">
           Esqueci a senha
         </Link>
         <Link href={loginLinkWithRedirect('/login', redirectParam)} className="auth-link">
