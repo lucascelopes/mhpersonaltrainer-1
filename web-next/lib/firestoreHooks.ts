@@ -15,7 +15,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebaseClient';
 import { useAuth } from './auth';
-import { forgetCollection, forgetDocument, forgetPersistedCollection, getCachedCollection, getCachedDocument, getPersistedCollection, rememberCollection, rememberDocument, rememberPersistedCollection } from './firestoreSnapshotCache';
+import { forgetCollection, forgetDocument, forgetPersistedCollection, getCachedCollection, getCachedDocument, getPersistedCollection, rememberCollection, rememberDocument, rememberPersistedCollection, usesCanonicalCollectionId } from './firestoreSnapshotCache';
 
 export type FirestorePath = (string | undefined | null)[];
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
@@ -63,8 +63,8 @@ export const useCollectionData = <T extends DocumentData>(
   const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
   const isUserDirectory = pathKey === 'users';
-  const useDocumentId = isUserDirectory ||
-    /^users\/[^/]+\/(createTreinos|arquivos|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas)$/.test(pathKey);
+  const useDocumentId = usesCanonicalCollectionId(pathKey);
+  const feedbackHistory = /^users\/[^/]+\/feedback$/.test(pathKey);
   const persistedPath = isUserDirectory ? 'users:v2' : pathKey;
   const currentQuery = useMemo(() => {
     if (!ownerUid || !pathKey) return null;
@@ -104,7 +104,7 @@ export const useCollectionData = <T extends DocumentData>(
       (snapshot) => {
         if (!active) return;
         // SDK cache entries can form a partial list. Keep the last scoped, server-backed snapshot.
-        if (snapshot.metadata.fromCache) return;
+        if (snapshot.metadata.fromCache || (feedbackHistory && snapshot.metadata.hasPendingWrites)) return;
         // Links to editable records must use the actual Firestore document ID.
         const items = snapshot.docs.map((docSnap) => useDocumentId
           ? { ...docSnap.data(), id: docSnap.id }
@@ -137,7 +137,7 @@ export const useCollectionData = <T extends DocumentData>(
       active = false;
       unsubscribe();
     };
-  }, [ownerUid, currentQuery, useDocumentId, persistedPath, constraints.length, revision]);
+  }, [ownerUid, currentQuery, useDocumentId, feedbackHistory, persistedPath, constraints.length, revision]);
 
   const isCurrentPath = result.ownerUid === ownerUid && (
     currentQuery === null ? result.query === null : result.query !== null && queryEqual(result.query, currentQuery)

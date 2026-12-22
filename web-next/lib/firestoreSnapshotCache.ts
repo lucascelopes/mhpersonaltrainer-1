@@ -15,10 +15,12 @@ const documents: DocumentEntry[] = [];
 type StoredCollection = { ownerUid: string; path: string; savedAt: number; data: DocumentData[] };
 
 const documentLibraryPath = /^users\/[^/]+\/arquivos$/;
-const usesCanonicalId = /^users\/[^/]+\/(arquivos|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas)$/;
-const storedPath = (path: string) => usesCanonicalId.test(path) ? `${path}:v2` : path;
+const versionedCanonicalId = /^users\/[^/]+\/(arquivos|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas|feedback)$/;
+export const usesCanonicalCollectionId = (path: string) =>
+  path === 'users' || versionedCanonicalId.test(path) || /^users\/[^/]+\/createTreinos$/.test(path);
+const storedPath = (path: string) => versionedCanonicalId.test(path) ? `${path}:v2` : path;
 const canPersistPath = (path: string) =>
-  /^users\/[^/]+\/(arquivos:v2|avaliacaoOnline:v2|avaliacaoPostural:v2|avaliacaoPersonalizada:v2|avaliacoesFisicas:v2|createTreinos|pagamentos|feedback)$/.test(path);
+  /^users\/[^/]+\/(arquivos:v2|avaliacaoOnline:v2|avaliacaoPostural:v2|avaliacaoPersonalizada:v2|avaliacoesFisicas:v2|createTreinos|pagamentos|feedback:v2)$/.test(path);
 
 const reviveFirestoreValue = (key: string, value: unknown) => {
   if (value && typeof value === 'object' && 'seconds' in value && 'nanoseconds' in value &&

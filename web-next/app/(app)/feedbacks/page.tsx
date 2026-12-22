@@ -65,8 +65,8 @@ function FeedbackHistory() {
     ? alunos.find((item) => item.uid === requestedStudent || item.id === requestedStudent)
     : alunos[0] : undefined;
   const targetId = isPersonal ? student?.uid : isAdmin || role === 'aluno' ? userId : undefined;
-  const { feedbacks, loading, error } = useStudentFeedback(targetId);
-  const canShowEmpty = Boolean(targetId) && !loading && !error && feedbacks.length === 0;
+  const { feedbacks, loading, error, hasSnapshot, online, refresh } = useStudentFeedback(targetId);
+  const canShowEmpty = hasSnapshot && !error && feedbacks.length === 0;
 
   return (
     <PageShell
@@ -102,12 +102,18 @@ function FeedbackHistory() {
         )}
         {isAdmin && !targetId && <p className="card subtle">Selecione um aluno para consultar os feedbacks.</p>}
         {loading && <p className="card subtle" role="status">Buscando feedbacks…</p>}
-        {error && (
-          <p className="card subtle" role="alert">
-            {'code' in error && error.code === 'permission-denied'
-              ? 'O histórico de feedbacks deste cadastro está indisponível para sua conta.'
-              : 'Não foi possível atualizar os feedbacks.'}
+        {targetId && !online && (
+          <p className="card subtle" role="status">
+            {hasSnapshot ? 'Sem conexão. Mostrando os últimos feedbacks consultados.' : 'Reconecte-se para consultar os feedbacks.'}
           </p>
+        )}
+        {error && online && (
+          <div className="card subtle">
+            <p role="alert">{'code' in error && error.code === 'permission-denied'
+              ? 'O histórico de feedbacks deste cadastro está indisponível para sua conta.'
+              : 'Não foi possível atualizar os feedbacks.'}</p>
+            <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+          </div>
         )}
         {canShowEmpty && (
           <div className={`card ${styles.empty}`}>
