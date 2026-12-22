@@ -32,9 +32,16 @@ const routes = new Map([
   ['/schedule/qa-release', 'schedule/placeholder.html'],
   ['/feedbacks', 'feedbacks.html'],
   ['/notifications/admin', 'notifications/admin.html'],
+  ['/documents', 'documents.html'],
+  ['/documents/upload', 'documents/upload.html'],
   ['/documents/view/qa-release', 'documents/view/placeholder.html'],
   ['/chat/qa-release', 'chat/placeholder.html'],
+  ['/evaluations', 'evaluations.html'],
+  ['/evaluations/online', 'evaluations/online.html'],
   ['/evaluations/qa-release', 'evaluations/placeholder.html'],
+  ['/ai/assistant', 'ai/assistant.html'],
+  ['/mh-agenda-fit', 'mh-agenda-fit.html'],
+  ['/profile/subscription', 'profile/subscription.html'],
   ['/admin', 'admin.html'],
   ['/admin/dashboard', 'admin/dashboard.html'],
   ['/admin/emails', 'admin/emails.html'],
@@ -47,6 +54,12 @@ const routes = new Map([
 ]);
 
 const hash = (data) => createHash('sha256').update(data).digest('hex');
+const expectedCallables = [
+  'bookWebAppointment',
+  'webAssistantReply',
+  'listAgendaFitProfessionals',
+  'createWebSubscriptionCheckout',
+];
 
 function check(condition, message) {
   if (!condition) throw new Error(message);
@@ -54,6 +67,8 @@ function check(condition, message) {
 
 async function run() {
   const origin = new URL(process.argv[2] || 'http://127.0.0.1:5000');
+  const release = process.argv[3] === '--release';
+  check(!process.argv[3] || release, 'The optional build mode must be --release.');
   check(origin.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname),
     'Use the address of a local Firebase Hosting emulator.');
   const request = (route) => fetch(new URL(route, origin), {
@@ -98,24 +113,42 @@ async function run() {
   check(typeof projects?.default === 'string' && projects.default.length > 0, 'Firebase project alias is missing.');
   let hasProject = false;
   let hasDisabledPublicAi = false;
+  const callablesFound = new Set();
   for (const file of scriptNames) {
     const source = await readFile(join(staticRoot, file), 'utf8');
     check(!deniedSecretPattern.test(source), 'A Stripe or OpenRouter private-key pattern appeared in client JavaScript.');
     hasProject ||= source.includes(projects.default);
     hasDisabledPublicAi ||= source.includes('hosting-preview-disabled');
+    if (release) {
+      for (const name of expectedCallables) {
+        if (source.includes(name)) callablesFound.add(name);
+      }
+    }
   }
   check(hasProject, 'The configured Firebase project is absent from client JavaScript.');
   check(hasDisabledPublicAi, 'The Hosting marker for the disabled public AI key is absent.');
 
-  const loginFiles = scriptNames.map((file) => file.replaceAll('\\', '/'))
-    .filter((file) => /^chunks\/app\/\(auth\)\/login\/page-[^/]+\.js$/.test(file));
-  check(loginFiles.length === 1, 'Expected exactly one JavaScript entry for the professional login page.');
-  const [loginFile] = loginFiles;
-  const login = await readFile(join(staticRoot, loginFile));
+  async function verifyPageBundle(pagePath) {
+    const matches = scriptNames.map((file) => file.replaceAll('\\', '/'))
+      .filter((file) => file.startsWith(`chunks/app/${pagePath}/page-`) && !file.substring(`chunks/app/${pagePath}/`.length).includes('/'));
+    check(matches.length === 1, `Expected exactly one JavaScript entry for ${pagePath}.`);
+    const [file] = matches;
+    const bytes = await readFile(join(staticRoot, file));
+    const served = await request(`/_next/static/${file}`);
+    check(served.status === 200 && hash(Buffer.from(await served.arrayBuffer())) === hash(bytes),
+      `Hosting did not serve the local JavaScript export for ${pagePath}.`);
+    return bytes;
+  }
+
+  const login = await verifyPageBundle('(auth)/login');
   check(!login.includes('Aluno (mobile)'), 'The old restricted student login label is present.');
-  const script = await request(`/_next/static/${loginFile}`);
-  check(script.status === 200 && hash(Buffer.from(await script.arrayBuffer())) === hash(login),
-    'Hosting did not serve the login JavaScript from this export.');
+  if (release) {
+    const missing = expectedCallables.filter((name) => !callablesFound.has(name));
+    check(missing.length === 0, `Release client is missing callable references: ${missing.join(', ')}.`);
+    const outline = await verifyPageBundle('(app)/evaluations/online');
+    check(outline.includes('Gerar com IA'), 'Enable the evaluation outline with NEXT_PUBLIC_WEB_ASSISTANT_ENABLED=1 for the full release.');
+    console.log(`Verified ${expectedCallables.length} callable references and the enabled evaluation outline.`);
+  }
   console.log(`Verified ${redirects.length} redirect cases, ${routes.size} HTML responses, ${payloads.length} Next.js navigation payloads and the public Hosting bundle.`);
 }
 

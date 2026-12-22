@@ -52,16 +52,21 @@ O catálogo Stripe exige cinco IDs de preços para checkout. A conexão Stripe p
 
 #### Conferência da exportação antes de publicar
 
+O build completo da revisão `45fbdf20` gerou 110 páginas e passou no verificador local em modo `--release`. O teste conferiu cinco redirecionamentos, 38 respostas HTML, dez arquivos de navegação e referências a quatro funções no JavaScript, além do botão de gerar roteiro. O mesmo verificador, aplicado ao pacote de prévia, passou no modo padrão e recusou o modo completo pela ausência de `bookWebAppointment` no cliente.
+
+O inventário atualizado do Firebase retornou 86 funções, com 53 fora da origem local. O projeto ainda não lista `bookWebAppointment`, `webAssistantReply`, `listAgendaFitProfessionals` e `createWebSubscriptionCheckout`. O `stripeWebhook` está listado na região `southamerica-east1` com runtime Node.js 20. O manifesto completo de índices preserva os 28 índices compostos e os 13 ajustes de campo existentes. Os dois índices novos de Agenda, por aluno e data e por personal e data, ainda aguardam publicação. No mesmo momento, o canal oficial servia a versão `1bc5249e478c81f8` e a prévia servia `56032d2abb441a4d`. A conferência do Firebase foi somente de leitura.
+
 O portal passou a oferecer **Ir para o conteúdo** no primeiro foco do teclado. O Chromium confirmou para aluno, personal e administrador, a 390 e 1280 px, que o primeiro Tab mostra o atalho, Enter move o foco para a área principal e o Tab seguinte alcança um controle do conteúdo. No cabeçalho desktop do personal, o caminho da página passou a ser identificado como navegação. O teste encontrou 72 px de rolagem lateral no resumo administrativo a 1280 px, causada por um elemento decorativo com deslocamento negativo. Após o ajuste, a página coube nas duas larguras. A exportação gerou 110 páginas e a verificação de Hosting conferiu cinco casos de redirecionamento, 31 respostas HTML e dez arquivos de navegação do Next.js.
 
 Execute a partir da raiz do repositório, com a configuração pública do projeto e o Firebase CLI instalado.
 
 ```powershell
+$env:NEXT_PUBLIC_WEB_ASSISTANT_ENABLED = '1'
 npm.cmd --prefix web-next run build:hosting
-firebase.cmd emulators:exec --only hosting --project demo-mhportal-release-verification 'npm --prefix web-next run verify:hosting'
+firebase.cmd emulators:exec --only hosting --project demo-mhportal-release-verification 'npm --prefix web-next run verify:hosting -- http://127.0.0.1:5000 --release'
 ```
 
-O comando confere cinco casos de redirecionamento, 27 respostas HTML, dez arquivos de navegação do Next.js, o JavaScript servido na rota de login e os marcadores do projeto Firebase e da configuração pública de IA. As respostas são comparadas à exportação local. A verificação cobre a entrega estática. Os cenários autenticados e os serviços externos têm evidências separadas neste relatório.
+O comando compara a exportação local com as respostas HTTP e confere as referências das funções no JavaScript. A verificação cobre a entrega estática e a configuração do build. Os cenários autenticados e os serviços externos têm evidências separadas neste relatório.
 
 - O GitHub confirmou que `main` em `768ce77f` e a branch da revisão web têm históricos sem ancestral comum. O último commit da `main` também contém alterações de monitoramento, presença, autenticação e aplicativos. A revisão web parte de `codex/deploy-atual` em `572ccee4`. A branch histórica `codex/web-production-20261215` acrescentava apenas o redirecionamento temporário de `/me` nessa base. A revisão incorporou esse redirecionamento sem integrar os históricos.
 - Nas duas URLs públicas consultadas, `/me` respondeu com 404. No emulador de Hosting, os quatro redirecionamentos de endereço exato foram validados com as regras atualizadas. O teste confirmou o 302 de `/me`, a preservação da consulta na URL e os 301 de `/funcionalidades`, `/planos` e `/sobre`. As nove reescritas dinâmicas serviram seus arquivos de destino e as rotas fixas de criação de treino e horário abriram seus próprios arquivos HTML.
