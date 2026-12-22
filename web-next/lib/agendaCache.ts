@@ -1,3 +1,5 @@
+import type { Appointment } from './types/scheduling';
+
 const STORAGE_KEY = 'mhpersonal:agenda:v1';
 const PERSONAL_TODAY_KEY = 'mhpersonal:personal-today:v1';
 type DatedItem = { data: Date; createdAt?: Date; updatedAt?: Date };
@@ -5,6 +7,10 @@ type Entry<T> = { uid: string; role: string; items: T[] };
 let memory: Entry<any> | null = null;
 
 export type PersonalTodayItem = { id: string; hour: string; title: string; detail: string };
+
+export function getAgendaScope(role: string | null, userId: string) {
+  return role === 'admin' ? (userId ? `admin:${userId}` : '') : role || '';
+}
 
 export function getCachedPersonalToday(uid: string, role: string, day: string): PersonalTodayItem[] | null {
   if (typeof window === 'undefined' || !uid) return null;
@@ -48,6 +54,15 @@ export function rememberAgenda<T extends DatedItem>(uid: string, role: string, i
   memory = { uid, role, items };
   if (typeof window === 'undefined') return;
   try { window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(memory)); } catch { /* Memory remains available. */ }
+}
+
+export function reconcileCachedAppointment(uid: string, scope: string, appointmentId: string, updated: Appointment | null) {
+  const items = getCachedAgenda<Appointment & { source?: string; route?: string }>(uid, scope);
+  if (!items?.some((item) => item.source === 'appointment' && item.id === appointmentId)) return;
+  rememberAgenda(uid, scope, items.flatMap((item) =>
+    item.source !== 'appointment' || item.id !== appointmentId ? [item]
+      : updated ? [{ ...item, ...updated }] : []
+  ));
 }
 
 export function clearAgendaCache(): void {

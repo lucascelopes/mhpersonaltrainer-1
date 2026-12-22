@@ -2,12 +2,13 @@
 
 import { exportedRouteId } from '@/lib/exportedRouteId';
 
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import PageShell from '@/components/PageShell';
-import { formatDate, useDocumentData } from '@/lib/firestoreHooks';
+import { formatDate, useDocumentData, useUserScope } from '@/lib/firestoreHooks';
 import { APPOINTMENTS_COLLECTION, changeAppointmentStatus, mapAppointment, getAppointmentTypeLabel, getAppointmentStatusLabel } from '@/lib/services/scheduling';
-import { getCachedAgenda } from '@/lib/agendaCache';
+import { getAgendaScope, getCachedAgenda, reconcileCachedAppointment } from '@/lib/agendaCache';
+import { getScheduleDateKey } from '@/lib/scheduleDate';
 import { useAuth } from '@/lib/auth';
 import type { Appointment } from '@/lib/types/scheduling';
 
@@ -23,28 +24,42 @@ export default function ScheduleDetailPage({ params }: { params: { id: string } 
 
 function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
   const { user, role } = useAuth();
-  const { data, loading, error: syncError } = useDocumentData([APPOINTMENTS_COLLECTION, user?.uid ? appointmentId : '']);
-  const cached = user?.uid && role
-    ? getCachedAgenda<AgendaAppointment>(user.uid, role)?.find((item) => item.id === appointmentId && item.source === 'appointment')
+  const { userId } = useUserScope();
+  const { data, loading, error: syncError, hasSnapshot, pendingWrites, online, refresh } = useDocumentData(
+    [APPOINTMENTS_COLLECTION, user?.uid ? appointmentId : ''],
+  );
+  const uid = user?.uid || '';
+  const scope = getAgendaScope(role, userId);
+  const synced = useMemo(() => data ? mapAppointment(appointmentId, data) : null, [appointmentId, data]);
+  const cached = uid && scope && !hasSnapshot
+    ? getCachedAgenda<AgendaAppointment>(uid, scope)?.find((item) => item.id === appointmentId && item.source === 'appointment')
     : null;
-  const appointment = data ? mapAppointment(appointmentId, data) : loading ? cached : null;
+  const denied = Boolean(syncError && 'code' in syncError && (syncError.code === 'permission-denied' || syncError.code === 'unauthenticated'));
+  const appointment = denied ? null : synced ?? cached;
+  const agendaHref = appointment ? `/schedule?date=${getScheduleDateKey(appointment.data)}` : '/schedule';
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState('');
   const pending = useRef(false);
 
+  useEffect(() => {
+    if (!uid || !scope || pendingWrites) return;
+    if (denied || (hasSnapshot && !syncError)) reconcileCachedAppointment(uid, scope, appointmentId, synced);
+  }, [uid, scope, appointmentId, denied, hasSnapshot, pendingWrites, syncError, synced]);
+
   const waitingForPersonal = appointment?.requestedByStudent && appointment.status === 'agendado';
   const canConfirm = appointment?.status === 'agendado' && (!waitingForPersonal || role === 'admin' || appointment.personalId === user?.uid);
   const canCancel = appointment?.status === 'agendado' || appointment?.status === 'confirmado';
+  const canChange = Boolean(synced && online && !pendingWrites && !syncError);
   const status = appointment && (waitingForPersonal ? 'Aguardando confirmação do personal' : getAppointmentStatusLabel(appointment.status));
 
   const saveStatus = async (next: 'confirmado' | 'cancelado') => {
-    if (!data || !appointment || pending.current || syncError) return;
+    if (!canChange || !synced || pending.current) return;
     if (next === 'cancelado' && !window.confirm('Cancelar este compromisso?')) return;
     pending.current = true;
     setSaving(true);
     setActionError('');
     try {
-      const result = await changeAppointmentStatus(appointment.id, appointment.status, next);
+      const result = await changeAppointmentStatus(synced.id, synced.status, next);
       if (result.error) setActionError(result.error);
     } finally {
       pending.current = false;
@@ -55,11 +70,17 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
   return (
     <PageShell
       title={appointment?.servico || (appointment ? getAppointmentTypeLabel(appointment.tipo) : 'Compromisso')}
-      breadcrumbs={[{ label: 'Agenda', href: '/schedule' }]}
+      breadcrumbs={[{ label: 'Agenda', href: agendaHref }]}
     >
       {loading && !appointment && <p className="subtle" role="status">Buscando compromisso…</p>}
-      {syncError && <p className="card" role="alert">Não foi possível atualizar o compromisso.</p>}
-      {!loading && !syncError && !appointment && <p className="card">Compromisso indisponível.</p>}
+      {(syncError || !online) && (
+        <div className={`card ${styles.detail}`} role="status">
+          <p>{!online ? 'Sem conexão para atualizar o compromisso.' : 'Não foi possível atualizar o compromisso.'}
+            {appointment && ' Mostrando o último horário disponível.'}</p>
+          <div><button className="button secondary" type="button" onClick={refresh}>Tentar novamente</button></div>
+        </div>
+      )}
+      {!loading && !syncError && online && !appointment && <p className="card">Compromisso indisponível.</p>}
       {appointment && (
         <section className={`card ${styles.detail}`}>
           <p className={styles.status} role="status">{status}</p>
@@ -76,8 +97,8 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
           {actionError && <p role="alert">{actionError}</p>}
           {(canConfirm || canCancel) && (
             <div className={styles.actions}>
-              {canConfirm && <button className="button" type="button" onClick={() => void saveStatus('confirmado')} disabled={!data || saving || Boolean(syncError)}>Confirmar horário</button>}
-              {canCancel && <button className="button secondary" type="button" onClick={() => void saveStatus('cancelado')} disabled={!data || saving || Boolean(syncError)}>Cancelar compromisso</button>}
+              {canConfirm && <button className="button" type="button" onClick={() => void saveStatus('confirmado')} disabled={!canChange || saving}>Confirmar horário</button>}
+              {canCancel && <button className="button secondary" type="button" onClick={() => void saveStatus('cancelado')} disabled={!canChange || saving}>Cancelar compromisso</button>}
             </div>
           )}
         </section>

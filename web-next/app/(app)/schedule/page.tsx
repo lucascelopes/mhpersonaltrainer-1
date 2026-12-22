@@ -8,9 +8,9 @@ import { fetchUserWorkouts } from '@/lib/services/workouts';
 import { fetchEvaluations, fetchEvaluationsForStudents, getEvaluationTypeLabel } from '@/lib/services/evaluations';
 import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
 import { useAuth } from '@/lib/auth';
-import { clearAgendaCache, getCachedAgenda, rememberAgenda } from '@/lib/agendaCache';
+import { clearAgendaCache, getAgendaScope, getCachedAgenda, rememberAgenda } from '@/lib/agendaCache';
 import { getCachedPersonalStudents } from '@/lib/personalStudentsCache';
-import { parseScheduleDate } from '@/lib/scheduleDate';
+import { getScheduleDateKey as getDateKey, parseScheduleDate } from '@/lib/scheduleDate';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { Appointment, AppointmentStatus, AppointmentType } from '@/lib/types/scheduling';
@@ -146,11 +146,6 @@ const sortAgendaItems = (items: AgendaItem[]) =>
     return (a.horaInicio || '').localeCompare(b.horaInicio || '');
   });
 
-const getDateKey = (date: Date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-    date.getDate()
-  ).padStart(2, '0')}`;
-
 const isSameDay = (a: Date, b: Date) =>
   a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
 
@@ -240,7 +235,7 @@ export default function SchedulePage() {
   const dateParam = searchParams.get('date');
   const uid = user?.uid || '';
   const scopedUserId = isPersonal ? uid : userId;
-  const agendaScope = isAdmin ? (scopedUserId ? `admin:${scopedUserId}` : '') : role;
+  const agendaScope = getAgendaScope(role, scopedUserId);
   const scopeKey = `${uid}:${agendaScope || ''}`;
   const cached = useMemo(() => uid && agendaScope ? getCachedAgenda<AgendaItem>(uid, agendaScope) : null, [uid, agendaScope]);
   const studentFilter = useMemo(() => scopedUserId
@@ -378,10 +373,12 @@ export default function SchedulePage() {
   }, [cachedExtras, isPersonal, scopedUserId, scopeKey]);
 
   useEffect(() => {
-    if (uid && agendaScope && !appointmentsLoading && !appointmentsError && !hydrating && !extraError) {
-      rememberAgenda(uid, agendaScope, agendaItems);
-    }
-  }, [uid, agendaScope, appointmentsLoading, appointmentsError, hydrating, extraError, agendaItems]);
+    if (!uid || !agendaScope || appointmentsLoading || appointmentsError) return;
+    const complete = extraSnapshot?.scope === scopeKey && !hydrating && !extraError;
+    const supplement = complete ? extraItems :
+      (getCachedAgenda<AgendaItem>(uid, agendaScope) || []).filter((item) => item.source !== 'appointment');
+    rememberAgenda(uid, agendaScope, [...baseItems, ...supplement]);
+  }, [uid, agendaScope, scopeKey, appointmentsLoading, appointmentsError, hydrating, extraError, baseItems, extraItems, extraSnapshot]);
 
   useEffect(() => {
     if (viewMode === 'month') {
