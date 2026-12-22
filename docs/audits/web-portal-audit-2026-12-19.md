@@ -405,6 +405,8 @@ Em Criar treino, cada destinatário do rascunho tem um identificador de gravaç�
 
 No editor de treinos existentes, o personal confirmou uma edição após reconectar, com o texto preservado durante a falha e sem perder o foco ao digitar o nome do exercício. No Chromium a 390 px, o administrador tentou gravar uma rotina geral que o cenário removeu do Firebase local. A tela preservou a edição e só confirmou o sucesso depois que a rotina foi restaurada e o envio foi repetido. O teste também verificou que tentar excluir sem conexão manteve a ficha aberta e que a exclusão confirmada pelo Firebase voltou à lista. As contas e os treinos usados eram fictícios.
 
+Os botões Subir e Descer permitem reordenar os exercícios no celular. A ordem preserva séries, foto, vídeo, GIF e identificadores das linhas existentes no formato do aplicativo. O teste a 390 px moveu dois exercícios com o mesmo nome e dados diferentes, removeu um deles e adicionou outro pelo catálogo. O aluno abriu a ficha e viu as fotos das duas linhas restantes. O administrador reordenou uma rotina geral e recebeu um aviso ao tentar sobrescrever uma foto alterada depois de abrir o editor. Os dados eram fictícios e a gravação foi conferida no Firebase local.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local

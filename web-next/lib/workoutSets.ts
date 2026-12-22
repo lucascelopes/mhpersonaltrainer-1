@@ -26,8 +26,27 @@ export function summarizeWorkoutSets(sets: WorkoutSet[], key: keyof WorkoutSet) 
 
 type CompatibilityFields = Pick<UserWorkout, 'treino' | 'seriesRep' | 'repeticoes' | 'carga' | 'intervalo' | 'videoUrls'>;
 type NativeExercise = Record<string, unknown> & { nome?: string; exerciseId?: string };
+export type WorkoutExerciseOrder = {
+  originalNames: string[];
+  originalIndexes: Array<number | null>;
+  originalLayout: string;
+};
 const metric = (value: unknown) => (typeof value === 'string' || typeof value === 'number') ? String(value).trim() : '';
 const exerciseKey = (value: unknown) => metric(value).normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+
+export function workoutExerciseLayout(workout: Partial<Pick<UserWorkout,
+  'treino' | 'seriesValues' | 'seriesRep' | 'repeticoes' | 'carga' | 'intervalo' | 'videoUrls' | 'fotoUrls'>>) {
+  return JSON.stringify((workout.treino || []).map((name, index) => [
+    name,
+    metric(workout.seriesRep?.[index]),
+    metric(workout.repeticoes?.[index]),
+    metric(workout.carga?.[index]),
+    metric(workout.intervalo?.[index]),
+    metric(workout.videoUrls?.[index]),
+    metric(workout.fotoUrls?.[index]),
+    (workout.seriesValues?.[index] || []).map((set) => [metric(set.reps), metric(set.load), metric(set.interval)]),
+  ]));
+}
 
 function findNativeExercise(value: unknown, name: string, index: number): NativeExercise | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -63,25 +82,51 @@ export function readAssignedWorkoutSets(workout: CompatibilityFields, web: unkno
   });
 }
 
+export function readAssignedWorkoutMedia(workout: Pick<UserWorkout, 'treino' | 'videoUrls' | 'fotoUrls'>, native: unknown) {
+  if (!Array.isArray(native)) return { videoUrls: workout.videoUrls || [], fotoUrls: workout.fotoUrls || [] };
+  const videos: string[] = [];
+  const photos: string[] = [];
+  workout.treino.forEach((name, index) => {
+    const config = findNativeExercise(native, name, index);
+    videos.push(metric(workout.videoUrls?.[index]) || metric(config?.videoUrl));
+    photos.push(metric(workout.fotoUrls?.[index]) || metric(config?.fotoDoTreino));
+  });
+  return { videoUrls: videos, fotoUrls: photos };
+}
+
 export function serializeNativeWorkoutExercises(
   workoutId: string,
   workout: CompatibilityFields,
   values: WorkoutSet[][],
   existing?: unknown,
+  order?: WorkoutExerciseOrder,
 ) {
+  const previous = workout.treino.map((name, index) => {
+    if (!order) return findNativeExercise(existing, name, index);
+    const originalIndex = order.originalIndexes[index];
+    return originalIndex == null ? undefined : findNativeExercise(existing, order.originalNames[originalIndex], originalIndex);
+  });
+  const ids = new Set(previous.map((item) => item?.exerciseId).filter(Boolean));
   return workout.treino.map((nome, index) => {
-    const prior = findNativeExercise(existing, nome, index);
+    const prior = previous[index];
+    let exerciseId = prior?.exerciseId;
+    if (!exerciseId) {
+      exerciseId = `${workoutId}-${index}-${encodeURIComponent(exerciseKey(nome))}`;
+      while (ids.has(exerciseId)) exerciseId += '-new';
+      ids.add(exerciseId);
+    }
     const sets = values[index] ?? [];
     return {
       ...prior,
-      exerciseId: prior?.exerciseId || `${workoutId}-${index}-${encodeURIComponent(exerciseKey(nome))}`,
+      exerciseId,
       nome,
       series: workout.seriesRep?.[index] ?? sets.length,
       repeticoes: workout.repeticoes?.[index] ?? summarizeWorkoutSets(sets, 'reps'),
       carga: workout.carga?.[index] ?? summarizeWorkoutSets(sets, 'load'),
       intervalo: workout.intervalo?.[index] ?? summarizeWorkoutSets(sets, 'interval'),
       videoUrl: workout.videoUrls?.[index] || metric(prior?.videoUrl),
-      seriesDetalhes: sets.map(({ reps, load, interval }) => ({
+      seriesDetalhes: sets.map(({ reps, load, interval }, setIndex) => ({
+        ...(Array.isArray(prior?.seriesDetalhes) ? prior.seriesDetalhes[setIndex] : undefined),
         repeticoes: reps,
         carga: load,
         intervalo: interval,
