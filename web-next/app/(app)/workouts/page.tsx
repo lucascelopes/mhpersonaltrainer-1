@@ -16,6 +16,7 @@ import type { AerobicWorkout, UserWorkout } from '@/lib/types/workout';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useStudentFeedback } from '@/lib/hooks/useStudentFeedback';
 import PersonalWorkoutsDashboard from '@/components/personal/PersonalWorkoutsDashboard';
+import { adminStudentBreadcrumb, readAdminStudentId } from '@/lib/adminStudentScope';
 
 interface WorkoutRow {
   id: string;
@@ -77,11 +78,15 @@ const IconCheck = () => (
 
 export default function WorkoutsPage() {
   const { role, user } = useAuth();
-  const { userId } = useUserScope();
+  const { userId: globalUserId, setUserId } = useUserScope();
   const searchParams = useSearchParams();
   const router = useRouter();
   const isPersonal = role === 'personal' || role === 'professor';
   const isStudent = role === 'aluno';
+  const requestedStudentId = searchParams.get('studentId');
+  const hasAdminScope = role === 'admin' && requestedStudentId !== null;
+  const userId = hasAdminScope ? readAdminStudentId(requestedStudentId) : globalUserId;
+  const adminQuery = hasAdminScope && userId ? `?studentId=${encodeURIComponent(userId)}` : '';
   const publicWorkoutsPath = useMemo(() => (isPersonal || isStudent ? [] : ['treinos']), [isPersonal, isStudent]);
   const publicWorkoutsConstraints = useMemo(() => (isPersonal ? [] : [firestoreHelpers.limit(20)]), [isPersonal]);
   const userWorkoutsPath = useMemo(
@@ -98,7 +103,7 @@ export default function WorkoutsPage() {
   const [studentOffline, setStudentOffline] = useState(false);
   const [studentWorkoutErrors, setStudentWorkoutErrors] = useState<string[]>([]);
   const [workoutsAttempt, setWorkoutsAttempt] = useState(0);
-  const paramStudentId = searchParams.get('studentId') || '';
+  const paramStudentId = requestedStudentId || '';
   const activeStudents = useMemo(
     () => dashboard.alunos.filter((aluno) => aluno.status === 'ativo'),
     [dashboard.alunos]
@@ -110,7 +115,7 @@ export default function WorkoutsPage() {
   const pendingStudentLink = selectedStudent?.vinculoDireto === false;
   const personalList = useAssignedWorkoutList(isPersonal ? user?.uid || '' : '', pendingStudentLink ? '' : effectiveStudentId);
   const visibleStudents = selectedStudent?.status === 'inativo' ? [selectedStudent, ...activeStudents] : activeStudents;
-  const loadingStudents = !dashboard.hasLoadedOnce && !selectedStudent;
+  const loadingStudents = !selectedStudent && (dashboard.loading || !dashboard.hasLoadedOnce);
   const unavailableSelection = Boolean(paramStudentId && !selectedStudent && !loadingStudents && !dashboard.error);
 
   useEffect(() => {
@@ -362,9 +367,12 @@ export default function WorkoutsPage() {
     <PageShell
       title="Treinos"
       description="Organize treinos por aluno, objetivo e periodo."
-      actions={[{ label: 'Criar treino', href: '/workout/create' }]}
+      breadcrumbs={adminQuery ? [adminStudentBreadcrumb(userId)] : undefined}
+      actions={[{ label: 'Criar treino', href: '/workout/create' + adminQuery }]}
     >
-      <UserScopePicker />
+      {hasAdminScope ? (
+        <Link href="/workouts" className="button secondary" onClick={() => setUserId('')}>Trocar aluno</Link>
+      ) : <UserScopePicker />}
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
         <Link href="/workout/categories" className="card">
           <h3>Biblioteca de exercícios</h3>
@@ -376,15 +384,15 @@ export default function WorkoutsPage() {
             <p className="subtle">Escolha uma base editável para criar um treino.</p>
           </Link>
         )}
-        <Link href="/workout/archived" className="card">
+        <Link href={'/workout/archived' + adminQuery} className="card">
           <h3>Treinos arquivados</h3>
           <p className="subtle" style={{ marginTop: 8 }}>Historico completo de ciclos.</p>
         </Link>
-        <Link href="/workout/aerobico" className="card">
+        <Link href={'/workout/aerobico' + adminQuery} className="card">
           <h3>Aerobico</h3>
           <p className="subtle" style={{ marginTop: 8 }}>Planos cardio e resistencia.</p>
         </Link>
-        <Link href="/start-workout" className="card">
+        <Link href={'/start-workout' + adminQuery} className="card">
           <h3>Iniciar treino</h3>
           <p className="subtle" style={{ marginTop: 8 }}>Checklist e timer do treino atual.</p>
         </Link>

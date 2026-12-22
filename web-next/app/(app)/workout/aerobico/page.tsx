@@ -12,20 +12,19 @@ import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions'
 import { getCachedAerobicWorkouts, subscribeAerobicWorkouts } from '@/lib/userWorkoutsCache';
 import type { AerobicWorkout } from '@/lib/types/workout';
 import AerobicEditor from '@/components/workout/AerobicEditor';
+import { readAdminStudentId } from '@/lib/adminStudentScope';
 import styles from './page.module.css';
 
 export default function AerobicoPage() {
   return (
-    <PageShell title="Cárdio" breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}>
-      <Suspense fallback={<p role="status">Buscando rotinas…</p>}>
-        <AerobicContent />
-      </Suspense>
-    </PageShell>
+    <Suspense fallback={<PageShell title="Cárdio"><p role="status">Buscando rotinas…</p></PageShell>}>
+      <AerobicContent />
+    </Suspense>
   );
 }
 
 function AerobicContent() {
-  const { userId } = useUserScope();
+  const { userId, setUserId } = useUserScope();
   const { role, user } = useAuth();
   const params = useSearchParams();
   const isPersonal = role === 'professor' || role === 'personal';
@@ -33,15 +32,20 @@ function AerobicContent() {
   const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '');
   const [editing, setEditing] = useState<{ owner: string; id: string } | null>(null);
   const [notice, setNotice] = useState<{ owner: string; message: string } | null>(null);
-  const selection = params.get('studentId') ?? '';
+  const selection = params.get('studentId');
+  const hasAdminScope = role === 'admin' && selection !== null;
   const selectedStudent = roster.students.find((student) => student.id === selection);
   const pendingStudentLink = selectedStudent?.vinculoDireto === false;
-  const owner = isPersonal ? pendingStudentLink ? '' : selectedStudent?.id || '' : userId;
+  const owner = isPersonal ? pendingStudentLink ? '' : selectedStudent?.id || ''
+    : hasAdminScope ? readAdminStudentId(selection) : userId;
+  const workoutsHref = (hasAdminScope || isPersonal) && owner ? `/workouts?studentId=${encodeURIComponent(owner)}` : '/workouts';
   const requestedRoutine = params.get('rotina') || '';
 
   return (
-    <>
-      <UserScopePicker />
+    <PageShell title="Cárdio" breadcrumbs={[{ label: 'Treinos', href: workoutsHref }]}>
+      {hasAdminScope ? (
+        <Link href="/workout/aerobico" className="button secondary" onClick={() => setUserId('')}>Trocar aluno</Link>
+      ) : <UserScopePicker />}
       {isPersonal && (
         <section className={`card ${styles.selector}`} aria-label="Escolha do aluno">
           <label>Aluno
@@ -88,7 +92,7 @@ function AerobicContent() {
           notice={notice?.owner === owner ? notice.message : ''}
         />
       )}
-    </>
+    </PageShell>
   );
 }
 

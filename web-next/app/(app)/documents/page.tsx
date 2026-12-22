@@ -10,12 +10,13 @@ import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
 import { normalizeDirectorySearch } from '@/lib/adminDirectoryRole';
 import { getDocumentLibraryFilter, rememberDocumentLibraryFilter } from '@/lib/firestoreSnapshotCache';
 import { getEvaluationDate } from '@/lib/evaluationStatus';
+import { adminStudentBreadcrumb } from '@/lib/adminStudentScope';
 import { getDocumentTitle, useDocumentScope, type DocumentRow } from './useDocumentScope';
 import styles from './documentsWorkspace.module.css';
 
 export default function DocumentsPage() {
   const router = useRouter();
-  const { user, userId, isStudent, isPersonal, isAdmin, roster, linkedStudent, scopeQuery, adminTarget, setAdminScope } = useDocumentScope();
+  const { user, userId, isStudent, isPersonal, isAdmin, roster, linkedStudent, scopeQuery, adminTarget, hasAdminScope, setAdminScope } = useDocumentScope();
   const { data, loading, error, online, hasSnapshot, refresh } = useCollectionData<DocumentRow>(userId ? ['users', userId, 'arquivos'] : []);
   const searchId = useId();
   const ownerUid = user?.uid || '';
@@ -46,9 +47,10 @@ export default function DocumentsPage() {
     <PageShell
       title={isStudent ? 'Meus arquivos' : 'Documentos'}
       description={isStudent ? 'Consulte os arquivos compartilhados com você e os que adicionou.' : 'Consulte e envie arquivos para o aluno selecionado.'}
+      breadcrumbs={adminTarget ? [adminStudentBreadcrumb(adminTarget)] : undefined}
     >
       <div className={styles.workspace}>
-        {isAdmin && (adminTarget ? <Link href="/documents" className="button secondary" onClick={() => setAdminScope('')}>Trocar aluno</Link> : <UserScopePicker />)}
+        {isAdmin && (hasAdminScope ? <Link href="/documents" className="button secondary" onClick={() => setAdminScope('')}>Trocar aluno</Link> : <UserScopePicker />)}
         <section className="card">
           <div className={`${styles.toolbar}${isStudent ? ' ' + styles.studentToolbar : ''}`}>
             {isPersonal ? (

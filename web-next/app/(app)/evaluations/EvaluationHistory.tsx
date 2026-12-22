@@ -15,6 +15,7 @@ import {
 } from '@/lib/services/evaluations';
 import { getEvaluationDate, isEvaluationType, resolveEvaluationStatus } from '@/lib/evaluationStatus';
 import { confirmLinkedStudent } from '@/lib/services/firestoreService';
+import { adminStudentBreadcrumb, readAdminStudentId } from '@/lib/adminStudentScope';
 import type { EvaluationType } from '@/lib/types/evaluation';
 import styles from './evaluationMobile.module.css';
 
@@ -79,10 +80,10 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
     });
     return () => { active = false; };
   }, [personalId, requestedStudentId, rosterStudent]);
-  const adminTarget = params.get('studentId')?.trim();
-  const hasAdminTarget = isAdmin && adminTarget && !adminTarget.includes('/');
+  const hasAdminScope = isAdmin && params.has('studentId');
+  const adminTarget = hasAdminScope ? readAdminStudentId(params.get('studentId')) : '';
   const userId = isPersonal ? selectedStudent?.id || ''
-    : hasAdminTarget ? adminTarget : defaultUserId;
+    : hasAdminScope ? adminTarget : defaultUserId;
   const linkScope = canCreate && userId ? `studentId=${encodeURIComponent(userId)}` : '';
   const scopedUrl = (href: string, type?: EvaluationType) => {
     const query = new URLSearchParams(linkScope);
@@ -251,11 +252,14 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
     <PageShell
       title={title}
       description={focus ? 'Acompanhe os registros do aluno selecionado.' : 'Acompanhe o histórico e os resultados dos alunos.'}
-      breadcrumbs={focus ? [{ label: 'Avaliações', href: scopedUrl('/evaluations') }] : undefined}
+      breadcrumbs={[
+        ...(adminTarget ? [adminStudentBreadcrumb(adminTarget)] : []),
+        ...(focus ? [{ label: 'Avaliações', href: scopedUrl('/evaluations') }] : []),
+      ]}
     >
       {canCreate && (
         <div className={styles.historyScope}>
-          {hasAdminTarget
+          {hasAdminScope
             ? <Link href={focus ? `/evaluations/${focus}` : "/evaluations"} className="button secondary">Trocar aluno</Link>
             : <UserScopePicker />}
           {isPersonal && (

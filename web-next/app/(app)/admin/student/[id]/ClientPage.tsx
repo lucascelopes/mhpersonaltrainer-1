@@ -58,6 +58,7 @@ function StudentDetails({ studentId }: { studentId: string }) {
   const joinedAt = data?.alunoDesde || data?.created_time || data?.createdTime;
   const location = [data?.cidade || data?.city || data?.cidadeAtual, data?.estado || data?.uf || data?.state]
     .filter(Boolean).join(' · ');
+  const studentQuery = `?studentId=${encodeURIComponent(studentId)}`;
 
   return (
     <>
@@ -100,9 +101,13 @@ function StudentDetails({ studentId }: { studentId: string }) {
               </span>
             </section>
 
-            <Link className={styles.stateLink} href={`/schedule/create?studentId=${encodeURIComponent(studentId)}`}>
-              Agendar horário
-            </Link>
+            <nav className={styles.shortcuts} aria-label="Acompanhamento do aluno">
+              <Link className="button secondary" href={'/workouts' + studentQuery}>Treinos</Link>
+              <Link className="button secondary" href={'/evaluations' + studentQuery}>Avaliações</Link>
+              <Link className="button secondary" href={'/documents' + studentQuery}>Documentos</Link>
+              <Link className="button secondary" href={'/progress' + studentQuery}>Progresso</Link>
+              <Link className="button secondary" href={'/schedule/create' + studentQuery}>Agendar horário</Link>
+            </nav>
 
             <section className={styles.card} aria-labelledby="registration-title">
               <h3 id="registration-title">Dados de cadastro</h3>

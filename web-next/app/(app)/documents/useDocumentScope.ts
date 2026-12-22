@@ -7,6 +7,7 @@ import { db } from '@/lib/firebaseClient';
 import { useUserScope } from '@/lib/firestoreHooks';
 import { forgetCollection, forgetPersistedCollection, getCachedCollection, getPersistedCollection } from '@/lib/firestoreSnapshotCache';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
+import { readAdminStudentId } from '@/lib/adminStudentScope';
 
 export function useDocumentScope() {
   const { role, user } = useAuth();
@@ -16,17 +17,18 @@ export function useDocumentScope() {
   const isAdmin = role === 'admin';
   const isStudent = role === 'aluno';
   const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '', true);
-  const requestedId = params.get('studentId')?.trim();
+  const explicitId = params.get('studentId');
+  const requestedId = readAdminStudentId(explicitId);
   const linkedStudent = roster.students.find((student) => (student.uid || student.id) === requestedId);
-  const adminTarget = isAdmin && requestedId && !requestedId.includes('/') ? requestedId : '';
-  const storedAdminScope = adminScope.trim();
-  const adminUserId = requestedId === undefined && !storedAdminScope.includes('/') ? storedAdminScope : adminTarget;
+  const adminTarget = isAdmin ? requestedId : '';
+  const adminUserId = explicitId === null ? readAdminStudentId(adminScope) : adminTarget;
   const userId = isPersonal ? linkedStudent?.uid || linkedStudent?.id || ''
     : isAdmin ? adminUserId
     : user?.uid || '';
   const scopeQuery = (isPersonal || isAdmin) && userId ? `?studentId=${encodeURIComponent(userId)}` : '';
 
-  return { userId, user, role, isPersonal, isAdmin, isStudent, roster, linkedStudent, scopeQuery, adminTarget, setAdminScope };
+  return { userId, user, role, isPersonal, isAdmin, isStudent, roster, linkedStudent, scopeQuery, adminTarget,
+    hasAdminScope: isAdmin && explicitId !== null, setAdminScope };
 }
 
 export interface DocumentRow {

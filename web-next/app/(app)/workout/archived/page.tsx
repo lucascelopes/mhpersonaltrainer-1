@@ -9,6 +9,7 @@ import { useUserScope, formatDate } from '@/lib/firestoreHooks';
 import { useAssignedWorkoutList } from '@/lib/hooks/useAssignedWorkoutList';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { useAuth } from '@/lib/auth';
+import { readAdminStudentId } from '@/lib/adminStudentScope';
 import styles from './page.module.css';
 
 export default function ArchivedWorkoutsPage() {
@@ -21,29 +22,34 @@ export default function ArchivedWorkoutsPage() {
 
 function ArchivedWorkouts() {
   const { user, role } = useAuth();
-  const { userId: selectedUserId } = useUserScope();
+  const { userId: selectedUserId, setUserId } = useUserScope();
   const viewerId = user?.uid || '';
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
-  const requestedStudent = useSearchParams().get('studentId') || '';
+  const requestedStudent = useSearchParams().get('studentId');
+  const hasAdminScope = isAdmin && requestedStudent !== null;
   const roster = usePersonalStudentRoster(isPersonal ? viewerId : '');
   const student = requestedStudent
     ? roster.students.find((item) => item.id === requestedStudent || item.uid === requestedStudent)
     : roster.students.find((item) => item.vinculoDireto === true) || roster.students[0];
   const pendingStudentLink = student?.vinculoDireto === false;
-  const userId = isPersonal ? student?.vinculoDireto === true ? student.id : '' : isAdmin ? selectedUserId : role === 'aluno' ? viewerId : '';
+  const userId = isPersonal ? student?.vinculoDireto === true ? student.id : ''
+    : hasAdminScope ? readAdminStudentId(requestedStudent)
+    : isAdmin ? selectedUserId : role === 'aluno' ? viewerId : '';
   const hasTarget = Boolean(viewerId && userId);
   const { workouts: rows, loading, error, offline, retry } = useAssignedWorkoutList(viewerId, userId, true);
 
   const studentQuery = userId && role !== 'aluno' ? `?studentId=${encodeURIComponent(userId)}` : '';
-  const workoutsHref = isPersonal && student ? `/workouts?studentId=${encodeURIComponent(student.id)}` : '/workouts';
+  const workoutsHref = '/workouts' + (isPersonal && student ? `?studentId=${encodeURIComponent(student.id)}` : hasAdminScope ? studentQuery : '');
   return (
     <PageShell
       title="Treinos arquivados"
       description="Consulte rotinas que foram retiradas da lista de treinos ativos."
       breadcrumbs={[{ label: 'Treinos', href: workoutsHref }]}
     >
-      <UserScopePicker />
+      {hasAdminScope ? (
+        <Link href="/workout/archived" className="button secondary" onClick={() => setUserId('')}>Trocar aluno</Link>
+      ) : <UserScopePicker />}
       {isPersonal && (
         <section className={`card ${styles.selector}`}>
           <label htmlFor="archived-student">Aluno</label>
