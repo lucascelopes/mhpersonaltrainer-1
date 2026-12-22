@@ -585,3 +585,8 @@ A exportação estática gerou 110 páginas. O Hosting local conferiu cinco redi
 Cada série tem a ação Duplicar. A cópia vai para o fim do exercício, com a numeração seguinte, e conserva repetições, carga e descanso. No Chromium a 320 px, a cópia da primeira série recebeu foco, foi editada sem alterar a original e voltou após recarregar o rascunho. O teste conferiu o limite de 30 séries, salvou para um aluno fictício, reabriu a edição a 1280 px, duplicou a terceira série e aguardou a confirmação de gravação. O Firestore isolado recebeu as cinco séries nos formatos do portal e do app. O aluno abriu e conferiu as cinco séries no portal a 390 px. As três larguras ficaram sem rolagem lateral.
 
 A prévia `26cd2ed664adb7ba` serviu o mesmo HTML de Criar treino, da ficha e da lista de treinos e os mesmos 35 arquivos JavaScript e CSS da exportação local.
+
+
+O registro de alertas omite os campos opcionais ausentes e usa a conta autenticada. No Chromium a 390 px com Firebase isolado, um aluno e um personal fictícios registraram a mesma mensagem em telas diferentes, e uma rejeição assíncrona gerou um alerta próprio. Repetir imediatamente o mesmo evento na mesma tela não criou uma segunda ocorrência. A mensagem emitida antes do login ficou fora do histórico. O resumo do administrador agrupou a mensagem por rota e mostrou a rota de um alerta legado sem os parâmetros e a âncora do endereço. Os testes usaram alertas fictícios.
+
+A prévia `39927b457189ea58` serviu o mesmo HTML de Admin, Perfil e Treinos e os mesmos 37 arquivos JavaScript e CSS da exportação local.

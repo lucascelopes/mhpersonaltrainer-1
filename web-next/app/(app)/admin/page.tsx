@@ -108,16 +108,19 @@ const buildErrorTitle = (message?: string, code?: string) => {
 };
 
 const extractErrorSource = (row: AppErrorRow) => {
-  if (row.source) return row.source;
-  if (row.url) {
+  const location = typeof row.url === 'string' ? row.url.split(/[?#]/, 1)[0] : '';
+  if (location.startsWith('/')) return location;
+  if (location) {
     try {
-      const parsed = new URL(row.url);
-      return parsed.pathname || row.url;
-    } catch (error) {
-      return row.url;
+      return new URL(location).pathname;
+    } catch {
+      // Older rows may have a source label but no usable route.
     }
   }
-  return 'Sem origem';
+  if (row.source === 'console') return 'Console';
+  if (row.source === 'promise') return 'Operação assíncrona';
+  const source = typeof row.source === 'string' ? row.source.split(/[?#]/, 1)[0] : '';
+  return source || 'Sem origem';
 };
 
 export default function AdminIndexPage() {
@@ -198,9 +201,9 @@ function AdminDashboard() {
       { key: string; message: string; count: number; lastAt: Date | null; source: string }
     >();
     normalizedErrors.forEach((row) => {
-      const key = `${row.code || ''}-${row.message || row.name || ''}`;
-      const existing = map.get(key);
       const source = extractErrorSource(row);
+      const key = JSON.stringify([row.code || '', row.message || row.name || '', source]);
+      const existing = map.get(key);
       if (existing) {
         existing.count += 1;
         if (row.date && (!existing.lastAt || row.date > existing.lastAt)) {
