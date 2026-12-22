@@ -6,8 +6,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAdminDashboardData } from '../../src/hooks/useAdminDashboardData';
+import { directoryProfileLabels } from '../../src/utils/profileRole';
 import type { AdminUserSummary } from '../../src/services/firestoreService';
-import { Card, Loading, Button } from '../../src/components/common';
+import { Card, Button } from '../../src/components/common';
 import { spacing, borderRadius } from '../../src/theme';
 
 export default function AdminDashboardScreen() {
@@ -16,7 +17,7 @@ export default function AdminDashboardScreen() {
 
   const handleRecentUserPress = (user: AdminUserSummary) => {
     if (user.role === 'aluno') {
-      router.push(`/admin/student/${user.id}` as any);
+      router.push({ pathname: '/admin/student/[id]', params: { id: user.id } });
       return;
     }
 
@@ -37,18 +38,10 @@ export default function AdminDashboardScreen() {
     }
 
     showAlert(
-      'Perfil indisponivel',
-      'Ainda nao existe uma tela de visualizacao para perfis admin.'
+      'Perfil indisponível',
+      'Consulte este cadastro na lista de usuários.'
     );
   };
-
-  if (loading && !overview) {
-    return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-        <Loading />
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
@@ -63,9 +56,15 @@ export default function AdminDashboardScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        {loading && !overview && (
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.textSecondary, marginBottom: spacing.md }}>Consultando resumo…</Text>
+        )}
         {error ? (
           <Card style={[styles.errorCard, { backgroundColor: colors.error + '15' }]}>
-            <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
+            <Text accessibilityRole="alert" style={[styles.errorText, { color: colors.error }]}>
+              {error}{overview ? ' Exibindo o último resumo confirmado.' : ''}
+            </Text>
+            <Button title="Tentar novamente" variant="outline" onPress={refresh} disabled={loading} />
           </Card>
         ) : null}
 
@@ -94,6 +93,12 @@ export default function AdminDashboardScreen() {
                 {overview.totalAlunos}
               </Text>
               <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Alunos</Text>
+            </Card>
+            <Card style={[styles.summaryCard, { borderLeftColor: colors.accent1 }]}>
+              <Text style={[styles.summaryValue, { color: colors.accent1 }]}>
+                {overview.totalAcademies}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Academias</Text>
             </Card>
           </View>
         )}
@@ -140,7 +145,7 @@ export default function AdminDashboardScreen() {
                 <View style={styles.recentMeta}>
                   <View style={[styles.roleBadge, { backgroundColor: colors.surface }]}>
                     <Text style={[styles.roleText, { color: colors.textSecondary }]}>
-                      {user.role}
+                      {directoryProfileLabels[user.role]}
                     </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />

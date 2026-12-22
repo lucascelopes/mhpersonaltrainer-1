@@ -37,7 +37,8 @@ import { useDashboardData } from '../../src/hooks/useDashboardData';
 import { useAdminDashboardData } from '../../src/hooks/useAdminDashboardData';
 import { Card, Button, AvatarStack } from '../../src/components/common';
 import { firestoreService, PersonalAccount, PersonalProfile } from '../../src/services/firestoreService';
-import type { AdminUserSummary } from '../../src/services/firestoreService';
+import { directoryProfileLabels } from '../../src/utils/profileRole';
+import type { AdminOverview, AdminUserSummary } from '../../src/services/firestoreService';
 import { getFirebaseDb } from '../../src/services/firebase';
 import { countPendingNotificationsForUser } from '../../src/services/notificationCenter';
 import { setBadgeCount } from '../../src/services/notifications';
@@ -960,6 +961,7 @@ export default function HomeScreen() {
         refreshing={refreshing}
         onRefresh={onRefresh}
         error={adminDashboard.error}
+        loading={adminDashboard.loading}
         overview={adminDashboard.overview}
       />
     );
@@ -2745,11 +2747,12 @@ function PersonalHomeScreen({ padding, refreshing, onRefresh, alunos, stats, err
 }
 
 interface AdminHomeProps extends BaseHomeProps {
-  overview: any;
+  overview: AdminOverview | null;
   error: string | null;
+  loading: boolean;
 }
 
-function AdminHomeScreen({ padding, refreshing, onRefresh, overview, error }: AdminHomeProps) {
+function AdminHomeScreen({ padding, refreshing, onRefresh, overview, error, loading }: AdminHomeProps) {
   const { colors, typography, spacing, borderRadius } = useTheme();
 
   const quickActions = [
@@ -2761,7 +2764,7 @@ function AdminHomeScreen({ padding, refreshing, onRefresh, overview, error }: Ad
 
   const handleRecentUserPress = (user: AdminUserSummary) => {
     if (user.role === 'aluno') {
-      router.push(`/admin/student/${user.id}` as any);
+      router.push({ pathname: '/admin/student/[id]', params: { id: user.id } });
       return;
     }
 
@@ -2782,8 +2785,8 @@ function AdminHomeScreen({ padding, refreshing, onRefresh, overview, error }: Ad
     }
 
     showAlert(
-      'Perfil indisponivel',
-      'Ainda nao existe uma tela de visualizacao para perfis admin.'
+      'Perfil indisponível',
+      'Consulte este cadastro na lista de usuários.'
     );
   };
 
@@ -2808,41 +2811,54 @@ function AdminHomeScreen({ padding, refreshing, onRefresh, overview, error }: Ad
 
       {error && (
         <View style={[styles.errorBanner, { backgroundColor: colors.error + '20', margin: padding, padding: spacing.md, borderRadius: borderRadius.md }]}>
-          <Text style={[{ color: colors.error }, typography.bodySmall]}>{error}</Text>
+          <Text accessibilityRole="alert" style={[{ color: colors.error }, typography.bodySmall]}>
+            {error}{overview ? ' Exibindo o último resumo confirmado.' : ''}
+          </Text>
         </View>
       )}
 
-      <View style={[styles.section, { paddingHorizontal: padding }]}>
-        <Text style={[{ color: colors.primaryText, marginBottom: spacing.md }, typography.titleLarge]}>
-          Resumo
-        </Text>
-        <View style={[styles.actionsGrid, { gap: spacing.md }]}>
-          <Card style={{ width: '48%' }}>
-            <Text style={[styles.summaryValue, { color: colors.primary }]}>
-              {overview?.totalUsers ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Usuarios</Text>
-          </Card>
-          <Card style={{ width: '48%' }}>
-            <Text style={[styles.summaryValue, { color: colors.tertiary }]}>
-              {overview?.totalAlunos ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Alunos</Text>
-          </Card>
-          <Card style={{ width: '48%' }}>
-            <Text style={[styles.summaryValue, { color: colors.success }]}>
-              {overview?.totalPersonals ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Personals</Text>
-          </Card>
-          <Card style={{ width: '48%' }}>
-            <Text style={[styles.summaryValue, { color: colors.warning }]}>
-              {overview?.totalAdmins ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Admins</Text>
-          </Card>
+      {loading && !overview && (
+        <Text accessibilityLiveRegion="polite" style={{ color: colors.secondaryText, marginHorizontal: padding }}>Consultando resumo…</Text>
+      )}
+      {overview && (
+        <View style={[styles.section, { paddingHorizontal: padding }]}>
+          <Text style={[{ color: colors.primaryText, marginBottom: spacing.md }, typography.titleLarge]}>
+            Resumo
+          </Text>
+          <View style={[styles.actionsGrid, { gap: spacing.md }]}>
+            <Card style={{ width: '48%' }}>
+              <Text style={[styles.summaryValue, { color: colors.primary }]}>
+                {overview.totalUsers}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Usuários</Text>
+            </Card>
+            <Card style={{ width: '48%' }}>
+              <Text style={[styles.summaryValue, { color: colors.tertiary }]}>
+                {overview.totalAlunos}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Alunos</Text>
+            </Card>
+            <Card style={{ width: '48%' }}>
+              <Text style={[styles.summaryValue, { color: colors.success }]}>
+                {overview.totalPersonals}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Personals</Text>
+            </Card>
+            <Card style={{ width: '48%' }}>
+              <Text style={[styles.summaryValue, { color: colors.warning }]}>
+                {overview.totalAdmins}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Admins</Text>
+            </Card>
+            <Card style={{ width: '48%' }}>
+              <Text style={[styles.summaryValue, { color: colors.accent1 }]}>
+                {overview.totalAcademies}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Academias</Text>
+            </Card>
+          </View>
         </View>
-      </View>
+      )}
 
       <View style={[styles.section, { paddingHorizontal: padding }]}>
         <Text style={[{ color: colors.primaryText, marginBottom: spacing.md }, typography.titleLarge]}>
@@ -2875,7 +2891,7 @@ function AdminHomeScreen({ padding, refreshing, onRefresh, overview, error }: Ad
 
       <View style={[styles.section, { paddingHorizontal: padding, paddingBottom: spacing['3xl'] }]}>
         <Text style={[{ color: colors.primaryText, marginBottom: spacing.md }, typography.titleLarge]}>
-          Usuarios recentes
+          Usuários recentes
         </Text>
         {overview?.recentUsers?.length ? (
           overview.recentUsers.slice(0, 6).map((user: AdminUserSummary) => (
@@ -2891,7 +2907,7 @@ function AdminHomeScreen({ padding, refreshing, onRefresh, overview, error }: Ad
                 </View>
                 <View style={styles.recentUserRight}>
                   <View style={styles.recentUserMeta}>
-                    <Text style={[{ color: colors.secondaryText }, typography.labelSmall]}>{user.role}</Text>
+                    <Text style={[{ color: colors.secondaryText }, typography.labelSmall]}>{directoryProfileLabels[user.role]}</Text>
                     {user.createdAt && (
                       <Text style={[{ color: colors.secondaryText }, typography.labelSmall]}>
                         {format(user.createdAt, 'dd/MM/yyyy', { locale: ptBR })}
@@ -2903,14 +2919,14 @@ function AdminHomeScreen({ padding, refreshing, onRefresh, overview, error }: Ad
               </View>
             </Card>
           ))
-        ) : (
+        ) : overview ? (
           <View style={[styles.emptyState, { backgroundColor: colors.secondaryBackground, borderRadius: borderRadius.lg, padding: spacing.xl }]}>
             <Ionicons name="people-outline" size={48} color={colors.secondaryText} />
             <Text style={[{ color: colors.secondaryText, marginTop: spacing.md, textAlign: 'center' }, typography.bodyMedium]}>
-              Nenhum usuário encontrado.
+              Nenhum usuário recente encontrado.
             </Text>
           </View>
-        )}
+        ) : null}
       </View>
     </ScrollView>
   );

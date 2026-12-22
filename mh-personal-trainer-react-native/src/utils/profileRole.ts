@@ -35,10 +35,23 @@ export function classifyPersonalProfile(data: Record<string, unknown>): Personal
 export const isEnabledProfileFlag = (value: unknown) =>
   value === true || value === 'true' || value === 1;
 
-export function isStudentDirectoryProfile(data: Record<string, unknown>): boolean {
+export type DirectoryProfileRole = 'admin' | 'academy' | 'personal' | 'aluno';
+
+export const directoryProfileLabels: Record<DirectoryProfileRole, string> = {
+  admin: 'Administrador',
+  academy: 'Academia',
+  personal: 'Personal',
+  aluno: 'Aluno',
+};
+
+export function getDirectoryProfileRole(data: Record<string, unknown>): DirectoryProfileRole {
   const accountType = String(data.accountType ?? '').trim().toLowerCase();
-  return !isEnabledProfileFlag(data.admin) &&
-    !isEnabledProfileFlag(data.academyAccount) &&
-    !['admin', 'academy', 'academia'].includes(accountType) &&
-    classifyPersonalProfile(data) !== 'personal';
+  if (isEnabledProfileFlag(data.admin) || accountType === 'admin') return 'admin';
+  if (isEnabledProfileFlag(data.academyAccount) || accountType === 'academy' || accountType === 'academia') {
+    return 'academy';
+  }
+  return classifyPersonalProfile(data) === 'personal' ? 'personal' : 'aluno';
 }
+
+export const isStudentDirectoryProfile = (data: Record<string, unknown>): boolean =>
+  getDirectoryProfileRole(data) === 'aluno';
