@@ -80,6 +80,7 @@ export const useCollectionData = <T extends DocumentData>(
     loading: boolean;
     error: Error | null;
     pendingWrites?: boolean;
+    confirmedRevision?: number;
   };
   const [result, setResult] = useState<CollectionResult>(() => {
     const cached = currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
@@ -97,7 +98,7 @@ export const useCollectionData = <T extends DocumentData>(
     const cached = (getCachedCollection(ownerUid, currentQuery) ||
       (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null;
     setResult((current) => current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery)
-      ? { ...current, loading: current.data === null, error: null }
+      ? { ...current, loading: current.data === null, error: null, confirmedRevision: undefined }
       : { ownerUid, query: currentQuery, data: cached, loading: cached === null, error: null });
 
     const unsubscribe = onSnapshot(
@@ -106,7 +107,13 @@ export const useCollectionData = <T extends DocumentData>(
       (snapshot) => {
         if (!active) return;
         // SDK cache entries can form a partial list. Keep the last scoped, server-backed snapshot.
-        if (snapshot.metadata.fromCache || (feedbackHistory && snapshot.metadata.hasPendingWrites)) return;
+        if (snapshot.metadata.fromCache) {
+          setResult((current) => current.confirmedRevision === undefined ? current : {
+            ...current, confirmedRevision: undefined,
+          });
+          return;
+        }
+        if (feedbackHistory && snapshot.metadata.hasPendingWrites) return;
         // Links to editable records must use the actual Firestore document ID.
         const items = snapshot.docs.map((docSnap) => useDocumentId
           ? { ...docSnap.data(), id: docSnap.id }
@@ -116,7 +123,11 @@ export const useCollectionData = <T extends DocumentData>(
           rememberCollection(ownerUid, currentQuery, items);
           if (constraints.length === 0) rememberPersistedCollection(ownerUid, persistedPath, items);
         }
-        setResult({ ownerUid, query: currentQuery, data: items, loading: false, error: null, pendingWrites: snapshot.metadata.hasPendingWrites });
+        setResult({
+          ownerUid, query: currentQuery, data: items, loading: false, error: null,
+          pendingWrites: snapshot.metadata.hasPendingWrites,
+          confirmedRevision: snapshot.metadata.hasPendingWrites ? undefined : revision,
+        });
       },
       (err) => {
         if (!active) return;
@@ -151,6 +162,7 @@ export const useCollectionData = <T extends DocumentData>(
   return {
     data: data || EMPTY_COLLECTION_ROWS,
     hasSnapshot: data !== null,
+    serverConfirmed: online && isCurrentPath && result.confirmedRevision === revision,
     pendingWrites: isCurrentPath && Boolean(result.pendingWrites),
     loading: waiting && online,
     online,

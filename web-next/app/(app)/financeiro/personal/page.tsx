@@ -71,9 +71,18 @@ export default function FinanceiroPersonalPage() {
     setNotice(null);
   };
   const currentNotice = notice?.studentId === targetUserId ? notice : null;
-  const { data, loading: paymentsLoading, error: paymentsError, online: paymentsOnline, hasSnapshot: showPaymentTotals, refresh: refreshPayments } = useCollectionData<PaymentRow>(
+  const { data, loading: paymentsLoading, error: paymentsError, online: paymentsOnline, hasSnapshot: showPaymentTotals, serverConfirmed: paymentsConfirmed, refresh: refreshPayments } = useCollectionData<PaymentRow>(
     targetUserId ? ['users', targetUserId, 'pagamentos'] : []
   );
+
+  const paymentsDenied = Boolean(paymentsError && 'code' in paymentsError &&
+    ['permission-denied', 'unauthenticated'].includes(String(paymentsError.code)));
+
+  useEffect(() => {
+    if (!paymentsError || paymentsDenied) return;
+    window.addEventListener('online', refreshPayments);
+    return () => window.removeEventListener('online', refreshPayments);
+  }, [paymentsError, paymentsDenied, refreshPayments]);
 
   const payments = useMemo(() => data.map(normalizeLedgerPayment), [data]);
   const orderedPayments = useMemo(() => {
@@ -461,15 +470,15 @@ export default function FinanceiroPersonalPage() {
                   Ver perfil
                 </Link>
               </div>
-              {paymentsLoading && <p className="subtle" role="status">Buscando cobranças…</p>}
+              {targetUserId && paymentsOnline && !paymentsError && (paymentsLoading || !paymentsConfirmed && !orderedPayments.length) && <p className="subtle" role="status">Buscando cobranças…</p>}
               {(paymentsError || !paymentsOnline) && (
                 <div>
-                  <p className="finance-feedback is-error" role="status">{paymentsOnline ? 'Não foi possível atualizar as cobranças.' : 'Sem conexão para atualizar as cobranças.'}
+                  <p className="finance-feedback is-error" role="status">{!paymentsOnline ? 'Sem conexão para atualizar as cobranças.' : paymentsDenied ? 'Sua conta não tem acesso a estas cobranças.' : 'Não foi possível atualizar as cobranças.'}
                     {orderedPayments.length > 0 && ' Mostrando os dados já disponíveis.'}</p>
-                  <button type="button" className="button secondary" onClick={refreshPayments}>Tentar novamente</button>
+                  {paymentsOnline && !paymentsDenied && <button type="button" className="button secondary" onClick={refreshPayments}>Atualizar cobranças</button>}
                 </div>
               )}
-              {targetUserId && paymentsOnline && !paymentsLoading && !paymentsError && orderedPayments.length === 0 && (
+              {targetUserId && paymentsConfirmed && orderedPayments.length === 0 && (
                 <p className="subtle">Este aluno ainda não tem cobranças.</p>
               )}
               {targetUserId && orderedPayments.length > 0 && (
