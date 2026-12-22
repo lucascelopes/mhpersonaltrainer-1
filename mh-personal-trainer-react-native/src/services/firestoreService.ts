@@ -21,6 +21,7 @@ import {
 import { getFirebaseDb } from './firebase';
 import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
 import { User } from '../types/user';
+import type { UserWorkout } from '../types/workout';
 import { classifyPersonalProfile } from '../utils/profileRole';
 import { OnlineEvaluation, PhysicalTestEvaluation } from '../types/evaluation';
 import { fetchEvaluations } from './evaluations';
@@ -37,6 +38,9 @@ export interface Treino {
   dataCriacao?: Date;
   diasDaSemana?: string[];
   lastCompletedAt?: Date;
+  lastSessionAt?: Date;
+  lastSessionStatus?: UserWorkout['lastSessionStatus'];
+  lastSessionRemainingExercises?: number;
 }
 
 export interface Aluno {
