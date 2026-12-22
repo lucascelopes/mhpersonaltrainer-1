@@ -249,6 +249,8 @@ A recuperação de senha conserva o login de origem e a página que o usuário e
 
 Na criação de compromissos, a conferência de sobreposição aceita horários legados como `9:00` e exige uma leitura online. Em 390 px, aluno, personal e administrador receberam o aviso de conflito para um compromisso confirmado das 9h às 10h e conseguiram salvar em intervalos livres com as contas fictícias. O personal também salvou a partir das 10h, horário adjacente ocupado apenas por um registro cancelado, depois de uma tentativa sem conexão que manteve as observações. Um teste com o SDK confirmou o erro ao consultar sem conexão mesmo após consultar o dia e a recuperação ao reconectar. Ainda não há reserva transacional de horários simultâneos.
 
+Na Agenda do personal, o salvamento para um aluno com vínculo direto confirma somente o cadastro selecionado. No Chromium a 390 px com Firebase local, o compromisso foi salvo antes da liberação da resposta da lista legada. Uma resposta simulada dessa lista permitiu selecionar e salvar um compromisso para um cadastro legado. Ao remover o vínculo direto em um cadastro fictício com o formulário aberto, o portal pediu outra seleção e preservou as observações.
+
 Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite, com contas e dados fictícios. A aplicação usou as regras de Firestore e Storage do repositório.
 
 | Perfil | Fluxo verificado | Resultado |

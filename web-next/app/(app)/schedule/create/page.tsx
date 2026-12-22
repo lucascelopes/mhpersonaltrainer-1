@@ -11,7 +11,7 @@ import { useCollectionData, useUserScope } from '@/lib/firestoreHooks';
 import { clearAgendaCache } from '@/lib/agendaCache';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { createAppointment, fetchAppointmentsByDate, hasAppointmentConflict, getAppointmentTypeLabel } from '@/lib/services/scheduling';
-import { firestoreService } from '@/lib/services/firestoreService';
+import { confirmLinkedStudent, firestoreService } from '@/lib/services/firestoreService';
 import { parseScheduleDate } from '@/lib/scheduleDate';
 import type { AppointmentType } from '@/lib/types/scheduling';
 import styles from './page.module.css';
@@ -178,10 +178,24 @@ export default function ScheduleCreatePage() {
       let studentName = isStudent ? user.displayName : rosterStudent?.nome || 'Aluno';
       let personalName = isStudent ? linkedPersonalName : user.displayName;
       if (isPersonal) {
-        const currentStudents = await firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true });
-        const student = currentStudents.find((item) => (item.uid || item.id) === studentId);
+        let student: { nome: string } | null | undefined;
+        try {
+          if (rosterStudent?.vinculoDireto) {
+            student = await confirmLinkedStudent(user.uid, studentId);
+          } else {
+            // Older rosters can contain students linked only through the professional's invite code.
+            const students = await firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true });
+            student = students.find((item) => (item.uid || item.id) === studentId);
+          }
+        } catch (lookupError) {
+          if ((lookupError as { code?: string })?.code !== 'permission-denied') {
+            setError('Não foi possível confirmar o vínculo agora. Os dados do formulário foram mantidos.');
+            return;
+          }
+        }
         if (!student) {
           roster.retry();
+          setStudentInput('');
           setError('Esse aluno não está mais vinculado à sua conta.');
           return;
         }
@@ -277,6 +291,9 @@ export default function ScheduleCreatePage() {
               </label>
               {roster.error && <p role="status">{roster.error} <button type="button" className="button secondary" onClick={roster.retry}>Atualizar lista</button></p>}
               {roster.loading && !roster.students.length && <p role="status">Buscando alunos…</p>}
+              {!roster.loading && !roster.error && !roster.students.length && (
+                <p>Nenhum aluno vinculado. <Link href="/students#convite">Ver convites em Alunos</Link></p>
+              )}
             </div>
           )}
           {isAdmin && (
