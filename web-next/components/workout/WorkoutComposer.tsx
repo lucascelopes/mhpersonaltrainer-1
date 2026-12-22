@@ -17,6 +17,15 @@ export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { ex
   const values = getEditableWorkoutSets(exercise.seriesValues, exercise.sets, defaults);
   const count = values.length;
   const lastSet = values.at(-1) || defaults;
+  const duplicatedSet = useRef<number | null>(null);
+  const lastRepetitions = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (duplicatedSet.current !== count) return;
+    duplicatedSet.current = null;
+    lastRepetitions.current?.focus();
+  }, [count]);
+
   const commit = (next: WorkoutSet[]) => onChange({
     ...exercise,
     sets: String(next.length),
@@ -31,6 +40,12 @@ export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { ex
   const resize = (nextCount: number) => {
     if (nextCount === count) return;
     commit(Array.from({ length: nextCount }, (_, index) => values[index] || { ...lastSet }));
+  };
+
+  const duplicate = (index: number) => {
+    if (count >= 30) return;
+    duplicatedSet.current = count + 1;
+    commit([...values, { ...values[index] }]);
   };
 
   return <div className={styles.seriesEditor} role="group" aria-label={`Séries de ${exercise.name}`}>
@@ -49,11 +64,21 @@ export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { ex
     {values.map((series, index) => (
       <div className={styles.seriesRow} key={index}>
         <strong className={styles.seriesNumber}>Série {index + 1}</strong>
+        <button
+          type="button"
+          className={styles.duplicateSeries}
+          aria-label={`Duplicar série ${index + 1}`}
+          disabled={count >= 30}
+          onClick={() => duplicate(index)}
+        >
+          Duplicar
+        </button>
         <div className={styles.metrics}>
           {(['reps', 'load', 'interval'] as const).map((field) => (
             <label key={field}>
               {field === 'reps' ? 'Repetições' : field === 'load' ? 'Carga' : 'Descanso (s)'}
               <input
+                ref={field === 'reps' && index === count - 1 ? lastRepetitions : undefined}
                 value={series[field]}
                 aria-label={`Série ${index + 1}: ${field === 'reps' ? 'repetições' : field === 'load' ? 'carga' : 'descanso em segundos'}`}
                 inputMode={field === 'interval' ? 'numeric' : field === 'load' ? 'decimal' : 'text'}
