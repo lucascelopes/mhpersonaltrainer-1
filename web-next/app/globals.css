@@ -31680,9 +31680,21 @@
     flex-wrap: wrap;
   }
 
-  .notifications-admin-form {
+  .notifications-admin-form,
+  .notifications-admin-fields {
     display: grid;
     gap: 16px;
+  }
+
+  .notifications-admin-fields {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-inline-size: 0;
+  }
+
+  .notifications-admin-review {
+    overflow-wrap: anywhere;
   }
 
   .notifications-admin-row {

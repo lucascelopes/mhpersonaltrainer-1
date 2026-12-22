@@ -9,7 +9,7 @@ import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
 import { isPremiumUserRecord } from '@/lib/services/aiAccess';
 import { createNotification } from '@/lib/services/notificationCenter';
-import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDocFromServer, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebaseClient';
 
 interface NotificationRow {
@@ -52,14 +52,6 @@ interface AssistantSettingsDoc {
   assistantEngine?: string;
   smartState?: AssistantSmartState;
 }
-
-const audienceOptions = [
-  { value: 'Todos', label: 'Todos' },
-  { value: 'Alunos', label: 'Alunos' },
-  { value: 'Personals', label: 'Personals' },
-  { value: 'Academias', label: 'Academias' },
-  { value: 'Direto', label: 'Direto' },
-];
 
 const campaignOptions = [
   { value: 'Sistema', label: 'Sistema' },
@@ -127,6 +119,7 @@ const assistantDrafts: AssistantDraft[] = [
 ];
 
 type TableScope = 'all' | 'broadcast' | 'direct';
+type NotificationRecipient = { kind: 'all' } | { kind: 'user'; uid: string; name: string; email: string };
 
 export default function AdminNotificationsPage() {
   return (
@@ -142,14 +135,15 @@ function NotificationComposer() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
   const linkedUserId = searchParams.get('userId')?.trim() || '';
-  const { data, loading } = useCollectionData<NotificationRow>(['notificacao']);
+  const { data, loading, error: historyError } = useCollectionData<NotificationRow>(['notificacao']);
   const [titulo, setTitulo] = useState('');
   const [descricao, setDescricao] = useState('');
   const [para, setPara] = useState(linkedUserId);
   const [paraTodos, setParaTodos] = useState(false);
-  const [publico, setPublico] = useState('Direto');
   const [tipo, setTipo] = useState('Sistema');
   const [saving, setSaving] = useState(false);
+  const [review, setReview] = useState<NotificationRecipient | null>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
   const sending = useRef(false);
   const [sendFeedback, setSendFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [search, setSearch] = useState('');
@@ -189,9 +183,13 @@ function NotificationComposer() {
   useEffect(() => {
     setPara(linkedUserId);
     setParaTodos(false);
-    setPublico('Direto');
+    setReview(null);
     setSendFeedback(null);
   }, [linkedUserId]);
+
+  useEffect(() => {
+    if (review) reviewHeading.current?.focus();
+  }, [review]);
 
   useEffect(() => {
     if (!assistantEnabled) {
@@ -247,12 +245,6 @@ function NotificationComposer() {
       setAssistantSmart(false);
     }
   }, [assistantSmart, hasPremium]);
-
-  useEffect(() => {
-    if (paraTodos && publico === 'Direto') {
-      setPublico('Todos');
-    }
-  }, [paraTodos, publico]);
 
   const recentCutoff = useMemo(() => {
     const date = new Date();
@@ -316,10 +308,11 @@ function NotificationComposer() {
   }, [sortedRows, search, tableScope]);
 
   const handleApplyDraft = (draft: AssistantDraft) => {
+    if (review || sending.current) return;
     setTitulo(draft.titulo);
     setDescricao(draft.descricao);
-    setPublico(draft.publico);
     setTipo(draft.tipo);
+    setSendFeedback(null);
   };
 
   const handleAssistantEnabledChange = (checked: boolean) => {
@@ -332,20 +325,13 @@ function NotificationComposer() {
     setAssistantSmart(checked);
   };
 
-  const handlePublicoChange = (value: string) => {
-    setPublico(value);
-    if (value === 'Direto') {
-      setParaTodos(false);
-    }
-  };
-
   const handleClear = () => {
     setTitulo('');
     setDescricao('');
     setPara(linkedUserId);
     setParaTodos(false);
-    setPublico('Direto');
     setTipo('Sistema');
+    setReview(null);
     setSendFeedback(null);
   };
 
@@ -376,26 +362,60 @@ function NotificationComposer() {
   const nextAutoAt = toDate(smartState?.nextRunAt);
   const lastAutoAt = toDate(smartState?.lastSentAt);
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleReview = async (event: FormEvent) => {
     event.preventDefault();
-    if (!hasPremium || sending.current) return;
+    if (!hasPremium || sending.current || review) return;
     if (!titulo.trim() || !descricao.trim() || (!paraTodos && !para.trim())) return;
+    setSendFeedback(null);
+    if (paraTodos) {
+      setReview({ kind: 'all' });
+      return;
+    }
+    const uid = para.trim();
+    if (uid.includes('/') || uid === '.' || uid === '..') {
+      setSendFeedback({ text: 'Informe um UID de usuário válido.', error: true });
+      return;
+    }
+    sending.current = true;
+    setSaving(true);
+    try {
+      const snapshot = await getDocFromServer(doc(db, 'users', uid));
+      const profile = snapshot.data();
+      if (!profile || snapshot.metadata.hasPendingWrites) {
+        setSendFeedback({ text: 'Não foi possível confirmar esse usuário. Confira o UID do destinatário.', error: true });
+        return;
+      }
+      const name = [profile.display_name, profile.displayName].find((value) => typeof value === 'string' && value.trim());
+      const email = typeof profile.email === 'string' ? profile.email.trim() : '';
+      setReview({ kind: 'user', uid, name: name?.trim() || 'Usuário sem nome', email });
+    } catch {
+      setSendFeedback({ text: 'Não foi possível consultar o cadastro agora. O rascunho foi mantido.', error: true });
+    } finally {
+      sending.current = false;
+      setSaving(false);
+    }
+  };
+
+  const handleSend = async () => {
+    if (!hasPremium || sending.current || !review) return;
+    const broadcast = review.kind === 'all';
     sending.current = true;
     setSaving(true);
     setSendFeedback(null);
     try {
+      if (!navigator.onLine) throw new Error('Sem conexão');
       const result = await createNotification({
         titulo: titulo.trim(),
         descricao: descricao.trim(),
-        para: paraTodos ? undefined : para.trim(),
-        paraTodos,
+        para: review.kind === 'user' ? review.uid : undefined,
+        paraTodos: broadcast,
         tipo,
-        publico,
+        publico: broadcast ? 'Todos' : 'Direto',
       });
       if (!result.data || result.error) throw new Error(result.error || 'Envio não registrado');
       handleClear();
       setSendFeedback({
-        text: paraTodos ? 'Comunicado para todos registrado na central.' : 'Notificação individual registrada na central.',
+        text: broadcast ? 'Comunicado para todos registrado na central.' : 'Notificação individual registrada na central.',
         error: false,
       });
     } catch {
@@ -463,12 +483,11 @@ function NotificationComposer() {
                     <h3>Nova notificação</h3>
                   </div>
                 </div>
-                <form className="notifications-admin-form" onSubmit={handleSubmit}>
+                <form className="notifications-admin-form" onSubmit={handleReview}>
                   <fieldset
-                    disabled={!hasPremium || saving}
-                    style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}
+                    className="notifications-admin-fields"
+                    disabled={!hasPremium || saving || review !== null}
                   >
-                  <div className="notifications-admin-row">
                     <label className="notifications-admin-field">
                       Título
                       <input
@@ -479,23 +498,6 @@ function NotificationComposer() {
                         placeholder="Ex: Treino liberado hoje"
                       />
                     </label>
-                    <div className="notifications-admin-field">
-                      <span>Etiqueta do histórico</span>
-                      <div className="notifications-admin-chips" role="group" aria-label="Etiqueta do histórico">
-                        {audienceOptions.map((option) => (
-                          <button
-                            key={option.value}
-                            type="button"
-                            className={`notifications-admin-chip ${publico === option.value ? 'is-active' : ''}`}
-                            aria-pressed={publico === option.value}
-                            onClick={() => handlePublicoChange(option.value)}
-                          >
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
 
                   <label className="notifications-admin-field">
                     Mensagem
@@ -532,10 +534,7 @@ function NotificationComposer() {
                           type="button"
                           className={paraTodos ? 'is-active' : ''}
                           aria-pressed={paraTodos}
-                          onClick={() => {
-                            setParaTodos(true);
-                            if (publico === 'Direto') setPublico('Todos');
-                          }}
+                          onClick={() => setParaTodos(true)}
                         >
                           Para todos
                         </button>
@@ -543,10 +542,7 @@ function NotificationComposer() {
                           type="button"
                           className={!paraTodos ? 'is-active' : ''}
                           aria-pressed={!paraTodos}
-                          onClick={() => {
-                            setParaTodos(false);
-                            setPublico('Direto');
-                          }}
+                          onClick={() => setParaTodos(false)}
                         >
                           Um usuário
                         </button>
@@ -569,9 +565,9 @@ function NotificationComposer() {
                     </span>
                   </label>}
 
-                  <div className="notifications-admin-actions">
+                  {!review && <div className="notifications-admin-actions">
                     <button className="button" type="submit" disabled={saving || !hasPremium || !titulo.trim() || !descricao.trim() || (!paraTodos && !para.trim())}>
-                      {saving ? 'Enviando…' : paraTodos ? 'Enviar para todos' : 'Enviar notificação individual'}
+                      {saving ? 'Conferindo destinatário…' : 'Revisar envio'}
                     </button>
                     <button
                       className="button secondary"
@@ -581,9 +577,28 @@ function NotificationComposer() {
                     >
                       Limpar
                     </button>
-                  </div>
-                  {sendFeedback && <p role={sendFeedback.error ? 'alert' : 'status'}>{sendFeedback.text}</p>}
+                  </div>}
                   </fieldset>
+                  {review && (
+                    <section className="card notifications-admin-review" aria-labelledby="notification-review-heading">
+                      <h4 id="notification-review-heading" tabIndex={-1} ref={reviewHeading}>Confirme o destinatário</h4>
+                      {review.kind === 'all' ? (
+                        <p>Este aviso aparecerá na central de todas as contas.</p>
+                      ) : (
+                        <p><strong>{review.name}</strong> · {review.email || review.uid}</p>
+                      )}
+                      <div className="notifications-admin-actions">
+                        <button className="button" type="button" disabled={saving} onClick={() => void handleSend()}>
+                          {saving ? 'Enviando…' : review.kind === 'all' ? 'Confirmar envio para todos' : 'Confirmar envio individual'}
+                        </button>
+                        <button className="button secondary" type="button" disabled={saving} onClick={() => {
+                          setReview(null);
+                          setSendFeedback(null);
+                        }}>Voltar à edição</button>
+                      </div>
+                    </section>
+                  )}
+                  {sendFeedback && <p role={sendFeedback.error ? 'alert' : 'status'}>{sendFeedback.text}</p>}
                 </form>
               </div>
 
@@ -628,7 +643,8 @@ function NotificationComposer() {
                     </div>
                   </div>
                 </div>
-                <DataTable
+                  {historyError && <p role="alert">Não foi possível atualizar o histórico de envios.</p>}
+                  {(!historyError || filteredRows.length > 0) && <DataTable
                   rows={filteredRows}
                   columns={[
                     {
@@ -637,7 +653,7 @@ function NotificationComposer() {
                       render: (row) => (
                         <div className="notifications-admin-title">
                           <strong>{row.titulo || 'Notificacao'}</strong>
-                          <span>{row.publico || (row.paraTodos ? 'Todos' : 'Direto')}</span>
+                          <span>{row.paraTodos ? 'Para todos' : row.para ? 'Individual' : 'Destinatário indisponível'}</span>
                         </div>
                       ),
                     },
@@ -661,8 +677,8 @@ function NotificationComposer() {
                       render: (row) => formatDate(row.date || row.data),
                     },
                   ]}
-                  emptyMessage={loading ? 'Carregando...' : 'Nenhuma notificacao encontrada.'}
-                />
+                  emptyMessage={loading ? 'Consultando histórico…' : 'Nenhuma notificação encontrada.'}
+                />}
               </div>
             </div>
 
@@ -707,7 +723,7 @@ function NotificationComposer() {
                         type="checkbox"
                         checked={assistantSmart}
                         onChange={(event) => handleAssistantSmartChange(event.target.checked)}
-                        disabled={!assistantEnabled || !hasPremium}
+                        disabled={!assistantEnabled || !hasPremium || saving || review !== null}
                       />
                       <span className="notifications-admin-switch-slider" />
                     </span>
@@ -803,18 +819,15 @@ function NotificationComposer() {
               >
                 <div className="notifications-admin-card-header">
                   <div>
-                    <h3>Preview</h3>
-                    <p className="subtle">Como chega no app.</p>
+                    <h3>Prévia do aviso</h3>
                   </div>
-                  <span className="notifications-admin-pill">Simulacao</span>
                 </div>
                 <div className="notifications-admin-preview-card">
                   <span className="notifications-admin-preview-type">{tipo || 'Sistema'}</span>
-                  <h4>{titulo || 'Titulo da notificacao'}</h4>
-                  <p>{descricao || 'Mensagem principal da notificacao aparece aqui.'}</p>
+                  <h4>{titulo || 'Título da notificação'}</h4>
+                  <p>{descricao || 'Mensagem da notificação'}</p>
                   <div className="notifications-admin-preview-meta">
-                    <span>{publico || 'Todos'}</span>
-                    <span>{paraTodos ? 'Para todos' : 'UID unico'}</span>
+                    <span>{paraTodos ? 'Para todas as contas' : 'Envio individual'}</span>
                   </div>
                 </div>
               </div>

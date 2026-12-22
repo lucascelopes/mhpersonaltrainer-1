@@ -30,6 +30,7 @@ const routes = new Map([
   ['/schedule/create', 'schedule/create.html'],
   ['/schedule/qa-release', 'schedule/placeholder.html'],
   ['/feedbacks', 'feedbacks.html'],
+  ['/notifications/admin', 'notifications/admin.html'],
   ['/documents/view/qa-release', 'documents/view/placeholder.html'],
   ['/chat/qa-release', 'chat/placeholder.html'],
   ['/evaluations/qa-release', 'evaluations/placeholder.html'],

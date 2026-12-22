@@ -253,6 +253,8 @@ Na Agenda do personal, o salvamento para um aluno com vínculo direto confirma s
 
 A lista de alunos percorre as páginas de vínculos diretos e permite usar os resultados confirmados enquanto a consulta continua. No Firebase local, o serviço web obteve 206 vínculos diretos e recebeu alteração no cadastro que fica depois da linha 200. No Chromium a 390 px, Criar treino abriu com esse aluno selecionado enquanto a consulta legada estava retida, sem rolagem lateral. A função de vínculos por código retornou 207 cadastros fictícios, incluindo códigos salvos como número e texto. A publicação da função permanece separada da publicação do portal.
 
+No envio manual de notificações, o administrador revisa o destinatário antes de confirmar. O teste no Chromium a 390 px recusou um UID inexistente, mostrou nome e e-mail da conta válida e manteve o rascunho ao voltar da revisão. No Firebase local, o envio individual confirmado apareceu apenas na central do aluno, e o comunicado geral apareceu também para o personal. Voltar da revisão do comunicado geral não gravou um envio. O teste usou contas fictícias e não incluiu notificações push.
+
 Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite, com contas e dados fictícios. A aplicação usou as regras de Firestore e Storage do repositório.
 
 | Perfil | Fluxo verificado | Resultado |
