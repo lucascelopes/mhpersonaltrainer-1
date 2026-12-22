@@ -18,6 +18,8 @@ interface ToastItem {
   meta?: string;
   tone?: 'info' | 'success' | 'warning';
   critical?: boolean;
+  type?: string;
+  audience?: string;
 }
 
 const MAX_TOASTS = 4;
@@ -43,8 +45,9 @@ const normalizeDate = (value?: any) => {
 export default function ToastCenter() {
   const { user, role } = useAuth();
   const isInbox = usePathname()?.replace(/\/$/, '') === '/notifications';
-  const { data: profile } = useDocumentData<Record<string, unknown>>(user?.uid ? ['users', user.uid] : []);
-  const preferences = useMemo(() => readNotificationPreferences(profile), [profile]);
+  const { data: profile, pendingWrites } = useDocumentData<Record<string, unknown>>(user?.uid ? ['users', user.uid] : []);
+  const preferences = useMemo(() => profile ? readNotificationPreferences(profile) : null, [profile]);
+  const deliveryRef = useRef({ isInbox, preferences });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const timersRef = useRef<Map<string, number>>(new Map());
   const initializedChatRef = useRef(false);
@@ -57,8 +60,13 @@ export default function ToastCenter() {
   const isAdmin = role === 'admin';
 
   useEffect(() => {
-    if (isInbox) setToasts((items) => items.filter((item) => item.critical || !item.id.startsWith('notif-')));
-  }, [isInbox]);
+    deliveryRef.current = { isInbox, preferences: pendingWrites ? deliveryRef.current.preferences : preferences };
+    const saved = deliveryRef.current.preferences;
+    setToasts((items) => items.filter((item) => item.critical || (
+      saved?.notificationsEnabled && allowsNotificationType(saved, item.type, item.audience) &&
+      !isNotificationQuietTime(saved) && (!isInbox || !item.id.startsWith('notif-'))
+    )));
+  }, [isInbox, pendingWrites, preferences]);
 
   const playToastSound = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -147,16 +155,20 @@ export default function ToastCenter() {
       const usedTauri = await tryTauriNotification();
       if (usedTauri) return;
       if (!('Notification' in window)) return;
-      if (Notification.permission === 'granted') {
+      if (Notification.permission !== 'granted') return;
+      try {
         createNotification();
-        return;
-      }
+      } catch { /* Some browsers expose the API without allowing system alerts here. */ }
     })();
 
   }, []);
 
   const pushToast = useCallback((toast: ToastItem) => {
-    if (!toast.critical && (!preferences.notificationsEnabled || isNotificationQuietTime(preferences))) return;
+    const { isInbox, preferences } = deliveryRef.current;
+    if (!toast.critical && (!preferences?.notificationsEnabled || isNotificationQuietTime(preferences) ||
+        !allowsNotificationType(preferences, toast.type, toast.audience))) return;
+    if (preferences?.notificationsPushWeb) showDesktopNotification(toast);
+    if (isInbox && !toast.critical && toast.id.startsWith('notif-')) return;
     setToasts((prev) => {
       const next = [toast, ...prev].slice(0, MAX_TOASTS);
       return next;
@@ -167,8 +179,7 @@ export default function ToastCenter() {
     }, TOAST_TTL);
     timersRef.current.set(toast.id, timeoutId);
     playToastSound();
-    if (preferences.notificationsPushWeb) showDesktopNotification(toast);
-  }, [playToastSound, preferences, showDesktopNotification]);
+  }, [playToastSound, showDesktopNotification]);
 
   useEffect(() => {
     return () => {
@@ -235,10 +246,8 @@ export default function ToastCenter() {
       items.forEach((item) => {
         if (seenNotificationRef.current.has(item.id)) return;
         if (!isNotificationFresh(item)) return;
-        if ((item.publico || '').toLowerCase() === 'chat') return;
         seenNotificationRef.current.add(item.id);
-        if (isInbox && !item.securityEvent) return;
-        if (!item.securityEvent && !allowsNotificationType(preferences, item.tipo)) return;
+        if ((item.publico || '').toLowerCase() === 'chat') return;
         const date = normalizeDate(item.data);
         pushToast({
           id: `notif-${item.id}`,
@@ -247,10 +256,12 @@ export default function ToastCenter() {
           meta: date ? formatTime(date) : undefined,
           tone: 'success',
           critical: item.securityEvent,
+          type: item.tipo,
+          audience: item.publico,
         });
       });
     },
-    [isInbox, preferences, pushToast, user?.uid]
+    [pushToast, user?.uid]
   );
 
   useEffect(() => {
