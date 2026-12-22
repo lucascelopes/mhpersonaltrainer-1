@@ -102,9 +102,9 @@ export default function AerobicoScreen() {
             ? router.push(
                 `/workout/aerobico-create?studentId=${selectedStudentId ?? ''}&workoutId=${item.id}`
               )
-            : null
+            : router.push({ pathname: '/workout/aerobico-detail', params: { id: item.id } })
         }
-        activeOpacity={isPersonal ? 0.8 : 1}
+        activeOpacity={0.8}
       >
         <View style={styles.cardHeader}>
           <Ionicons name="bicycle-outline" size={22} color={colors.success} />

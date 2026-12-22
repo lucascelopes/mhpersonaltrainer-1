@@ -642,29 +642,47 @@ export async function fetchAerobicWorkoutById(
     const ref = doc(db, 'users', userId, 'treinoaerobico', workoutId);
     const snapshot = await getDoc(ref);
     if (!snapshot.exists()) {
-      return { data: null, error: 'Treino aer?bico n?o encontrado.' };
+      return { data: null, error: 'Treino aeróbico não encontrado.' };
     }
-    const data = snapshot.data();
-    const items = normalizeAerobicItems(data);
-    const treinos = items.map((item) => item.nome);
-    return {
-      data: {
-        id: snapshot.id,
-        items,
-        treinos,
-        treino: typeof data.treino === 'string' ? data.treino : treinos[0] || '',
-        aquecimento: data.aquecimento,
-        voltaacalma: data.voltaacalma,
-        observacoes: data.observacoes,
-        data: coerceDate(data.data),
-        createdAt: data.createdAt?.toDate?.(),
-        updatedAt: data.updatedAt?.toDate?.(),
-      },
-      error: null,
-    };
+    return { data: mapAerobicWorkoutDetail(snapshot.id, snapshot.data()), error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }
+}
+
+function mapAerobicWorkoutDetail(id: string, data: DocumentData): AerobicWorkout {
+  const items = normalizeAerobicItems(data);
+  const treinos = items.map((item) => item.nome);
+  return {
+    id,
+    items,
+    treinos,
+    treino: typeof data.treino === 'string' ? data.treino : treinos[0] || '',
+    aquecimento: data.aquecimento,
+    voltaacalma: data.voltaacalma,
+    observacoes: data.observacoes,
+    data: coerceDate(data.data),
+    createdAt: data.createdAt?.toDate?.(),
+    updatedAt: data.updatedAt?.toDate?.(),
+  };
+}
+
+export function listenToAerobicWorkout(
+  userId: string,
+  workoutId: string,
+  onWorkout: (workout: AerobicWorkout | null) => void,
+  onError: (error: Error) => void,
+) {
+  return onSnapshot(
+    doc(db, 'users', userId, 'treinoaerobico', workoutId),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+        onWorkout(snapshot.exists() ? mapAerobicWorkoutDetail(snapshot.id, snapshot.data()) : null);
+      }
+    },
+    onError,
+  );
 }
 
 

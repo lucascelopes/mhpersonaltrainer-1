@@ -36,7 +36,7 @@ async function waitForRows(read, predicate) {
   assert.fail('The workout listener did not receive the expected server update.');
 }
 
-test('keeps sets, execution status and archived workouts consistent between web and mobile', {
+test('keeps assigned strength and cardio workouts consistent between web and mobile', {
   skip: !useEmulators && 'Requires local Firestore and Authentication emulators',
 }, async () => {
   const adminRequire = createRequire(path.join(root, 'firebase/custom_cloud_functions/package.json'));
@@ -55,6 +55,7 @@ test('keeps sets, execution status and archived workouts consistent between web 
   const tracked = [];
   const apps = [];
   let stop;
+  let stopCardio;
 
   async function client(account) {
     const web = firebaseApp.initializeApp({ projectId, apiKey: 'local-emulator-key' }, account.uid);
@@ -73,7 +74,8 @@ test('keeps sets, execution status and archived workouts consistent between web 
     const personalRef = users.doc(owner);
     const studentRef = users.doc(student);
     const assigned = studentRef.collection('createTreinos').doc('sync-strength');
-    tracked.push(personalRef, studentRef, assigned);
+    const cardio = studentRef.collection('treinoaerobico').doc('sync-cardio');
+    tracked.push(personalRef, studentRef, assigned, cardio);
     await Promise.all(credentials.map((account) => authAdmin.createUser(account)));
     await Promise.all([
       personalRef.set({ accountType: 'personal', professorAccount: true }),
@@ -140,8 +142,35 @@ test('keeps sets, execution status and archived workouts consistent between web 
     await waitForRows(read, (items) => Array.isArray(items) && !items.length);
     assert.equal((await studentWorkouts.fetchUserWorkouts(student, false)).data.length, 0);
     assert.equal((await studentWorkouts.fetchUserWorkouts(student, true)).data.length, 1);
+
+    let aerobicWorkout;
+    let cardioError;
+    stopCardio = studentWorkouts.listenToAerobicWorkout(student, cardio.id, (workout) => {
+      aerobicWorkout = workout;
+    }, (error) => { cardioError = error; });
+    const readCardio = () => {
+      if (cardioError) throw cardioError;
+      return aerobicWorkout;
+    };
+
+    await waitForRows(readCardio, (workout) => workout === null);
+    const cardioRef = firestore.doc(trainerDb, cardio.path);
+    await firestore.setDoc(cardioRef, { treinos: ['Bicicleta QA'] });
+    const legacy = await waitForRows(readCardio, (workout) => workout?.items[0]?.nome === 'Bicicleta QA');
+    assert.equal(legacy.id, cardio.id);
+
+    await firestore.updateDoc(cardioRef, {
+      items: [{ nome: 'Bicicleta QA', duracaoMin: 23.5, intensidade: 'Moderada' }],
+    });
+    const updated = await waitForRows(readCardio, (workout) => workout?.items[0]?.duracaoMin === 23.5);
+    assert.equal(updated.items[0].intensidade, 'Moderada');
+    assert.deepEqual((await studentWorkouts.fetchAerobicWorkoutById(student, cardio.id)).data?.items, updated.items);
+
+    await cardio.delete();
+    await waitForRows(readCardio, (workout) => workout === null);
   } finally {
     stop?.();
+    stopCardio?.();
     await Promise.all(apps.map((clientApp) => firebaseApp.deleteApp(clientApp)));
     await Promise.all(tracked.map((ref) => ref.delete()));
     await Promise.allSettled(credentials.map(({ uid }) => authAdmin.deleteUser(uid)));
