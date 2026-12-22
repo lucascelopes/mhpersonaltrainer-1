@@ -1,3 +1,5 @@
+export const SUPPORT_SYNC_TIMEOUT_MS = 8000;
+
 export type TicketPriority = 'baixa' | 'media' | 'alta' | 'critica';
 export type TicketQueue = 'administrativo' | 'financeiro' | 'tecnico' | 'produto';
 export type TicketStatus = 'aberto' | 'em_andamento' | 'respondido' | 'resolvido';

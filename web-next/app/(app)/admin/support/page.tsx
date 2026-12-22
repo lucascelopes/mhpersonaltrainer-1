@@ -11,7 +11,7 @@ import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
 import { listenToSupportConversations } from '@/lib/services/chat';
 import type { Conversation } from '@/lib/types/chat';
 import {
-  normalizeSupportText, supportDate, supportPriority, supportProtocol, supportQueue, supportStatus,
+  normalizeSupportText, supportDate, supportPriority, supportProtocol, supportQueue, supportStatus, SUPPORT_SYNC_TIMEOUT_MS,
   SUPPORT_PRIORITY_LABELS as PRIORITY_LABEL, SUPPORT_QUEUE_LABELS, SUPPORT_STATUS_LABELS as STATUS_LABEL,
   type SupportTicketRow, type TicketStatus,
 } from '@/lib/supportTickets';
@@ -91,7 +91,9 @@ export default function AdminSupportPage() {
 
 function AdminTicketWorkspace() {
   const { user } = useAuth();
-  const { data, loading, error, refresh } = useCollectionData<SupportTicketRow>(['supporte']);
+  const { data, loading, error, online, refresh } = useCollectionData<SupportTicketRow>(['supporte'], undefined, {
+    confirmationTimeoutMs: SUPPORT_SYNC_TIMEOUT_MS,
+  });
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
   const [queueFilter, setQueueFilter] = useState<'all' | 'administrativo' | 'financeiro' | 'tecnico' | 'produto'>(
@@ -131,7 +133,8 @@ function AdminTicketWorkspace() {
     const aberto = normalized.filter((item) => item.normalizedStatus === 'aberto').length;
     const andamento = normalized.filter((item) => item.normalizedStatus === 'em_andamento').length;
     const resolvido = normalized.filter((item) => item.normalizedStatus === 'resolvido').length;
-    return { total, aberto, andamento, resolvido };
+    const respondido = total - aberto - andamento - resolvido;
+    return { total, aberto, andamento, respondido, resolvido };
   }, [normalized]);
 
   const filtered = useMemo(() => {
@@ -152,7 +155,7 @@ function AdminTicketWorkspace() {
   }, [filtered, selectedId]);
   const responseText = selected ? (responseDrafts[selected.id] ?? selected.resposta ?? '') : '';
   const ticketFeedback = feedback && feedback.ticketId === selected?.id ? feedback : null;
-  const hasTicketTotals = normalized.length > 0 || (!loading && !error);
+  const hasTicketTotals = normalized.length > 0 || (online && !loading && !error);
 
   const selectTicket = (ticket: (typeof normalized)[number]) => {
     setSelectedId(ticket.id);
@@ -212,6 +215,10 @@ function AdminTicketWorkspace() {
                 <strong>{hasTicketTotals ? stats.andamento : '—'}</strong>
               </article>
               <article>
+                <span>Respondidos</span>
+                <strong>{hasTicketTotals ? stats.respondido : '—'}</strong>
+              </article>
+              <article>
                 <span>Resolvidos</span>
                 <strong>{hasTicketTotals ? stats.resolvido : '—'}</strong>
               </article>
@@ -242,17 +249,17 @@ function AdminTicketWorkspace() {
             </select>
           </div>
 
-          {error && (
+          {(error || !online) && (
             <div className={styles.error} role="status">
-              <p>Não foi possível atualizar a lista de chamados.</p>
-              <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+              <p>{online ? 'Não foi possível atualizar a lista de chamados.' : 'Sem conexão para atualizar os chamados.'}</p>
+              {online && <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>}
             </div>
           )}
 
           <div className={styles.grid}>
             <div className={styles.list}>
               {loading && !filtered.length ? <p className="subtle" role="status">Buscando chamados…</p> : null}
-              {!loading && !error && !filtered.length ? (
+              {online && !loading && !error && !filtered.length ? (
                 <div className={styles.empty}>
                   <h3>Nenhum chamado encontrado</h3>
                   <p>Ajuste os filtros ou aguarde novos chamados.</p>
