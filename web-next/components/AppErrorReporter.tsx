@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebaseClient';
+import { auth, db } from '@/lib/firebaseClient';
 import { useAuth } from '@/lib/auth';
 
 type ErrorPayload = {
@@ -12,13 +12,8 @@ type ErrorPayload = {
   code?: string;
   stack?: string;
   source?: string;
-  url?: string;
   line?: number;
   column?: number;
-  userId?: string;
-  role?: string | null;
-  userAgent?: string;
-  createdAt?: unknown;
 };
 
 const MAX_MESSAGE_LENGTH = 420;
@@ -35,7 +30,7 @@ const safeString = (value: unknown, fallback = '') => {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   try {
-    return JSON.stringify(value);
+    return JSON.stringify(value) ?? fallback;
   } catch (error) {
     return fallback;
   }
@@ -44,7 +39,7 @@ const safeString = (value: unknown, fallback = '') => {
 const normalizeError = (value: unknown) => {
   if (value instanceof Error) {
     return {
-      message: value.message || 'Erro desconhecido',
+      message: safeString(value.message, 'Erro desconhecido'),
       name: value.name,
       stack: value.stack,
       code: (value as { code?: string }).code,
@@ -70,29 +65,42 @@ const normalizeError = (value: unknown) => {
 export default function AppErrorReporter() {
   const { user, role } = useAuth();
   const lastErrorRef = useRef<{ key: string; at: number } | null>(null);
+  const uid = user?.uid;
 
   useEffect(() => {
+    if (!uid) return;
     const logError = async (payload: ErrorPayload) => {
-      const key = `${payload.type}-${payload.message}-${payload.code || ''}-${payload.source || ''}`;
+      if (auth.currentUser?.uid !== uid) return;
+      const sanitized = {
+        ...payload,
+        message: trimValue(payload.message.trim() || 'Erro desconhecido', MAX_MESSAGE_LENGTH),
+        url: window.location.pathname,
+      };
+      const key = JSON.stringify([uid, sanitized.type, sanitized.message, sanitized.code, sanitized.source, sanitized.url]);
       const now = Date.now();
       const last = lastErrorRef.current;
       if (last && last.key === key && now - last.at < DEDUPE_WINDOW_MS) {
         return;
       }
-      lastErrorRef.current = { key, at: now };
+      const attempt = { key, at: now };
+      lastErrorRef.current = attempt;
       try {
+        const fields = Object.fromEntries(Object.entries(sanitized).filter(([, value]) => value !== undefined));
         await addDoc(collection(db, 'appErrors'), {
-          ...payload,
+          ...fields,
+          role: role ?? null,
+          userId: uid,
           createdAt: serverTimestamp(),
         });
       } catch (error) {
+        if (lastErrorRef.current === attempt) lastErrorRef.current = null;
         console.warn('Falha ao registrar erro do app.', error);
       }
     };
 
-    const originalConsoleError = console.error.bind(console);
+    const originalConsoleError = console.error;
     const handleConsoleError = (...args: unknown[]) => {
-      originalConsoleError(...args);
+      originalConsoleError.apply(console, args);
       const errorCandidate =
         args.find((arg) => arg instanceof Error) ||
         args.find(
@@ -105,15 +113,11 @@ export default function AppErrorReporter() {
       const normalized = normalizeError(errorCandidate || fallbackMessage);
       void logError({
         type: 'error',
-        message: trimValue(normalized.message, MAX_MESSAGE_LENGTH),
+        message: normalized.message,
         name: normalized.name,
         code: normalized.code,
         stack: normalized.stack ? trimValue(normalized.stack, MAX_STACK_LENGTH) : undefined,
         source: 'console',
-        url: window.location.href,
-        userId: user?.uid,
-        role,
-        userAgent: navigator.userAgent,
       });
     };
 
@@ -121,17 +125,13 @@ export default function AppErrorReporter() {
       const normalized = normalizeError(event.error || event.message);
       void logError({
         type: 'error',
-        message: trimValue(normalized.message, MAX_MESSAGE_LENGTH),
+        message: normalized.message,
         name: normalized.name,
         code: normalized.code,
         stack: normalized.stack ? trimValue(normalized.stack, MAX_STACK_LENGTH) : undefined,
-        source: event.filename,
-        url: window.location.href,
+        source: event.filename.split(/[?#]/, 1)[0] || undefined,
         line: event.lineno,
         column: event.colno,
-        userId: user?.uid,
-        role,
-        userAgent: navigator.userAgent,
       });
     };
 
@@ -139,15 +139,11 @@ export default function AppErrorReporter() {
       const normalized = normalizeError(event.reason);
       void logError({
         type: 'unhandledrejection',
-        message: trimValue(normalized.message, MAX_MESSAGE_LENGTH),
+        message: normalized.message,
         name: normalized.name,
         code: normalized.code,
         stack: normalized.stack ? trimValue(normalized.stack, MAX_STACK_LENGTH) : undefined,
         source: 'promise',
-        url: window.location.href,
-        userId: user?.uid,
-        role,
-        userAgent: navigator.userAgent,
       });
     };
 
@@ -159,7 +155,7 @@ export default function AppErrorReporter() {
       window.removeEventListener('error', handleError);
       window.removeEventListener('unhandledrejection', handleRejection);
     };
-  }, [role, user?.uid]);
+  }, [role, uid]);
 
   return null;
 }
