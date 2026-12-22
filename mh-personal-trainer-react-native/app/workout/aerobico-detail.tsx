@@ -1,39 +1,36 @@
-﻿import React, { useEffect, useState } from 'react';
+﻿import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAuthStore } from '../../src/store/authStore';
 import { fetchAerobicWorkoutById } from '../../src/services/workouts';
-import { AerobicWorkout } from '../../src/types/workout';
+import type { AerobicWorkout, AerobicWorkoutItem } from '../../src/types/workout';
 import { Button, Loading } from '../../src/components/common';
 import { spacing, borderRadius } from '../../src/theme';
+
+const formatMinutes = new Intl.NumberFormat('pt-BR');
 
 export default function AerobicoDetailScreen() {
   const { colors } = useTheme();
   const { user, role } = useAuthStore();
   const { id, studentId } = useLocalSearchParams<{ id: string; studentId?: string }>();
-  const [workout, setWorkout] = useState<AerobicWorkout | null>(null);
-  const [loading, setLoading] = useState(true);
-
   const isPersonal = role === 'personal' || role === 'professor';
-  const targetUserId = studentId || user?.uid;
+  const targetUserId = !role ? null : role === 'aluno' ? user?.uid : studentId || user?.uid;
+  const scope = JSON.stringify([user?.uid, targetUserId, id]);
+  const [result, setResult] = useState<{ scope: string; workout: AerobicWorkout | null } | null>(null);
+  const workout = result?.scope === scope ? result.workout : null;
+  const loading = Boolean(id && targetUserId && result?.scope !== scope);
 
-  useEffect(() => {
-    const loadWorkout = async () => {
-      if (!id || !targetUserId) {
-        setLoading(false);
-        return;
-      }
-      const result = await fetchAerobicWorkoutById(targetUserId, id);
-      if (result.data) {
-        setWorkout(result.data);
-      }
-      setLoading(false);
-    };
-    loadWorkout();
-  }, [id, targetUserId]);
+  useFocusEffect(React.useCallback(() => {
+    if (!id || !targetUserId) return;
+    let current = true;
+    void fetchAerobicWorkoutById(targetUserId, id).then(({ data }) => {
+      if (current) setResult({ scope, workout: data });
+    });
+    return () => { current = false; };
+  }, [id, scope, targetUserId]));
 
   const handleEdit = () => {
     if (!id || !targetUserId) return;
@@ -60,7 +57,7 @@ export default function AerobicoDetailScreen() {
     );
   }
 
-  const items = workout.items?.length
+  const items: AerobicWorkoutItem[] = workout.items?.length
     ? workout.items
     : workout.treinos?.length
     ? workout.treinos.map((nome) => ({ nome }))
@@ -96,13 +93,24 @@ export default function AerobicoDetailScreen() {
             <Text style={[styles.cardText, { color: colors.textSecondary }]}>Sem atividades cadastradas.</Text>
           ) : (
             items.map((item, index) => {
+              const metrics = [
+                item.duracaoMin !== undefined ? `${formatMinutes.format(item.duracaoMin)} min` : '',
+                item.intensidade,
+                item.series !== undefined ? `${item.series} séries` : '',
+                item.repeticoes !== undefined ? `${item.repeticoes} repetições` : '',
+                item.carga !== undefined ? `${item.carga} kg` : '',
+              ].filter(Boolean);
               return (
-                <Text
-                  key={`${item.nome}-${index}`}
-                  style={[styles.listItem, { color: colors.textSecondary }]}
-                >
-                  {index + 1}. {item.nome}
-                </Text>
+                <View key={`${item.nome}-${index}`}>
+                  <Text style={[styles.listItem, { color: colors.text }]}>
+                    {index + 1}. {item.nome}
+                  </Text>
+                  {metrics.length > 0 && (
+                    <Text style={[styles.cardText, { color: colors.textSecondary }]}>
+                      {metrics.join(' · ')}
+                    </Text>
+                  )}
+                </View>
               );
             })
           )}

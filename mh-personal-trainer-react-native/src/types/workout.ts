@@ -75,6 +75,8 @@ export interface AerobicWorkout {
 
 export interface AerobicWorkoutItem {
   nome: string;
+  duracaoMin?: number;
+  intensidade?: string;
   series?: number;
   repeticoes?: number;
   carga?: number;

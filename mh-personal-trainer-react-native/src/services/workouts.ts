@@ -521,16 +521,22 @@ export async function archiveUserWorkout(
 
 
 const normalizeAerobicItems = (data: any): AerobicWorkoutItem[] => {
-  const items = Array.isArray(data?.items) ? data.items : null;
-  if (items) {
-    return items
-      .map((item: any) => ({
-        nome: String(item?.nome || item?.treino || '').trim(),
-        series: item?.series !== undefined ? Number(item.series) : undefined,
-        repeticoes: item?.repeticoes !== undefined ? Number(item.repeticoes) : undefined,
-        carga: item?.carga !== undefined ? Number(item.carga) : undefined,
-      }))
-      .filter((item: AerobicWorkoutItem) => item.nome);
+  if (Array.isArray(data?.items)) {
+    const items = data.items.flatMap((item: any) => {
+      const nome = String(item?.nome || item?.treino || '').trim();
+      if (!nome) return [];
+      const activity: AerobicWorkoutItem = { nome };
+      for (const key of ['duracaoMin', 'series', 'repeticoes', 'carga'] as const) {
+        const value = item?.[key];
+        if ((typeof value === 'number' || (typeof value === 'string' && value.trim())) &&
+            Number.isFinite(Number(value))) activity[key] = Number(value);
+      }
+      if (typeof item.intensidade === 'string' && item.intensidade.trim()) {
+        activity.intensidade = item.intensidade.trim();
+      }
+      return [activity];
+    });
+    if (items.length) return items;
   }
   const treinos = Array.isArray(data?.treinos)
     ? data.treinos
@@ -542,7 +548,7 @@ const normalizeAerobicItems = (data: any): AerobicWorkoutItem[] => {
         .map((item: string) => item.trim())
         .filter(Boolean)
     : [];
-  return treinos.map((nome: string) => ({ nome }));
+  return treinos.map((item: unknown) => String(item ?? '').trim()).filter(Boolean).map((nome: string) => ({ nome }));
 };
 
 
