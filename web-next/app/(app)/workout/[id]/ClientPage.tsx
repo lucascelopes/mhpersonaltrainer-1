@@ -6,7 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } fro
 import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
-import { useDocumentData, useUserScope, formatDate } from '@/lib/firestoreHooks';
+import { useUserScope, formatDate } from '@/lib/firestoreHooks';
+import { useOwnWorkoutDetail } from '@/lib/hooks/useOwnWorkoutDetail';
 import { firestoreService } from '@/lib/services/firestoreService';
 import type { User } from '@/lib/types/user';
 import {
@@ -29,7 +30,6 @@ import {
   fetchUserWorkouts,
   fetchWorkoutById,
   fetchUserWorkoutById,
-  mapAssignedWorkout,
   refreshUserWorkoutsNow,
   updateUserWorkout,
   updateWorkout,
@@ -51,7 +51,7 @@ import {
   type StoredWorkoutInsights,
 } from '@/lib/services/insights';
 import { useAuth } from '@/lib/auth';
-import { forgetOwnWorkoutDetail, getCachedOwnWorkoutDetail, getCachedUserWorkouts, invalidateUserWorkouts, rememberOwnWorkoutDetail } from '@/lib/userWorkoutsCache';
+import { getCachedUserWorkouts, invalidateUserWorkouts } from '@/lib/userWorkoutsCache';
 import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 
 type WorkoutSource = 'public' | 'user';
@@ -258,32 +258,8 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const isPersonal = role === 'personal' || role === 'professor';
   const isStudent = role === 'aluno';
   const studentUid = isStudent && !authLoading ? user?.uid || '' : '';
-  const studentSnapshot = useDocumentData(studentUid && workoutId ? ['users', studentUid, 'createTreinos', workoutId] : []);
-  const studentAccessDenied = Boolean(studentSnapshot.error && 'code' in studentSnapshot.error &&
-    ['permission-denied', 'unauthenticated'].includes(String(studentSnapshot.error.code)));
-  const liveStudentWorkout = useMemo(() => studentSnapshot.data ? mapAssignedWorkout(workoutId, studentSnapshot.data) : null,
-    [studentSnapshot.data, workoutId]);
-  const cachedStudentWorkout = !studentSnapshot.hasSnapshot && studentUid && !studentAccessDenied
-    ? getCachedOwnWorkoutDetail(studentUid, workoutId) : null;
-  const cachedStudentListWorkout = !studentSnapshot.hasSnapshot && studentUid && !studentAccessDenied
-    ? getCachedUserWorkouts(studentUid, studentUid, false)?.items.find((item) => item.id === workoutId)
-      || getCachedUserWorkouts(studentUid, studentUid, true)?.items.find((item) => item.id === workoutId)
-    : null;
-  const newestCachedWorkout = cachedStudentListWorkout &&
-    (!cachedStudentWorkout || (cachedStudentListWorkout.updatedAt?.getTime() ?? 0) > (cachedStudentWorkout.updatedAt?.getTime() ?? 0))
-    ? cachedStudentListWorkout : cachedStudentWorkout;
-  const studentWorkout = studentAccessDenied || !studentUid ? null
-    : studentSnapshot.hasSnapshot ? liveStudentWorkout : newestCachedWorkout;
-
-  useEffect(() => {
-    if (!studentUid || !workoutId) return;
-    if (studentAccessDenied || (studentSnapshot.hasSnapshot && !liveStudentWorkout && !studentSnapshot.error && !studentSnapshot.pendingWrites)) {
-      forgetOwnWorkoutDetail(studentUid, workoutId);
-      invalidateUserWorkouts(studentUid, studentUid);
-    } else if (liveStudentWorkout && !studentSnapshot.pendingWrites && !studentSnapshot.error) {
-      rememberOwnWorkoutDetail(studentUid, liveStudentWorkout);
-    }
-  }, [liveStudentWorkout, studentAccessDenied, studentSnapshot.error, studentSnapshot.hasSnapshot, studentSnapshot.pendingWrites, studentUid, workoutId]);
+  const studentSnapshot = useOwnWorkoutDetail(studentUid, workoutId || '');
+  const { workout: studentWorkout, accessDenied: studentAccessDenied } = studentSnapshot;
 
   useEffect(() => {
     editingIndexRef.current = editingIndex;
