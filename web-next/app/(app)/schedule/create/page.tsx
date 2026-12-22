@@ -136,16 +136,16 @@ function ScheduleBookingForm({ scope }: { scope: string }) {
   const [legacyPersonal, setLegacyPersonal] = useState<{ code: string; id: string; name: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [savedId, setSavedId] = useState('');
+  const [saved, setSaved] = useState<{ id: string; recovered?: boolean } | null>(null);
   const pending = useRef(false);
 
   const updateDraft = (fields: Partial<ScheduleBookingDraft>) => {
-    setDraft((current) => ({ ...current, ...fields }));
+    setDraft((current) => ({ ...current, ...fields, attempt: undefined }));
   };
 
   useEffect(() => {
-    if (draft !== initialDraft && !savedId) rememberScheduleBookingDraft(scope, draft);
-  }, [scope, draft, initialDraft, savedId]);
+    if (draft !== initialDraft && !saved) rememberScheduleBookingDraft(scope, draft);
+  }, [scope, draft, initialDraft, saved]);
 
   const discardDraft = () => {
     if (pending.current || !window.confirm('Descartar as alterações deste compromisso?')) return;
@@ -180,7 +180,7 @@ function ScheduleBookingForm({ scope }: { scope: string }) {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (pending.current || savedId || !user?.uid || !(isPersonal || isStudent || isAdmin)) return;
+    if (pending.current || saved || !user?.uid || !(isPersonal || isStudent || isAdmin)) return;
     const appointmentDate = parseScheduleDate(date);
     if (!appointmentDate || !validTime(start) || !validTime(end) || end <= start) {
       setError('Informe uma data válida e um horário de fim posterior ao início.');
@@ -189,7 +189,10 @@ function ScheduleBookingForm({ scope }: { scope: string }) {
     const startsAt = new Date(appointmentDate);
     const [hours, minutes] = start.split(':').map(Number);
     startsAt.setHours(hours, minutes);
-    if (isStudent && startsAt.getTime() <= Date.now()) {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const lastAttempt = draft.attempt;
+    const retrying = lastAttempt?.studentId === studentId && lastAttempt.personalId === personalId && lastAttempt.timeZone === timeZone;
+    if (isStudent && !retrying && startsAt.getTime() <= Date.now()) {
       setError('Solicite um horário futuro.');
       return;
     }
@@ -206,7 +209,13 @@ function ScheduleBookingForm({ scope }: { scope: string }) {
     setSaving(true);
     setError('');
     try {
+      const attempt = retrying ? lastAttempt : { id: crypto.randomUUID(), studentId, personalId, timeZone };
+      const submittedDraft = { ...draft, attempt };
+      rememberScheduleBookingDraft(scope, submittedDraft);
+      setDraft(submittedDraft);
       const result = await bookWebAppointment({
+        attemptId: attempt.id,
+        timeZone,
         alunoId: studentId,
         personalId,
         data: appointmentDate,
@@ -220,8 +229,8 @@ function ScheduleBookingForm({ scope }: { scope: string }) {
         return;
       }
       clearAgendaCache();
-      clearScheduleBookingDraft(scope, draft);
-      setSavedId(result.data);
+      clearScheduleBookingDraft(scope, submittedDraft);
+      setSaved(result.data);
     } catch {
       setError('Não foi possível salvar o compromisso. Tente novamente.');
     } finally {
@@ -237,12 +246,12 @@ function ScheduleBookingForm({ scope }: { scope: string }) {
     >
       {!(isPersonal || isStudent || isAdmin) ? (
         <div className="card"><p>Esse perfil não cria compromissos nesta agenda.</p><Link href="/schedule">Voltar à agenda</Link></div>
-      ) : savedId ? (
+      ) : saved ? (
         <section className={'card ' + styles.form}>
-          <h2 role="status">{isStudent ? 'Solicitação registrada' : 'Compromisso salvo'}</h2>
-          {isStudent && <p>O horário ainda precisa da confirmação do personal.</p>}
+          <h2 role="status">{saved.recovered ? 'Compromisso já registrado' : isStudent ? 'Solicitação registrada' : 'Compromisso salvo'}</h2>
+          {isStudent && !saved.recovered && <p>O horário ainda precisa da confirmação do personal.</p>}
           <Link className="button" href={'/schedule?date=' + encodeURIComponent(date)}>Ver o dia na agenda</Link>
-          <Link href={'/schedule/' + encodeURIComponent(savedId)}>Abrir compromisso</Link>
+          <Link href={'/schedule/' + encodeURIComponent(saved.id)}>Abrir compromisso</Link>
         </section>
       ) : (
         <form className={'card ' + styles.form} onSubmit={handleSubmit}>

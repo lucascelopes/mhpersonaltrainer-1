@@ -28,13 +28,14 @@ function participantType(profile) {
 
 function readBooking(input) {
   const { alunoId, personalId, dayKey, startMs, endMs, startAtMs, endAtMs, timeZone,
-    horaInicio, horaFim, tipo, observacoes } = input || {};
+    horaInicio, horaFim, tipo, observacoes, attemptId } = input || {};
   const start = minutes(horaInicio);
   const end = minutes(horaFim);
   const invalid = () => fail("invalid-argument", "Confira os participantes, a data e os horários.");
   if (!validId(alunoId) || !validId(personalId) || alunoId === personalId ||
       !(start < end) || !TYPES.has(tipo) ||
       (observacoes !== undefined && typeof observacoes !== "string") ||
+      (attemptId !== undefined && (typeof attemptId !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(attemptId))) ||
       !Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) ||
       !Number.isSafeInteger(startAtMs) || !Number.isSafeInteger(endAtMs) ||
       startAtMs < startMs || startAtMs >= endAtMs || endAtMs >= endMs ||
@@ -56,7 +57,7 @@ function readBooking(input) {
   }
   return { alunoId, personalId, dayKey, startMs, endMs, startAtMs, endAtMs, timeZone, start, end,
     horaInicio: startTime, horaFim: endTime,
-    tipo, observacoes: observacoes?.trim() || "" };
+    tipo, observacoes: observacoes?.trim() || "", attemptId };
 }
 
 async function hasLinkedPersonal(db, transaction, student, personalRef) {
@@ -92,6 +93,17 @@ function name(profile, fallback) {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, 160) : fallback;
 }
 
+function matchesBooking(saved, booking) {
+  return saved.alunoId === booking.alunoId &&
+    saved.personalId === booking.personalId &&
+    saved.scheduleDay === booking.dayKey &&
+    saved.timeZone === booking.timeZone &&
+    saved.startAt?.toMillis?.() === booking.startAtMs &&
+    saved.endAt?.toMillis?.() === booking.endAtMs &&
+    saved.tipo === booking.tipo &&
+    saved.observacoes === booking.observacoes;
+}
+
 async function bookWebAppointment(input, context) {
   const uid = context.auth?.uid;
   if (!uid) throw fail("unauthenticated", "Entre na conta para agendar.");
@@ -101,12 +113,16 @@ async function bookWebAppointment(input, context) {
   const users = db.collection("users");
   const appointments = db.collection("agendamento_mh_agendamento");
   const reservation = appointments.doc();
+  // Keep retries scoped to the original account. Clients cannot access these receipts directly.
+  const receipt = booking.attemptId
+    ? db.collection("web_appointment_requests").doc(uid).collection("attempts").doc(booking.attemptId)
+    : null;
   const studentRef = users.doc(alunoId);
   const personalRef = users.doc(personalId);
   const locks = [alunoId, personalId].sort().map((id) =>
     db.collection("web_appointment_locks").doc(id));
 
-  await db.runTransaction(async (transaction) => {
+  return db.runTransaction(async (transaction) => {
     const [studentSnap, personalSnap] = await transaction.getAll(studentRef, personalRef);
     const student = studentSnap.data();
     const personal = personalSnap.data();
@@ -119,6 +135,17 @@ async function bookWebAppointment(input, context) {
     }
     if (!isAdmin && !(await hasLinkedPersonal(db, transaction, student, personalRef))) {
       throw fail("permission-denied", "O vínculo com este aluno ou personal precisa estar ativo.");
+    }
+    if (receipt) {
+      const existing = (await transaction.get(receipt)).data();
+      if (existing) {
+        const saved = (await transaction.get(appointments.doc(existing.appointmentId))).data();
+        if (!saved) throw fail("failed-precondition", "O compromisso foi removido. Inicie um novo agendamento.");
+        if (!matchesBooking(saved, booking)) {
+          throw fail("failed-precondition", "A tentativa já foi usada para outro compromisso. Confira a agenda antes de continuar.");
+        }
+        return { id: existing.appointmentId, recovered: true };
+      }
     }
     if (requestedByStudent && startAtMs <= Date.now()) {
       throw fail("invalid-argument", "Solicite um horário futuro.");
@@ -158,8 +185,9 @@ async function bookWebAppointment(input, context) {
       observacoes: booking.observacoes,
       createdAt: FieldValue.serverTimestamp(),
     });
+    if (receipt) transaction.create(receipt, { appointmentId: reservation.id, createdAt: FieldValue.serverTimestamp() });
+    return { id: reservation.id, recovered: false };
   });
-  return { id: reservation.id };
 }
 
 exports.bookWebAppointment = functions.region("southamerica-east1").https.onCall(bookWebAppointment);
