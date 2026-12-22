@@ -10,6 +10,7 @@ import { fetchAvailableExercises, fetchUserWorkoutById, fetchUserWorkouts, updat
 import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
 import { forgetWorkoutExecution, newWorkoutExecution, readWorkoutExecution, rememberWorkoutExecution, type WorkoutExecution } from '@/lib/workoutExecutionDraft';
 import type { UserWorkout } from '@/lib/types/workout';
+import WorkoutFeedbackForm from './WorkoutFeedbackForm';
 import styles from './page.module.css';
 
 const IconClose = () => (
@@ -341,6 +342,9 @@ export default function StartWorkoutPage() {
       {saved ? (
         <>
           <p role="status">{partial ? 'A execução parcial foi registrada no seu progresso.' : 'A conclusão foi registrada.'}</p>
+          {isStudent && user && (user.personalAccountId || Number(user.codigoPersonal) > 0) && (
+            <WorkoutFeedbackForm key={workoutScope} user={user} workoutName={workout?.nomeDoTreino} />
+          )}
           {isStudent && <Link href="/progress" className="button secondary">Ver meu progresso</Link>}
           <Link href="/workouts" className="button primary">Voltar para treinos</Link>
         </>
