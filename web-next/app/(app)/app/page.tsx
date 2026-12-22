@@ -11,7 +11,7 @@ import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from '@/lib/services/ai';
 import { fetchEvaluationsForStudents, getEvaluationStatusLabel, getEvaluationTypeLabel } from '@/lib/services/evaluations';
 import { firestoreService, type PersonalAccount, type Treino } from '@/lib/services/firestoreService';
-import { fetchUserWorkouts } from '@/lib/services/workouts';
+import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
 import type { EvaluationType, PhysicalEvaluation, PersonalizedEvaluation } from '@/lib/types/evaluation';
 import { getCachedDashboard, rememberDashboard, type RecentWorkoutSummary, type UpcomingEvaluationSummary } from '@/lib/dashboardCache';
 
@@ -98,6 +98,10 @@ const getUltimoTreinoText = (ultimoTreino?: Date) => {
   return `${diff} dias`;
 };
 
+const recentWorkoutStudentLimit = 4;
+const byWorkoutDate = (a: RecentWorkoutSummary, b: RecentWorkoutSummary) =>
+  (b.updatedAt?.getTime() || 0) - (a.updatedAt?.getTime() || 0);
+
 const IconBell = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="student-icon">
     <path d="M18 8a6 6 0 10-12 0c0 7-3 7-3 7h18s-3 0-3-7" />
@@ -158,6 +162,8 @@ export default function DashboardPage() {
   const [copyMessage, setCopyMessage] = useState('');
   const [upcomingEvaluations, setUpcomingEvaluations] = useState<UpcomingEvaluationSummary[]>(() => restoredUpcoming(initialPersonalDashboard?.upcomingEvaluations));
   const [recentWorkouts, setRecentWorkouts] = useState<RecentWorkoutSummary[]>(() => initialPersonalDashboard?.recentWorkouts || []);
+  const [recentWorkoutsStatus, setRecentWorkoutsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [recentWorkoutsAttempt, setRecentWorkoutsAttempt] = useState(0);
   const [evolutionInsights, setEvolutionInsights] = useState<StudentEvolutionInsights | null>(null);
   const [evolutionLoading, setEvolutionLoading] = useState(false);
   const [evolutionError, setEvolutionError] = useState('');
@@ -270,52 +276,34 @@ export default function DashboardPage() {
     }
     if (!user?.uid || !dashboard.hasLoadedOnce) return;
 
+    const uid = user.uid;
     let active = true;
     const loadWorkouts = async () => {
-      if (!dashboard.alunos.length) {
-        if (active) {
-          setRecentWorkouts([]);
-          const current = getCachedDashboard(user.uid, role);
-          if (current) rememberDashboard(user.uid, role, { ...current, recentWorkouts: [] });
-        }
-        return;
-      }
-      const candidates = dashboard.alunos.slice(0, 4);
+      setRecentWorkoutsStatus('loading');
+      const candidates = dashboard.alunos.slice(0, recentWorkoutStudentLimit);
       const results = await Promise.all(
-        candidates.map((aluno) => fetchUserWorkouts(aluno.id, false))
+        candidates.map((aluno) => refreshUserWorkoutsNow(aluno.id))
       );
       if (!active) return;
-      if (results.some((result) => result.error)) return;
-
-      const items: Array<{
-        id: string;
-        workoutId: string;
-        alunoId: string;
-        alunoNome: string;
-        treino: string;
-        updatedAt?: Date;
-      }> = [];
-
-      results.forEach((result, index) => {
+      const current = getCachedDashboard(uid, role);
+      const items = results.flatMap((result, index): RecentWorkoutSummary[] => {
         const aluno = candidates[index];
-        const workouts = result.data || [];
-        workouts.slice(0, 2).forEach((workout) => {
-          items.push({
-            id: `${aluno.id}-${workout.id}`,
-            workoutId: workout.id,
-            alunoId: aluno.id,
-            alunoNome: aluno.nome,
-            treino: workout.nomeDoTreino || 'Treino',
-            updatedAt: workout.updatedAt || workout.createdAt,
-          });
-        });
+        if (result.accessDenied) return [];
+        if (!result.data) return current?.recentWorkouts?.filter((workout) => workout.alunoId === aluno.id) || [];
+        return result.data.map((workout) => ({
+          id: JSON.stringify([aluno.id, workout.id]),
+          workoutId: workout.id,
+          alunoId: aluno.id,
+          alunoNome: aluno.nome,
+          treino: workout.nomeDoTreino || 'Treino',
+          updatedAt: workout.updatedAt || workout.createdAt || workout.data,
+        }));
       });
 
-      items.sort((a, b) => (b.updatedAt?.getTime() || 0) - (a.updatedAt?.getTime() || 0));
-      const recent = items.slice(0, 6);
+      const recent = items.sort(byWorkoutDate).slice(0, 6);
       setRecentWorkouts(recent);
-      const current = getCachedDashboard(user.uid, role);
-      if (current) rememberDashboard(user.uid, role, { ...current, recentWorkouts: recent });
+      setRecentWorkoutsStatus(results.some((result) => !result.data) ? 'error' : 'ready');
+      if (current) rememberDashboard(uid, role, { ...current, recentWorkouts: recent });
     };
 
     loadWorkouts();
@@ -323,7 +311,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [role, user?.uid, dashboard.alunos, dashboard.hasLoadedOnce]);
+  }, [role, user?.uid, dashboard.alunos, dashboard.hasLoadedOnce, recentWorkoutsAttempt]);
 
   useEffect(() => {
     return () => {
@@ -517,6 +505,10 @@ export default function DashboardPage() {
     const stripeActive = !!user?.stripeAtivo;
     const hasSubscription = !!user?.assinatura;
     const firstName = user?.displayName?.trim().split(/\s+/)[0] || 'Personal';
+    const previewStudentIds = new Set(dashboard.alunos.slice(0, recentWorkoutStudentLimit).map((aluno) => aluno.id));
+    const visibleRecentWorkouts = recentWorkouts.filter((workout) => previewStudentIds.has(workout.alunoId));
+    const recentWorkoutsUnavailable = recentWorkoutsStatus === 'error' || Boolean(dashboard.error);
+    const hasMoreStudents = dashboard.alunos.length > recentWorkoutStudentLimit;
     const inviteMessage = `E ai, tudo certo? Quero te convidar a usar o MH Personal Trainer para treinar comigo. Use meu codigo ${personalCode} ao criar sua conta.`;
 
     return (
@@ -535,7 +527,11 @@ export default function DashboardPage() {
           <div className="personal-section-header">
             <div>
               <h2>Treinos dos alunos</h2>
-              <p className="subtle">Treinos criados ou atualizados recentemente.</p>
+              <p className="subtle">
+                {hasMoreStudents
+                  ? 'Prévia de quatro alunos. Veja os demais em Treinos.'
+                  : 'Treinos criados ou atualizados recentemente.'}
+              </p>
             </div>
             <div className="personal-section-actions">
               <Link href="/workouts" className="personal-link">
@@ -543,9 +539,20 @@ export default function DashboardPage() {
               </Link>
             </div>
           </div>
-          {recentWorkouts.length ? (
+          {recentWorkoutsUnavailable && (
+            <div className="personal-empty">
+              <p role="status">
+                {visibleRecentWorkouts.length ? 'Alguns treinos podem estar desatualizados.' : 'Não foi possível consultar os treinos recentes.'}
+              </p>
+              <button type="button" className="button secondary sm" onClick={() => {
+                if (dashboard.error) void dashboard.refresh();
+                setRecentWorkoutsAttempt((attempt) => attempt + 1);
+              }}>Tentar novamente</button>
+            </div>
+          )}
+          {visibleRecentWorkouts.length ? (
             <div className="personal-workout-grid">
-              {recentWorkouts.map((workout) => (
+              {visibleRecentWorkouts.map((workout) => (
                 <Link
                   key={workout.id}
                   href={`/workout/${encodeURIComponent(workout.workoutId)}?studentId=${encodeURIComponent(workout.alunoId)}`}
@@ -559,14 +566,14 @@ export default function DashboardPage() {
                 </Link>
               ))}
             </div>
-          ) : (
+          ) : !recentWorkoutsUnavailable && recentWorkoutsStatus === 'ready' ? (
             <div className="personal-empty">
-              <p>Nenhum treino recente encontrado.</p>
+              <p>{hasMoreStudents ? 'Nenhum treino na prévia.' : 'Nenhum treino recente encontrado.'}</p>
               <Link href="/workout/create" className="personal-link">
                 Criar treino
               </Link>
             </div>
-          )}
+          ) : !recentWorkoutsUnavailable && <p className="subtle" role="status">Buscando treinos recentes…</p>}
         </div>
 
         <div className="personal-section fade-in">
