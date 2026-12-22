@@ -15,13 +15,14 @@ const collections: CollectionEntry[] = [];
 const documents: DocumentEntry[] = [];
 type StoredCollection = { ownerUid: string; path: string; savedAt: number; data: DocumentData[] };
 
+const paymentLedgerPath = /^users\/[^/]+\/pagamentos$/;
 const documentLibraryPath = /^users\/[^/]+\/arquivos$/;
 const versionedCanonicalId = /^users\/[^/]+\/(arquivos|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas|feedback)$/;
 export const usesCanonicalCollectionId = (path: string) =>
   path === 'users' || versionedCanonicalId.test(path) || /^users\/[^/]+\/createTreinos$/.test(path);
-const storedPath = (path: string) => versionedCanonicalId.test(path) ? `${path}:v2` : path;
+const storedPath = (path: string) => versionedCanonicalId.test(path) || paymentLedgerPath.test(path) ? `${path}:v2` : path;
 const canPersistPath = (path: string) =>
-  /^users\/[^/]+\/(arquivos:v2|avaliacaoOnline:v2|avaliacaoPostural:v2|avaliacaoPersonalizada:v2|avaliacoesFisicas:v2|createTreinos|pagamentos|feedback:v2)$/.test(path);
+  /^users\/[^/]+\/(arquivos:v2|avaliacaoOnline:v2|avaliacaoPostural:v2|avaliacaoPersonalizada:v2|avaliacoesFisicas:v2|createTreinos|pagamentos:v2|feedback:v2)$/.test(path);
 
 const reviveFirestoreValue = (key: string, value: unknown) => {
   if (value && typeof value === 'object' && 'seconds' in value && 'nanoseconds' in value &&
@@ -80,7 +81,13 @@ export function rememberPersistedCollection(ownerUid: string, path: string, data
   // The library only needs these fields to render a card before the server responds.
   const rows = documentLibraryPath.test(path)
     ? data.map(({ id, titulo, nome, createdAt, data: date }) => ({ id, titulo, nome, createdAt, data: date }))
-    : data;
+    : paymentLedgerPath.test(path) ? data.map(({
+      id, descricao, valorDaCombranca, valor, Pago, pago, stripeStatus, status,
+      todoDiaDoMes, diaDoPagamento, datas, createdAt, data: date,
+    }) => ({
+      id, descricao, valorDaCombranca, valor, Pago, pago, stripeStatus, status,
+      todoDiaDoMes, diaDoPagamento, datas, createdAt, data: date,
+    })) : data;
   writeStoredCollections([...previous, { ownerUid, path: key, savedAt: Date.now(), data: rows }]);
 }
 
