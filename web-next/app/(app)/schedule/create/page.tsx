@@ -8,7 +8,13 @@ import { useAuth } from '@/lib/auth';
 import { useCollectionData, useUserScope } from '@/lib/firestoreHooks';
 import { clearAgendaCache } from '@/lib/agendaCache';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
-import { bookWebAppointment, getAppointmentTypeLabel } from '@/lib/services/scheduling';
+import {
+  bookWebAppointment,
+  createAppointment,
+  fetchAppointmentsByDate,
+  getAppointmentTypeLabel,
+  hasAppointmentConflict,
+} from '@/lib/services/scheduling';
 import { firestoreService } from '@/lib/services/firestoreService';
 import { parseScheduleDate } from '@/lib/scheduleDate';
 import { appointmentTypes, clearScheduleBookingDraft, readScheduleBookingDraft, rememberScheduleBookingDraft, type ScheduleBookingDraft } from '@/lib/scheduleBookingDraft';
@@ -191,7 +197,8 @@ function ScheduleBookingForm({ scope }: { scope: string }) {
     startsAt.setHours(hours, minutes);
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const lastAttempt = draft.attempt;
-    const retrying = lastAttempt?.studentId === studentId && lastAttempt.personalId === personalId && lastAttempt.timeZone === timeZone;
+    const retrying = process.env.NEXT_PUBLIC_WEB_BOOKING_MODE !== 'legacy' &&
+      lastAttempt?.studentId === studentId && lastAttempt.personalId === personalId && lastAttempt.timeZone === timeZone;
     if (isStudent && !retrying && startsAt.getTime() <= Date.now()) {
       setError('Solicite um horário futuro.');
       return;
@@ -209,6 +216,46 @@ function ScheduleBookingForm({ scope }: { scope: string }) {
     setSaving(true);
     setError('');
     try {
+      if (process.env.NEXT_PUBLIC_WEB_BOOKING_MODE === 'legacy') {
+        // Existing Hosting releases can save without the reservation callable.
+        // Select the writer at build time so a slow response never triggers a second write.
+        const checks = await Promise.all([
+          ...(!isStudent ? [fetchAppointmentsByDate(personalId, appointmentDate, true)] : []),
+          ...(!isPersonal ? [fetchAppointmentsByDate(studentId, appointmentDate)] : []),
+        ]);
+        if (checks.some((check) => check.error || !check.data)) {
+          setError('Não foi possível conferir os horários. Tente novamente.');
+          return;
+        }
+        if (checks.some((check) => hasAppointmentConflict(check.data || [], start, end))) {
+          setError('Já existe um compromisso nesse intervalo. Escolha outro horário.');
+          return;
+        }
+        const result = await createAppointment({
+          alunoId: studentId,
+          personalId,
+          alunoNome: isStudent ? user.displayName || 'Aluno'
+            : isPersonal ? rosterStudent?.nome || 'Aluno' : profileName(adminStudent || {}, 'Aluno'),
+          personalNome: isStudent ? linkedPersonalName
+            : isPersonal ? user.displayName || 'Personal' : profileName(adminPersonal || {}, 'Personal'),
+          data: appointmentDate,
+          horaInicio: start,
+          horaFim: end,
+          tipo: type,
+          status: 'agendado',
+          requestedByStudent: isStudent,
+          observacoes: notes.trim(),
+        });
+        if (result.error || !result.data) {
+          setError('Não foi possível salvar o compromisso. Confira a agenda antes de tentar novamente.');
+          return;
+        }
+        clearAgendaCache();
+        clearScheduleBookingDraft(scope, draft);
+        setSaved({ id: result.data });
+        return;
+      }
+
       const attempt = retrying ? lastAttempt : { id: crypto.randomUUID(), studentId, personalId, timeZone };
       const submittedDraft = { ...draft, attempt };
       rememberScheduleBookingDraft(scope, submittedDraft);
