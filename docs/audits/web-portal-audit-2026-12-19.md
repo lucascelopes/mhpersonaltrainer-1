@@ -676,3 +676,9 @@ A lista abre uma conversa existente pelo identificador da conversa e um novo con
 No Expo para navegador a 390 px, com contas fictícias e Firebase local, o aluno abriu a primeira conversa e enviou uma mensagem. O personal abriu a mesma conversa pela lista, respondeu e a resposta apareceu ao vivo para o aluno. A administração usou o botão Mensagem na ficha e gravou em uma conversa separada. A checagem de tipos passou sem diagnósticos.
 
 Com a consulta do histórico retida, uma conversa legada ofereceu nova tentativa e recuperou a mensagem após liberar a consulta, sem criar outra conversa. Os mapas Hermes de Android e iOS incluíram as rotas e a lógica de recuperação verificadas. A instalação em aparelhos permanece pendente.
+
+#### Abertura de links compartilhados
+
+O Hosting respondia com página inexistente para endereços como `/app/`, `/workouts/`, `/admin/` e `/login/`. A configuração passou a redirecionar páginas estáticas com barra final para os endereços correspondentes, preservando os parâmetros. As fichas usam as reescritas de rotas dinâmicas e continuam abrindo com barra final.
+
+O emulador verificou 11 redirecionamentos, 38 respostas HTML e dez arquivos de navegação. WebKit e Chromium seguiram o redirecionamento da página de entrada preservando o destino, e uma visita sem sessão ao Início mostrou a entrada com o endereço original. A versão `7c45070857d987b5` da prévia confirmou os seis novos redirecionamentos, as respostas HTML e o arquivo de navegação conferidos, além do 404 para rota inexistente. O Hosting oficial segue na versão `1bc5249e478c81f8`.
