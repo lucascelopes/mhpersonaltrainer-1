@@ -133,6 +133,12 @@ export default function DocumentViewPage({ params }: { params: { id: string } })
     if (ownerUid && userId && (denied || removed && hint)) forgetLibrarySnapshot(ownerUid, userId);
   }, [denied, hint, ownerUid, removed, userId]);
 
+  useEffect(() => {
+    if (!error || denied) return;
+    window.addEventListener('online', refresh);
+    return () => window.removeEventListener('online', refresh);
+  }, [error, denied, refresh]);
+
   return (
     <div className={styles.documentDetail}>
       <PageShell title={title} breadcrumbs={[{ label: 'Documentos', href: backUrl }]}>
@@ -143,9 +149,9 @@ export default function DocumentViewPage({ params }: { params: { id: string } })
             <>
               {metadata?.date && <p className="subtle">Data do documento: {formatDate(metadata.date)}</p>}
               {error || !online ? (
-                <div>
-                  <p role="status">{!online ? 'Sem conexão para abrir o arquivo.' : 'Não foi possível atualizar este documento.'}</p>
-                  <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+                <div className={styles.syncNotice}>
+                  <p role="status">{!online ? 'Reconecte-se para abrir o arquivo.' : denied ? 'Sua conta não tem acesso a este documento.' : 'Não foi possível atualizar este documento.'}</p>
+                  {online && !denied && <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>}
                 </div>
               ) : loading ? (
                 <p role="status">{metadata ? 'Consultando o arquivo…' : 'Buscando documento…'}</p>

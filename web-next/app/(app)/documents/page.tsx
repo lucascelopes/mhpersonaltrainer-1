@@ -1,23 +1,45 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CaretRight, FileText } from '@phosphor-icons/react';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
+import { normalizeDirectorySearch } from '@/lib/adminDirectoryRole';
+import { getDocumentLibraryFilter, rememberDocumentLibraryFilter } from '@/lib/firestoreSnapshotCache';
 import { getEvaluationDate } from '@/lib/evaluationStatus';
 import { getDocumentTitle, useDocumentScope, type DocumentRow } from './useDocumentScope';
 import styles from './documentsWorkspace.module.css';
 
 export default function DocumentsPage() {
   const router = useRouter();
-  const { userId, isStudent, isPersonal, isAdmin, roster, linkedStudent, scopeQuery, adminTarget, setAdminScope } = useDocumentScope();
-  const { data, loading, error, refresh } = useCollectionData<DocumentRow>(userId ? ['users', userId, 'arquivos'] : []);
-  const documents = [...data].sort((left, right) =>
+  const { user, userId, isStudent, isPersonal, isAdmin, roster, linkedStudent, scopeQuery, adminTarget, setAdminScope } = useDocumentScope();
+  const { data, loading, error, online, hasSnapshot, refresh } = useCollectionData<DocumentRow>(userId ? ['users', userId, 'arquivos'] : []);
+  const searchId = useId();
+  const ownerUid = user?.uid || '';
+  const scope = JSON.stringify([ownerUid, userId]);
+  const [filter, setFilter] = useState<{ scope: string; value: string } | null>(null);
+  const value = filter?.scope === scope ? filter.value : getDocumentLibraryFilter(ownerUid, userId);
+  const term = normalizeDirectorySearch(value);
+  const documents = useMemo(() => [...data].sort((left, right) =>
     (getEvaluationDate(right.createdAt ?? right.data)?.getTime() ?? 0) -
     (getEvaluationDate(left.createdAt ?? left.data)?.getTime() ?? 0)
-  );
+  ), [data]);
+  const visibleDocuments = term ? documents.filter((row) => normalizeDirectorySearch(getDocumentTitle(row)).includes(term)) : documents;
+  const denied = Boolean(error && 'code' in error && ['permission-denied', 'unauthenticated'].includes(String(error.code)));
+  const changeFilter = (next: string) => {
+    setFilter({ scope, value: next });
+    rememberDocumentLibraryFilter(ownerUid, userId, next);
+  };
+
+  useEffect(() => {
+    if (!error || denied) return;
+    window.addEventListener('online', refresh);
+    return () => window.removeEventListener('online', refresh);
+  }, [error, denied, refresh]);
+
   const uploadHref = '/documents/upload' + scopeQuery;
 
   return (
@@ -54,17 +76,31 @@ export default function DocumentsPage() {
           )}
           {isPersonal && roster.hasUnconfirmedLinks && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para compartilhar documentos.</p>}
           {linkedStudent && <h2>Arquivos de {linkedStudent.nome}</h2>}
-          {error && (
-            <div>
-              <p role="status">Não foi possível atualizar os documentos.</p>
-              <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+          {userId && !online && (
+            <p className={styles.syncNotice} role="status">
+              {documents.length ? 'Sem conexão. Exibindo os últimos documentos consultados.' : 'Reconecte-se para consultar os documentos.'}
+            </p>
+          )}
+          {userId && online && error && (
+            <div className={styles.syncNotice} role="status">
+              <p>{denied ? 'Sua conta não tem acesso a esta biblioteca.' : 'Não foi possível atualizar os documentos.'}</p>
+              {!denied && <button type="button" className="button secondary sm" onClick={refresh}>Atualizar documentos</button>}
+            </div>
+          )}
+          {userId && (documents.length > 1 || value) && !denied && (
+            <div className={styles.search}>
+              <label htmlFor={searchId}>Buscar documentos pelo nome</label>
+              <div>
+                <input id={searchId} type="search" maxLength={120} value={value} onChange={(event) => changeFilter(event.target.value)} />
+                {value && <button type="button" className="button secondary sm" onClick={() => changeFilter('')}>Limpar busca</button>}
+              </div>
             </div>
           )}
           {!userId ? (
             (!(isPersonal && roster.loading) && <p className="subtle">Escolha um aluno para consultar os arquivos.</p>)
-          ) : documents.length > 0 ? (
+          ) : visibleDocuments.length > 0 ? (
             <ul className={styles.list} aria-label="Documentos">
-              {documents.map((row) => (
+              {visibleDocuments.map((row) => (
                 <li key={row.id}>
                   <Link
                     className={styles.row}
@@ -81,8 +117,9 @@ export default function DocumentsPage() {
                 </li>
               ))}
             </ul>
-          ) : loading ? <p role="status">Buscando documentos…</p>
-            : !error && <p role="status">{isStudent ? 'Você ainda não tem arquivos disponíveis.' : 'Nenhum documento cadastrado para este aluno.'}</p>}
+          ) : loading ? <p role="status">Consultando documentos…</p>
+            : documents.length > 0 && term ? <p role="status">Nenhum documento corresponde à busca.</p>
+            : online && !error && hasSnapshot && <p role="status">{isStudent ? 'Você ainda não tem arquivos disponíveis.' : 'Nenhum documento cadastrado para este aluno.'}</p>}
         </section>
       </div>
     </PageShell>

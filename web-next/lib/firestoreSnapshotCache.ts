@@ -3,6 +3,7 @@ import { Timestamp, queryEqual, type DocumentData, type Query } from 'firebase/f
 const MAX_COLLECTIONS = 60;
 const MAX_DOCUMENTS = 100;
 const STORAGE_KEY = 'mhpersonal:firestore-lists:v1';
+const DOCUMENT_FILTER_KEY = 'mhpersonal:document-filter:v1';
 const MAX_STORED_LISTS = 12;
 const MAX_STORED_CHARS = 750_000;
 const MAX_AGE_MS = 30 * 60 * 1000;
@@ -122,9 +123,31 @@ export function forgetDocument(ownerUid: string, path: string): void {
   if (index >= 0) documents.splice(index, 1);
 }
 
+export function getDocumentLibraryFilter(ownerUid: string, userId: string): string {
+  if (!ownerUid || !userId || typeof window === 'undefined') return '';
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(DOCUMENT_FILTER_KEY) || 'null');
+    return stored?.ownerUid === ownerUid && stored.userId === userId && typeof stored.value === 'string'
+      ? stored.value.slice(0, 120) : '';
+  } catch {
+    return '';
+  }
+}
+
+export function rememberDocumentLibraryFilter(ownerUid: string, userId: string, value: string): void {
+  if (!ownerUid || !userId || typeof window === 'undefined') return;
+  try {
+    if (value) window.sessionStorage.setItem(DOCUMENT_FILTER_KEY, JSON.stringify({ ownerUid, userId, value }));
+    else if (getDocumentLibraryFilter(ownerUid, userId)) window.sessionStorage.removeItem(DOCUMENT_FILTER_KEY);
+  } catch { /* The current view still has the filter. */ }
+}
+
 export function clearFirestoreSnapshotCache(): void {
   collections.length = 0;
   documents.length = 0;
   if (typeof window === 'undefined') return;
-  try { window.sessionStorage.removeItem(STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
+  try {
+    window.sessionStorage.removeItem(STORAGE_KEY);
+    window.sessionStorage.removeItem(DOCUMENT_FILTER_KEY);
+  } catch { /* Storage may be unavailable. */ }
 }
