@@ -2,6 +2,11 @@
   min-width: 0;
 }
 
+.root :global(.student-current-actions button:disabled) {
+  opacity: .6;
+  cursor: default;
+}
+
 .completion {
   display: grid;
   gap: 12px;

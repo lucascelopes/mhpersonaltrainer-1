@@ -8,6 +8,7 @@ import { useUserScope } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
 import { fetchAvailableExercises, fetchUserWorkoutById, fetchUserWorkouts, updateUserWorkout } from '@/lib/services/workouts';
 import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
+import { forgetWorkoutExecution, newWorkoutExecution, readWorkoutExecution, rememberWorkoutExecution, type WorkoutExecution } from '@/lib/workoutExecutionDraft';
 import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
 
@@ -106,23 +107,15 @@ export default function StartWorkoutPage() {
   const [loadError, setLoadError] = useState<{ scope: string; message: string } | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const loadMessage = loadError?.scope === workoutScope ? loadError.message : '';
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const [completedExercises, setCompletedExercises] = useState<Set<number>>(new Set());
-  const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
-  const [currentSetIndex, setCurrentSetIndex] = useState(0);
-  const [readyToFinish, setReadyToFinish] = useState(false);
+  const [session, setSession] = useState<{ key: string; execution: WorkoutExecution } | null>(null);
   const [videoDuration, setVideoDuration] = useState(0);
   const [videoCurrent, setVideoCurrent] = useState(0);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [videoMuted, setVideoMuted] = useState(true);
   const [videoReady, setVideoReady] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const completionHeading = useRef<HTMLHeadingElement | null>(null);
-
-  useEffect(() => {
-    if (readyToFinish || saved) completionHeading.current?.focus();
-  }, [readyToFinish, saved]);
 
   useEffect(() => {
     let active = true;
@@ -185,24 +178,6 @@ export default function StartWorkoutPage() {
     };
   }, [ownerUid, targetUserId, workoutParam, loadAttempt]);
 
-  useEffect(() => {
-    if (!workout) return;
-    setElapsedSeconds(0);
-    setPaused(false);
-    setCompletedExercises(new Set());
-    setCurrentExerciseIndex(0);
-    setCurrentSetIndex(0);
-    setReadyToFinish(false);
-  }, [workoutScope, workout?.id]);
-
-  useEffect(() => {
-    if (!workout || paused || readyToFinish || saved) return;
-    const timer = window.setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [paused, readyToFinish, saved, workout?.id]);
-
   const handleVideoToggle = async () => {
     const video = videoRef.current;
     if (!video) return;
@@ -243,19 +218,29 @@ export default function StartWorkoutPage() {
       carga: workout.carga?.[index],
       intervalo: workout.intervalo?.[index],
       sets: workout.seriesValues?.[index],
+      setCount: workout.seriesValues?.[index]?.length || Math.max(1, Math.floor(parseMetricValue(workout.seriesRep?.[index], 1))),
       videoUrl: workout.videoUrls?.[index],
     }));
   }, [workout]);
 
   const totalExercises = exerciseItems.length;
+  const structure = JSON.stringify(exerciseItems.map((item) => [item.name, item.setCount]));
+  const executionKey = isStudent && ownerUid && workout && totalExercises
+    ? JSON.stringify([ownerUid, workout.id, structure])
+    : '';
+  const currentSession = session?.key === executionKey ? session.execution : null;
+  const sessionReady = Boolean(currentSession);
+  const execution = currentSession || newWorkoutExecution();
+  const { exercise: currentExerciseIndex, set: currentSetIndex, completed: completedExercises, paused, ready: readyToFinish, elapsed: elapsedSeconds } = execution;
+  const partial = isStudent && completedExercises.length < totalExercises;
   const currentExercise = exerciseItems[currentExerciseIndex];
-  const currentSeriesCount = currentExercise?.sets?.length || parseMetricValue(currentExercise?.series, 1);
+  const currentSeriesCount = currentExercise?.setCount || 1;
   const currentProgress =
-    currentExercise && !completedExercises.has(currentExerciseIndex)
+    currentExercise && !completedExercises.includes(currentExerciseIndex)
       ? currentSetIndex / Math.max(currentSeriesCount, 1)
       : 0;
   const progress = totalExercises
-    ? Math.min(100, Math.round(((completedExercises.size + currentProgress) / totalExercises) * 100))
+    ? Math.min(100, Math.round(((completedExercises.length + currentProgress) / totalExercises) * 100))
     : 0;
   const videoProgress = videoDuration ? Math.min(100, (videoCurrent / videoDuration) * 100) : 0;
   const videoTimeLabel = videoDuration
@@ -263,10 +248,39 @@ export default function StartWorkoutPage() {
     : '00:00 / 00:00';
 
   useEffect(() => {
+    if (!executionKey) return;
+    const setCounts = (JSON.parse(structure) as [string, number][]).map(([, count]) => count);
+    setSession((previous) => previous?.key === executionKey
+      ? previous
+      : { key: executionKey, execution: readWorkoutExecution(executionKey, setCounts) });
+  }, [executionKey, structure]);
+
+  useEffect(() => {
+    if (executionKey && currentSession && !saving && !saved) {
+      rememberWorkoutExecution(executionKey, currentSession);
+    }
+  }, [executionKey, currentSession, saving, saved]);
+
+  useEffect(() => {
+    if (!executionKey || !sessionReady || paused || readyToFinish || saved) return;
+    const timer = window.setInterval(() => {
+      setSession((previous) => previous?.key === executionKey && !previous.execution.paused && !previous.execution.ready
+        ? { ...previous, execution: { ...previous.execution, elapsed: previous.execution.elapsed + 1 } }
+        : previous);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [executionKey, sessionReady, paused, readyToFinish, saved]);
+
+  useEffect(() => {
+    if (readyToFinish || saved) completionHeading.current?.focus();
+  }, [readyToFinish, saved]);
+
+  useEffect(() => {
     setVideoDuration(0);
     setVideoCurrent(0);
     setVideoPlaying(false);
     setVideoReady(false);
+    setVideoFailed(false);
     setVideoMuted(true);
     const video = videoRef.current;
     if (video) {
@@ -274,41 +288,32 @@ export default function StartWorkoutPage() {
       video.currentTime = 0;
       video.muted = true;
     }
-  }, [currentExercise?.videoUrl]);
+  }, [currentExercise?.id, currentExercise?.videoUrl]);
 
-  const handleCompleteSet = () => {
-    if (!currentExercise || readyToFinish) return;
-    const nextSet = currentSetIndex + 1;
-    if (nextSet >= currentSeriesCount) {
-      setCompletedExercises((prev) => {
-        const next = new Set(prev);
-        next.add(currentExerciseIndex);
-        return next;
-      });
-      if (currentExerciseIndex < totalExercises - 1) {
-        setCurrentExerciseIndex((prev) => prev + 1);
-        setCurrentSetIndex(0);
-      } else {
-        setCurrentSetIndex(currentSeriesCount);
-        setReadyToFinish(true);
-      }
-    } else {
-      setCurrentSetIndex(nextSet);
-    }
-  };
+  const updateExecution = (update: (previous: WorkoutExecution) => WorkoutExecution) =>
+    setSession((previous) => previous?.key === executionKey
+      ? { ...previous, execution: update(previous.execution) }
+      : previous);
 
-  const handleSkipExercise = () => {
-    if (readyToFinish) return;
-    if (currentExerciseIndex < totalExercises - 1) {
-      setCurrentExerciseIndex((prev) => prev + 1);
-      setCurrentSetIndex(0);
-    } else {
-      setReadyToFinish(true);
-    }
-  };
+  const advance = (previous: WorkoutExecution) =>
+    previous.exercise === totalExercises - 1
+      ? { ...previous, ready: true }
+      : { ...previous, exercise: previous.exercise + 1, set: 0 };
+
+  const handleCompleteSet = () => updateExecution((previous) => {
+    const exercise = exerciseItems[previous.exercise];
+    if (previous.paused || previous.ready || !exercise) return previous;
+    const performedSets = previous.performedSets + 1;
+    if (previous.set + 1 < exercise.setCount) return { ...previous, set: previous.set + 1, performedSets };
+    return advance({ ...previous, completed: [...previous.completed, previous.exercise], performedSets });
+  });
+
+  const handleSkipExercise = () => updateExecution((previous) =>
+    previous.paused || previous.ready ? previous : advance(previous));
 
   const handleComplete = async () => {
     if (!workout || !targetUserId || saved || pendingCompletion.current) return;
+    if (isStudent && !execution.performedSets) return;
     if (!navigator.onLine) {
       setCompletion({ scope: workoutScope, status: 'error', message: 'Sem conexão. Reconecte-se e tente concluir o treino novamente.' });
       return;
@@ -319,6 +324,7 @@ export default function StartWorkoutPage() {
     try {
       const result = await updateUserWorkout(targetUserId, workout.id, { lastCompletedAt: new Date() });
       if (result.error) throw new Error(result.error);
+      if (executionKey) forgetWorkoutExecution(executionKey);
       setCompletion({ scope: workoutScope, status: 'saved' });
     } catch {
       setCompletion({ scope: workoutScope, status: 'error', message: 'Não foi possível registrar a conclusão. Seu progresso continua nesta tela. Tente novamente.' });
@@ -329,23 +335,34 @@ export default function StartWorkoutPage() {
 
   const completionPanel = (
     <section className={`card ${styles.completion}`} aria-labelledby="workout-completion-title">
-      <h2 ref={completionHeading} tabIndex={-1} id="workout-completion-title">{saved ? 'Treino concluído' : 'Concluir treino'}</h2>
+      <h2 ref={completionHeading} tabIndex={-1} id="workout-completion-title">
+        {saved ? partial ? 'Execução registrada' : 'Treino concluído' : isStudent && !execution.performedSets ? 'Nenhuma série registrada' : 'Concluir treino'}
+      </h2>
       {saved ? (
         <>
-          <p role="status">A conclusão foi registrada.</p>
+          <p role="status">{partial ? 'A execução parcial foi registrada no seu progresso.' : 'A conclusão foi registrada.'}</p>
+          {isStudent && <Link href="/progress" className="button secondary">Ver meu progresso</Link>}
           <Link href="/workouts" className="button primary">Voltar para treinos</Link>
+        </>
+      ) : isStudent && !execution.performedSets ? (
+        <>
+          <p>Marque pelo menos uma série para registrar uma execução.</p>
+          <button type="button" className="student-start-button" onClick={() => updateExecution(newWorkoutExecution)}>Recomeçar treino</button>
+          <Link href="/workouts" className="button secondary">Voltar para treinos</Link>
         </>
       ) : (
         <>
           {isStudent && (
             <p>
-              {completedExercises.size} de {totalExercises} {totalExercises === 1 ? 'exercício concluído' : 'exercícios concluídos'}
+              {execution.performedSets} {execution.performedSets === 1 ? 'série registrada' : 'séries registradas'}
+              {' · '}
+              {completedExercises.length} de {totalExercises} {totalExercises === 1 ? 'exercício concluído' : 'exercícios concluídos'}
               {' · '}{formatDuration(elapsedSeconds)}
             </p>
           )}
           {completionState?.status === 'error' && <p role="alert">{completionState.message}</p>}
           <button type="button" className="student-start-button" onClick={handleComplete} disabled={saving || !workout}>
-            {saving ? 'Registrando conclusão…' : completionState?.status === 'error' ? 'Tentar novamente' : 'Registrar conclusão'}
+            {saving ? 'Registrando…' : completionState?.status === 'error' ? 'Tentar novamente' : partial ? 'Registrar execução parcial' : 'Registrar conclusão'}
           </button>
         </>
       )}
@@ -361,14 +378,11 @@ export default function StartWorkoutPage() {
 
   if (isStudent) {
     const currentSet = currentExercise?.sets?.[currentSetIndex];
-    const seriesLabel = String(currentExercise?.series || '').trim();
     const repsLabel = String(currentSet?.reps ?? currentExercise?.reps ?? '').trim();
     const cargaLabel = String(currentSet?.load ?? currentExercise?.carga ?? '').trim();
     const intervaloLabel = String(currentSet?.interval ?? currentExercise?.intervalo ?? '').trim();
     const details = [
-      currentSet
-        ? `Série ${currentSetIndex + 1} de ${currentSeriesCount}${repsLabel ? ` · ${repsLabel} reps` : ''}`
-        : seriesLabel && repsLabel ? `${seriesLabel} séries × ${repsLabel} reps` : seriesLabel || repsLabel,
+      `Série ${currentSetIndex + 1} de ${currentSeriesCount}${repsLabel ? ` · ${repsLabel} reps` : ''}`,
       cargaLabel ? `${cargaLabel} kg` : '',
       intervaloLabel ? `${intervaloLabel}s` : '',
     ]
@@ -394,8 +408,8 @@ export default function StartWorkoutPage() {
           <button
             type="button"
             className="student-start-action"
-            onClick={() => setPaused((prev) => !prev)}
-            disabled={readyToFinish || !workout}
+            onClick={() => updateExecution((previous) => ({ ...previous, paused: !previous.paused }))}
+            disabled={readyToFinish || !currentSession}
             aria-label={paused ? 'Retomar treino' : 'Pausar treino'}
             aria-pressed={paused}
           >
@@ -417,7 +431,8 @@ export default function StartWorkoutPage() {
           <span style={{ width: `${progress}%` }} />
         </div>
 
-        {currentExercise?.videoUrl && (
+        {currentExercise?.videoUrl && videoFailed && <p className="subtle">Vídeo indisponível.</p>}
+        {currentExercise?.videoUrl && !videoFailed && (
           <div className="student-start-video">
             <video
               ref={videoRef}
@@ -449,6 +464,7 @@ export default function StartWorkoutPage() {
               onPlay={() => setVideoPlaying(true)}
               onPause={() => setVideoPlaying(false)}
               onEnded={() => setVideoPlaying(false)}
+              onError={() => setVideoFailed(true)}
             />
             {!videoReady && (
               <div className="student-video-placeholder">
@@ -517,8 +533,8 @@ export default function StartWorkoutPage() {
               <span className="student-current-sets-title">Séries</span>
               <div className="student-current-sets-grid">
                 {Array.from({ length: currentSeriesCount }).map((_, index) => {
-                  const isCompleted = index < currentSetIndex || completedExercises.has(currentExerciseIndex);
-                  const isActive = index === currentSetIndex && !completedExercises.has(currentExerciseIndex);
+                  const isCompleted = index < currentSetIndex || completedExercises.includes(currentExerciseIndex);
+                  const isActive = index === currentSetIndex && !isCompleted;
                   return (
                     <div
                       key={`${currentExercise.id}-set-${index}`}
@@ -535,6 +551,7 @@ export default function StartWorkoutPage() {
                 type="button"
                 className="student-start-button"
                 onClick={handleCompleteSet}
+                disabled={paused || !currentSession}
               >
                 Completar série
               </button>
@@ -542,10 +559,12 @@ export default function StartWorkoutPage() {
                 type="button"
                 className="student-start-skip"
                 onClick={handleSkipExercise}
+                disabled={paused || !currentSession}
               >
                 Pular exercício
               </button>
             </div>
+            {paused && <p className="subtle" role="status">Treino pausado. Use o botão de retomar para continuar.</p>}
           </div>
         )}
 
