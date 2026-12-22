@@ -72,6 +72,18 @@ async function run() {
       `${route} served different content from ${file} in this export.`);
   }
 
+  const payloads = [...routes].filter(([, file]) => file.endsWith('/placeholder.html'));
+  payloads.push(['/workout/create', 'workout/create.html']);
+  for (const [route, file] of payloads) {
+    const expectedFile = file.replace(/\.html$/, '.txt');
+    const response = await request(`${route}.txt?_rsc=verify-hosting`);
+    const contentType = response.headers.get('content-type') || '';
+    check(response.status === 200 && contentType.startsWith('text/plain'),
+      `${route}.txt did not serve the Next.js navigation payload as text/plain.`);
+    check(hash(Buffer.from(await response.arrayBuffer())) === hash(await readFile(join(root, expectedFile))),
+      `${route}.txt served different content from ${expectedFile} in this export.`);
+  }
+
   const missing = await request('/qa-hosting-missing');
   check(missing.status === 404, 'An unknown route did not return HTTP 404.');
 
@@ -100,7 +112,7 @@ async function run() {
   const script = await request(`/_next/static/${loginFile}`);
   check(script.status === 200 && hash(Buffer.from(await script.arrayBuffer())) === hash(login),
     'Hosting did not serve the login JavaScript from this export.');
-  console.log(`Verified ${redirects.length} redirect cases, ${routes.size} HTML responses and the public Hosting bundle.`);
+  console.log(`Verified ${redirects.length} redirect cases, ${routes.size} HTML responses, ${payloads.length} Next.js navigation payloads and the public Hosting bundle.`);
 }
 
 run().catch((error) => {

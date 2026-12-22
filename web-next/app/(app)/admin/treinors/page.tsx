@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import { useCollectionData } from '@/lib/firestoreHooks';
@@ -737,9 +738,9 @@ export default function AdminTreinorsPage() {
                           <button className="button sm" type="button" onClick={() => openSheet(item.id)}>
                             Editar exercício
                           </button>
-                          <a className="button secondary sm" href={`/workout/exercise/${encodeURIComponent(item.id)}`}>
+                          <Link className="button secondary sm" href={`/workout/exercise/${encodeURIComponent(item.id)}`}>
                             Ver na biblioteca
-                          </a>
+                          </Link>
                           <button
                             className="button danger sm"
                             type="button"

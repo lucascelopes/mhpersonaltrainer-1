@@ -122,7 +122,7 @@ function ExerciseCard({ exercise, group }: { exercise: Exercise; group: string }
 
   return (
     <li>
-      <a className={`card ${styles.exercise}`} href={`/workout/exercise/${encodeURIComponent(exercise.id)}`}>
+      <Link className={`card ${styles.exercise}`} href={`/workout/exercise/${encodeURIComponent(exercise.id)}`}>
         <span className={styles.thumb}>
           <Barbell size={24} aria-hidden="true" />
           {image && <img src={image} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} />}
@@ -131,7 +131,7 @@ function ExerciseCard({ exercise, group }: { exercise: Exercise; group: string }
           <strong>{exercise.nomeDoTreino}</strong>
           <small>{group}</small>
         </span>
-      </a>
+      </Link>
     </li>
   );
 }

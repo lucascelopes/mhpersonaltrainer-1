@@ -51,10 +51,10 @@ export default function AiCalendarPage() {
             <ul className={styles.list}>
               {upcoming.map((item) => (
                 <li key={item.id}>
-                  <a className={styles.entry} href={`/schedule/${encodeURIComponent(item.id)}`}>
+                  <Link className={styles.entry} href={`/schedule/${encodeURIComponent(item.id)}`}>
                     <strong>{item.servico || 'Agendamento'}</strong>
                     <small>{formatDate(item.data)}{item.horaInicio ? ` · ${item.horaInicio}` : ''}</small>
-                  </a>
+                  </Link>
                 </li>
               ))}
             </ul>
