@@ -768,6 +768,7 @@ export default function DashboardPage() {
 
   if (role === 'aluno') {
     const { workouts, evaluations } = dashboard.studentSections;
+    const workoutsOffline = dashboard.studentWorkoutsOffline;
     const today = new Date();
     const todayKey = getWeekdayKey(today);
     const treinosDoDia = dashboard.treinos.filter((treino) => isTreinoDoDia(treino, todayKey));
@@ -813,7 +814,7 @@ export default function DashboardPage() {
       ? getEvaluationTypeLabel(ultimaAvaliacao.tipo as EvaluationType)
       : '';
     const consultasComCache = [
-      workouts === 'error' && treinoPrincipal ? 'treinos' : '',
+      !workoutsOffline && workouts === 'error' && treinoPrincipal ? 'treinos' : '',
       evaluations === 'error' && ultimaAvaliacao ? 'avaliações' : '',
     ].filter(Boolean);
 
@@ -889,10 +890,11 @@ export default function DashboardPage() {
               <div className="student-hero-card-link student-dashboard-status">
                 <div className="student-hero-content">
                   <span className="student-hero-kicker">Seus treinos</span>
-                  <strong role={workouts === 'error' ? 'alert' : 'status'}>
-                    {workouts === 'error' ? 'Não foi possível consultar seus treinos.' : 'Buscando seus treinos…'}
+                  <strong role={workouts === 'error' && !workoutsOffline ? 'alert' : 'status'}>
+                    {workoutsOffline ? 'Conecte-se para consultar seus treinos.'
+                      : workouts === 'error' ? 'Não foi possível consultar seus treinos.' : 'Buscando seus treinos…'}
                   </strong>
-                  {workouts === 'error' && (
+                  {workouts === 'error' && !workoutsOffline && (
                     <button type="button" className="button secondary" onClick={() => void dashboard.refresh()}>
                       Tentar novamente
                     </button>
@@ -902,6 +904,12 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
+
+        {workoutsOffline && (treinoPrincipal || workouts === 'ready') && (
+          <div className="student-banner" role="status">
+            <p>Sem conexão. Mostrando os últimos dados de treino disponíveis.</p>
+          </div>
+        )}
 
         {consultasComCache.length > 0 && (
           <div className="student-banner" role="status">
