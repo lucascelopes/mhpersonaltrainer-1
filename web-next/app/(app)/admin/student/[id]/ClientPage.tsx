@@ -7,7 +7,7 @@ import { usePathname } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import { useAdminAccountStatus } from '@/components/admin/useAdminAccountStatus';
-import { formatDate, useDocumentData } from '@/lib/firestoreHooks';
+import { formatDate, STUDENT_PROFILE_SYNC_TIMEOUT_MS, useDocumentData } from '@/lib/firestoreHooks';
 import { getAdminDirectoryRole, type DirectoryAccount } from '@/lib/adminDirectoryRole';
 import styles from './page.module.css';
 
@@ -53,8 +53,9 @@ export default function AdminStudentDetailPage({ params }: { params: { id: strin
 }
 
 function StudentDetails({ studentId }: { studentId: string }) {
-  const { data, loading, error, online, refresh } = useDocumentData<StudentDoc>(['users', studentId]);
+  const { data, loading, error, online, refresh } = useDocumentData<StudentDoc>(['users', studentId], STUDENT_PROFILE_SYNC_TIMEOUT_MS);
   const { savingId, feedback, canChangeStatus, changeStatus } = useAdminAccountStatus();
+  const accessDenied = error && 'code' in error && error.code === 'permission-denied';
   const isStudent = data && getAdminDirectoryRole(data) === 'aluno';
   const name = data?.displayName || data?.display_name || data?.email?.split('@')[0] || 'Aluno sem nome';
   const joinedAt = data?.alunoDesde || data?.created_time || data?.createdTime;
@@ -67,10 +68,13 @@ function StudentDetails({ studentId }: { studentId: string }) {
     <>
         {loading ? (
           <div className={styles.state} role="status">Carregando ficha do aluno...</div>
-        ) : error && !data ? (
+        ) : (error || !online) && !data ? (
           <div className={styles.state} role="alert">
-            <p>{online ? 'Não foi possível abrir a ficha.' : 'Conecte-se à internet para abrir esta ficha.'}</p>
-            {online && <button className="button secondary" type="button" onClick={refresh}>Tentar novamente</button>}
+            <p>{!online
+              ? 'A ficha será consultada quando a conexão voltar.'
+              : accessDenied ? 'Sua conta não tem acesso a esta ficha.' : 'Não foi possível abrir a ficha.'}</p>
+            {online && !accessDenied && <button className="button secondary" type="button" onClick={refresh}>Tentar novamente</button>}
+            <Link href="/admin/students" className={styles.stateLink}>Ver alunos</Link>
           </div>
         ) : !data ? (
           <div className={styles.state} role="status">
