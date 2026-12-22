@@ -43,6 +43,8 @@ export interface Treino {
   dataCriacao?: Date;
   diasDaSemana?: string[];
   lastCompletedAt?: Date;
+  lastSessionAt?: Date;
+  lastSessionStatus?: UserWorkout['lastSessionStatus'];
 }
 
 export interface Aluno {
@@ -274,6 +276,8 @@ export function mapUserWorkoutToTreino(workout: UserWorkout): Treino {
     dataCriacao: workout.createdAt || workout.data,
     diasDaSemana: workout.diasDaSemana || [],
     lastCompletedAt: workout.lastCompletedAt,
+    lastSessionAt: workout.lastSessionAt,
+    lastSessionStatus: workout.lastSessionStatus,
   };
 }
 

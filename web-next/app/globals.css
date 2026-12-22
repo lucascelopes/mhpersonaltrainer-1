@@ -5258,6 +5258,12 @@
     font-weight: 700;
   }
 
+  .student-hero-pill.is-partial,
+  .student-workout-status.is-partial {
+    background: #fff0cf;
+    color: #76510e;
+  }
+
   .student-workout-title {
     display: block;
     font-size: 1.05rem;

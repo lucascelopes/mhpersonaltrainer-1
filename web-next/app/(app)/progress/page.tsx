@@ -15,18 +15,10 @@ import { getCachedUserWorkouts, invalidateUserWorkouts } from '@/lib/userWorkout
 import type { PhysicalEvaluation, OnlineEvaluation, PhysicalTestEvaluation } from '@/lib/types/evaluation';
 import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
+import { latestWorkoutExecution } from '@/lib/workoutExecution';
 
 const activityTime = (item: UserWorkout) =>
   Math.max(item.lastSessionAt?.getTime() || 0, (item.lastCompletedAt || item.updatedAt || item.createdAt || item.data)?.getTime() || 0);
-
-function lastWorkoutExecution(workout: UserWorkout) {
-  const { lastSessionAt, lastCompletedAt, lastSessionStatus } = workout;
-  if (lastSessionAt && (!lastCompletedAt || lastSessionAt >= lastCompletedAt)) {
-    if (lastSessionStatus === 'partial') return { date: lastSessionAt, label: 'Execução parcial' };
-    if (lastSessionStatus === 'completed') return { date: lastSessionAt, label: 'Concluído' };
-  }
-  return lastCompletedAt ? { date: lastCompletedAt, label: 'Execução registrada' } : null;
-}
 
 function useProgressWorkouts(ownerUid: string, targetUid: string) {
   const snapshot = useCollectionData(['users', targetUid, 'createTreinos']);
@@ -256,7 +248,7 @@ function ProgressDetails({ ownerUid, targetUid, student = false, admin = false }
   const workoutQuery = student ? '' : `?studentId=${encodeURIComponent(targetUid)}`;
   const active = records.workouts.filter((item) => !item.arquivos).sort((a, b) => activityTime(b) - activityTime(a));
   const practiced = records.workouts.flatMap((workout) => {
-    const execution = lastWorkoutExecution(workout);
+    const execution = latestWorkoutExecution(workout);
     return execution ? [{ workout, ...execution }] : [];
   }).sort((a, b) => b.date.getTime() - a.date.getTime());
   const lastSession = practiced[0]?.date;

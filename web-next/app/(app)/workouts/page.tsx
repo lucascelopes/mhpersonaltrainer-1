@@ -6,6 +6,7 @@ import DataTable from '@/components/data/DataTable';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { firestoreHelpers, formatDate, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
 import Link from 'next/link';
+import { workoutStatusOn } from '@/lib/workoutExecution';
 import { useAuth } from '@/lib/auth';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { useAssignedWorkoutList } from '@/lib/hooks/useAssignedWorkoutList';
@@ -185,17 +186,6 @@ export default function WorkoutsPage() {
     router.push('/ai/assistant');
   };
 
-  const isCompletedToday = (workout: UserWorkout) => {
-    if (!workout.lastCompletedAt) return false;
-    const completed = new Date(workout.lastCompletedAt);
-    const today = new Date();
-    return (
-      completed.getFullYear() === today.getFullYear() &&
-      completed.getMonth() === today.getMonth() &&
-      completed.getDate() === today.getDate()
-    );
-  };
-
   type StudentListItem =
     | { kind: 'strength'; data: UserWorkout }
     | { kind: 'aerobic'; data: AerobicWorkout };
@@ -251,7 +241,7 @@ export default function WorkoutsPage() {
             studentItems.map((item) => {
               if (item.kind === 'strength') {
                 const workout = item.data;
-                const completedToday = isCompletedToday(workout);
+                const status = workoutStatusOn(workout, new Date());
                 const duration = String(workout.duracao || '').trim();
                 const exerciseCount = Array.isArray(workout.treino) ? workout.treino.length : 0;
                 return (
@@ -260,10 +250,10 @@ export default function WorkoutsPage() {
                       <div className="student-workout-badge">
                         <IconBarbell />
                       </div>
-                      {completedToday && (
-                        <span className="student-workout-status">
-                          <IconCheck />
-                          Concluído hoje
+                      {status && (
+                        <span className={`student-workout-status${status === 'partial' ? ' is-partial' : ''}`}>
+                          {status === 'completed' && <IconCheck />}
+                          {status === 'completed' ? 'Concluído hoje' : 'Execução parcial hoje'}
                         </span>
                       )}
                     </div>

@@ -4,6 +4,7 @@ import { exportedRouteId } from '@/lib/exportedRouteId';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import Link from 'next/link';
+import { workoutStatusOn } from '@/lib/workoutExecution';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { useUserScope, formatDate } from '@/lib/firestoreHooks';
@@ -1405,16 +1406,8 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
   }, [studentWorkout]);
 
   if (isStudent) {
-    const completedToday = (() => {
-      if (!studentWorkout?.lastCompletedAt) return false;
-      const completed = new Date(studentWorkout.lastCompletedAt);
-      const today = new Date();
-      return (
-        completed.getFullYear() === today.getFullYear() &&
-        completed.getMonth() === today.getMonth() &&
-        completed.getDate() === today.getDate()
-      );
-    })();
+    const todayStatus = studentWorkout ? workoutStatusOn(studentWorkout, new Date()) : null;
+    const completedToday = todayStatus === 'completed';
     const savedDuration = String(studentWorkout?.duracao || '').trim();
     const duration = savedDuration
       ? /^\d+(?:[.,]\d+)?$/.test(savedDuration) ? `${savedDuration} min` : savedDuration
@@ -1464,7 +1457,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
           </button>
           <div className="student-workout-title">
             <strong role="heading" aria-level={1}>{studentWorkout.nomeDoTreino || 'Treino'}</strong>
-            <span>{studentWorkout.arquivos ? 'Treino arquivado' : completedToday ? 'Concluído hoje' : 'Treino ativo'}</span>
+            <span>{studentWorkout.arquivos ? 'Treino arquivado' : completedToday ? 'Concluído hoje' : todayStatus === 'partial' ? 'Execução parcial hoje' : 'Treino ativo'}</span>
           </div>
           <div className="student-workout-header-spacer" style={{ minWidth: 48, minHeight: 48 }} />
         </header>
