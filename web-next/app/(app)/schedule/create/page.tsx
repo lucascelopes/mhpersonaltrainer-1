@@ -3,15 +3,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { doc, getDocFromServer } from 'firebase/firestore';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
-import { db } from '@/lib/firebaseClient';
 import { useCollectionData, useUserScope } from '@/lib/firestoreHooks';
 import { clearAgendaCache } from '@/lib/agendaCache';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
-import { createAppointment, fetchAppointmentsByDate, hasAppointmentConflict, getAppointmentTypeLabel } from '@/lib/services/scheduling';
-import { confirmLinkedStudent, firestoreService } from '@/lib/services/firestoreService';
+import { bookWebAppointment, getAppointmentTypeLabel } from '@/lib/services/scheduling';
+import { firestoreService } from '@/lib/services/firestoreService';
 import { parseScheduleDate } from '@/lib/scheduleDate';
 import type { AppointmentType } from '@/lib/types/scheduling';
 import styles from './page.module.css';
@@ -175,73 +173,17 @@ export default function ScheduleCreatePage() {
     setSaving(true);
     setError('');
     try {
-      let studentName = isStudent ? user.displayName : rosterStudent?.nome || 'Aluno';
-      let personalName = isStudent ? linkedPersonalName : user.displayName;
-      if (isPersonal) {
-        let student: { nome: string } | null | undefined;
-        try {
-          if (rosterStudent?.vinculoDireto) {
-            student = await confirmLinkedStudent(user.uid, studentId);
-          } else {
-            // Older rosters can contain students linked only through the professional's invite code.
-            const students = await firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true });
-            student = students.find((item) => (item.uid || item.id) === studentId);
-          }
-        } catch (lookupError) {
-          if ((lookupError as { code?: string })?.code !== 'permission-denied') {
-            setError('Não foi possível confirmar o vínculo agora. Os dados do formulário foram mantidos.');
-            return;
-          }
-        }
-        if (!student) {
-          roster.retry();
-          setStudentInput('');
-          setError('Esse aluno não está mais vinculado à sua conta.');
-          return;
-        }
-        studentName = student.nome;
-      }
-      if (isAdmin) {
-        const [student, personal] = await Promise.all([studentId, personalId].map((id) => getDocFromServer(doc(db, 'users', id))));
-        const studentAccount = student.data();
-        const personalAccount = personal.data();
-        if (!studentAccount || directoryRole(studentAccount) !== 'aluno' ||
-            !personalAccount || directoryRole(personalAccount) !== 'personal') {
-          setError('Um dos cadastros mudou. Selecione novamente o aluno e o personal.');
-          return;
-        }
-        studentName = profileName(studentAccount, 'Aluno');
-        personalName = profileName(personalAccount, 'Personal');
-      }
-
-      const checks = await Promise.all([
-        ...(!isStudent ? [fetchAppointmentsByDate(personalId, appointmentDate, true)] : []),
-        ...(!isPersonal ? [fetchAppointmentsByDate(studentId, appointmentDate)] : []),
-      ]);
-      if (checks.some((check) => check.error || !check.data)) {
-        setError('Não foi possível conferir os horários. Tente novamente.');
-        return;
-      }
-      if (checks.some((check) => hasAppointmentConflict(check.data || [], start, end))) {
-        setError('Já existe um compromisso nesse intervalo. Escolha outro horário.');
-        return;
-      }
-
-      const result = await createAppointment({
+      const result = await bookWebAppointment({
         alunoId: studentId,
         personalId,
-        alunoNome: studentName || 'Aluno',
-        personalNome: personalName || 'Personal',
         data: appointmentDate,
         horaInicio: start,
         horaFim: end,
         tipo: type,
-        status: 'agendado',
-        requestedByStudent: isStudent,
         observacoes: notes.trim(),
       });
       if (result.error || !result.data) {
-        setError('Não foi possível salvar o compromisso. Os dados foram mantidos para uma nova tentativa.');
+        setError(result.error || 'Não foi possível salvar o compromisso. Tente novamente.');
         return;
       }
       clearAgendaCache();
