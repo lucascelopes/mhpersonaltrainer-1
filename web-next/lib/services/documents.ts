@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, Timestamp } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, runTransaction, setDoc, Timestamp } from 'firebase/firestore';
 import { db } from './firebase';
 import { DocumentFile } from '../types/document';
 
@@ -57,8 +57,24 @@ export async function createUserDocument(
       fotos: payload.fotos || '',
       data: new Date(),
     };
-    await setDoc(docRef, { ...data, data: Timestamp.fromDate(data.data) }, { merge: true });
-    return { data: { id: docRef.id, ...data }, error: null };
+    const stored = { ...data, data: Timestamp.fromDate(data.data) };
+    if (!documentId) {
+      await setDoc(docRef, stored, { merge: true });
+      return { data: { id: docRef.id, ...data }, error: null };
+    }
+    const document = await runTransaction(db, async (transaction) => {
+      const current = await transaction.get(docRef);
+      const previous = current.data();
+      if (previous) {
+        if (previous.arquivos !== data.arquivos || previous.fotos !== data.fotos) {
+          throw new Error('Este identificador já pertence a outro arquivo.');
+        }
+        return mapDocument(current.id, previous);
+      }
+      transaction.set(docRef, stored);
+      return { id: docRef.id, ...data };
+    });
+    return { data: document, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }
