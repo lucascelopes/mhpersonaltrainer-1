@@ -108,6 +108,7 @@ export default function PersonalWorkoutsDashboard({
   const feedback = feedbacks[0];
   const firstName = selectedStudent?.nome?.split(' ')[0] || 'seu aluno';
   const studentQuery = selectedStudentId ? `?studentId=${encodeURIComponent(selectedStudentId)}` : '';
+  const pendingStudentLink = selectedStudent?.vinculoDireto === false;
   const createQuery = selectedStudent?.vinculoDireto === true && selectedStudent.status === 'ativo'
     ? `?studentId=${encodeURIComponent(selectedStudent.id)}` : '';
   const workoutUrl = (id: string) => `/workout/${encodeURIComponent(id)}${studentQuery}`;
@@ -118,7 +119,7 @@ export default function PersonalWorkoutsDashboard({
         <div>
           <h1>Treinos</h1>
         </div>
-        <Link href={`/workout/create${createQuery}`} className="personal-workouts-primary">Criar treino</Link>
+        {!pendingStudentLink && <Link href={`/workout/create${createQuery}`} className="personal-workouts-primary">Criar treino</Link>}
       </section>
 
       <section className="personal-workouts-focus">
@@ -129,6 +130,7 @@ export default function PersonalWorkoutsDashboard({
             </div>
             <div className="personal-workouts-student-copy">
               <strong>{selectedStudent?.nome || (loadingStudents ? 'Carregando alunos...' : 'Selecione um aluno')}</strong>
+              {pendingStudentLink && <span>Vínculo a confirmar</span>}
               {selectedStudent?.status === 'inativo' && <span>Aluno inativo</span>}
               {unavailableSelection && <span role="status">O aluno deste link está indisponível. Selecione outro aluno.</span>}
             </div>
@@ -140,16 +142,22 @@ export default function PersonalWorkoutsDashboard({
               disabled={loadingStudents || !students.length}
             >
               {!selectedStudent && <option value="">{loadingStudents ? 'Buscando alunos…' : students.length ? 'Selecione um aluno' : studentsError ? 'Alunos indisponíveis' : 'Nenhum aluno ativo'}</option>}
-              {students.map((student) => <option key={student.id} value={student.id}>{student.nome}{student.status === 'inativo' ? ' (inativo)' : ''}</option>)}
+              {students.map((student) => <option key={student.id} value={student.id}>{student.nome}{student.vinculoDireto === false ? ' (vínculo a confirmar)' : student.status === 'inativo' ? ' (inativo)' : ''}</option>)}
             </select>
           </div>
 
           <div className="personal-workouts-resources">
             <Link href={`/workout/templates${createQuery}`} className="button secondary sm">Modelos de treino</Link>
             <Link href="/workout/categories" className="button secondary sm">Biblioteca de exercícios</Link>
-            <Link href={archivedHref} className="button secondary sm">Treinos arquivados</Link>
+            {!pendingStudentLink && <Link href={archivedHref} className="button secondary sm">Treinos arquivados</Link>}
           </div>
-          <div className="personal-workouts-week-card">
+          {pendingStudentLink ? (
+            <div className="personal-workouts-week-card personal-workouts-week-empty" role="status">
+              <strong>Confirme o vínculo para ver os treinos</strong>
+              <span>O aluno precisa abrir o convite e confirmar na própria conta.</span>
+              <Link href="/students#convite" className="button secondary">Abrir convite em Alunos</Link>
+            </div>
+          ) : <div className="personal-workouts-week-card">
             <div className="personal-workouts-week-head">
               <div>
                 <h2>Semana de treino</h2>
@@ -206,11 +214,11 @@ export default function PersonalWorkoutsDashboard({
                 </div>
               )}
             </div>
-          </div>
+          </div>}
         </div>
-
       </section>
 
+      {!pendingStudentLink && <>
       <section className="personal-workouts-recent">
         <div className="personal-workouts-section-heading">
           <div>
@@ -299,6 +307,7 @@ export default function PersonalWorkoutsDashboard({
           )}
         </div>
       </section>
+      </>}
     </div>
   );
 }

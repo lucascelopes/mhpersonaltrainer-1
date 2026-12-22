@@ -268,7 +268,7 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
                       <option key={aluno.id} value={aluno.id}>{aluno.nome}</option>
                     ))}
                   </select>
-                  {roster.hasUnconfirmedLinks && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para receber treinos.</p>}
+                  {roster.hasUnconfirmedLinks && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para receber treinos. <Link href="/students#convite" className="students-action">Abrir convite em Alunos</Link></p>}
                   {roster.error && (
                     <div className="workout-create-empty">
                       <p className="subtle" role="status">{roster.error}</p>

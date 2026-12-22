@@ -26,16 +26,17 @@ function ArchivedWorkouts() {
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
   const requestedStudent = useSearchParams().get('studentId') || '';
-  const roster = usePersonalStudentRoster(isPersonal ? viewerId : '', true);
+  const roster = usePersonalStudentRoster(isPersonal ? viewerId : '');
   const student = requestedStudent
     ? roster.students.find((item) => item.id === requestedStudent || item.uid === requestedStudent)
-    : roster.students[0];
-  const userId = isPersonal ? student?.id || '' : isAdmin ? selectedUserId : role === 'aluno' ? viewerId : '';
+    : roster.students.find((item) => item.vinculoDireto === true) || roster.students[0];
+  const pendingStudentLink = student?.vinculoDireto === false;
+  const userId = isPersonal ? student?.vinculoDireto === true ? student.id : '' : isAdmin ? selectedUserId : role === 'aluno' ? viewerId : '';
   const hasTarget = Boolean(viewerId && userId);
   const { workouts: rows, loading, error, offline, retry } = useAssignedWorkoutList(viewerId, userId, true);
 
   const studentQuery = userId && role !== 'aluno' ? `?studentId=${encodeURIComponent(userId)}` : '';
-  const workoutsHref = `/workouts${isPersonal ? studentQuery : ''}`;
+  const workoutsHref = isPersonal && student ? `/workouts?studentId=${encodeURIComponent(student.id)}` : '/workouts';
   return (
     <PageShell
       title="Treinos arquivados"
@@ -49,10 +50,17 @@ function ArchivedWorkouts() {
           <select id="archived-student" value={student?.id || ''} disabled={!roster.students.length}
             onChange={(event) => window.history.replaceState(null, '', `/workout/archived?studentId=${encodeURIComponent(event.target.value)}`)}>
             {!student && <option value="" disabled>{roster.loading ? 'Buscando alunos…' : 'Selecione um aluno'}</option>}
-            {roster.students.map((item) => <option key={item.id} value={item.id}>{item.nome || item.email || 'Aluno'}</option>)}
+            {roster.students.map((item) => <option key={item.id} value={item.id}>{item.nome || item.email || 'Aluno'}{item.vinculoDireto === false ? ' (vínculo a confirmar)' : ''}</option>)}
           </select>
           {!student && !roster.error && !roster.loading && (
             <p className="subtle">{requestedStudent ? 'Esse cadastro não está entre seus alunos vinculados.' : 'Nenhum aluno vinculado disponível.'}</p>
+          )}
+          {pendingStudentLink && (
+            <div>
+              <p role="status">O aluno precisa confirmar o vínculo antes de consultar os treinos arquivados.</p>
+              <Link className="button secondary" href="/students#convite">Abrir convite em Alunos</Link>
+              <button type="button" className="button secondary" onClick={roster.retry}>Atualizar vínculo</button>
+            </div>
           )}
           {roster.error && (
             <div role="status">

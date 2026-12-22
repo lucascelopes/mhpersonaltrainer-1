@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
@@ -34,7 +35,8 @@ function AerobicContent() {
   const [notice, setNotice] = useState<{ owner: string; message: string } | null>(null);
   const selection = params.get('studentId') ?? '';
   const selectedStudent = roster.students.find((student) => student.id === selection);
-  const owner = isPersonal ? selectedStudent?.id || '' : userId;
+  const pendingStudentLink = selectedStudent?.vinculoDireto === false;
+  const owner = isPersonal ? pendingStudentLink ? '' : selectedStudent?.id || '' : userId;
   const requestedRoutine = params.get('rotina') || '';
 
   return (
@@ -54,10 +56,17 @@ function AerobicContent() {
               setNotice(null);
             }}>
               <option value="">Selecione um aluno</option>
-              {roster.students.map(({ id, nome }) => <option value={id} key={id}>{nome}</option>)}
+              {roster.students.map(({ id, nome, vinculoDireto }) => <option value={id} key={id}>{nome}{vinculoDireto === false ? ' (vínculo a confirmar)' : ''}</option>)}
             </select>
           </label>
           {!roster.students.length && roster.loading && <p role="status">Buscando alunos…</p>}
+          {pendingStudentLink && (
+            <div>
+              <p role="status">O aluno precisa confirmar o vínculo antes de consultar ou editar o cárdio.</p>
+              <Link className="button secondary" href="/students#convite">Abrir convite em Alunos</Link>
+              <button type="button" className="button secondary" onClick={roster.retry}>Atualizar vínculo</button>
+            </div>
+          )}
           {roster.error && <p role="status">{roster.error} <button type="button" className="button secondary" onClick={roster.retry}>Atualizar lista</button></p>}
           {!roster.students.length && !roster.loading && !roster.error && <p>Nenhum aluno vinculado.</p>}
           {selection && !selectedStudent && roster.students.length > 0 && !roster.loading && !roster.error && <p>Selecione um aluno vinculado para ver as rotinas.</p>}
