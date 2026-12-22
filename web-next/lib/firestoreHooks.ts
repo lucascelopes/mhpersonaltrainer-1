@@ -21,6 +21,8 @@ export type FirestorePath = (string | undefined | null)[];
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
 const EMPTY_COLLECTION_ROWS: never[] = [];
 const USER_SCOPE_CHANGED_EVENT = 'mh-user-scope-changed';
+const DOCUMENT_SYNC_TIMEOUT_ERROR = new Error('O Firebase ainda não confirmou o documento.');
+export const STUDENT_PROFILE_SYNC_TIMEOUT_MS = 8000;
 const OFFLINE_ERROR = new Error('Sem conexão. Reconecte-se para carregar os dados.');
 
 function subscribeToConnection(onChange: () => void) {
@@ -179,7 +181,10 @@ export const useCollectionCount = (
   return { count: data.length, loading, error };
 };
 
-export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => {
+export const useDocumentData = <T extends DocumentData>(
+  path: FirestorePath,
+  confirmationTimeoutMs?: number,
+) => {
   const { user } = useAuth();
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
@@ -197,7 +202,7 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
   };
   const [result, setResult] = useState<DocumentResult>(() => {
     const cached = getCachedDocument(ownerUid, pathKey);
-    return { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: pathKey.length > 0 && cached === null, error: null, hasSnapshot: cached !== null };
+    return { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: Boolean(pathKey) && (cached === null || (confirmationTimeoutMs !== undefined && !cached.data)), error: null, hasSnapshot: cached !== null };
   });
 
   useEffect(() => {
@@ -212,8 +217,16 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
 
     const cached = getCachedDocument(ownerUid, pathKey);
     setResult((current) => current.pathKey === pathKey && current.ownerUid === ownerUid
-      ? { ...current, loading: !current.hasSnapshot, error: null }
-      : { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: cached === null, error: null, hasSnapshot: cached !== null });
+      ? { ...current, loading: !current.hasSnapshot || (confirmationTimeoutMs !== undefined && !current.data), error: null }
+      : { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: cached === null || (confirmationTimeoutMs !== undefined && !cached.data), error: null, hasSnapshot: cached !== null });
+    let needsRetry = false;
+    const reconnect = () => { if (needsRetry) refresh(); };
+    const timeout = confirmationTimeoutMs === undefined ? undefined : window.setTimeout(() => {
+      needsRetry = true;
+      setResult((current) => ({ ...current, loading: false, error: DOCUMENT_SYNC_TIMEOUT_ERROR }));
+    }, confirmationTimeoutMs);
+    if (confirmationTimeoutMs !== undefined) window.addEventListener('online', reconnect);
+
     const ref = doc(db, ...(segments as [string, ...string[]]));
     const unsubscribe = onSnapshot(
       ref,
@@ -221,6 +234,8 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
       (snapshot) => {
         if (!active) return;
         if (snapshot.metadata.fromCache) return;
+        window.clearTimeout(timeout);
+        needsRetry = false;
         const data = snapshot.exists() ? ({ id: snapshot.id, ...snapshot.data() } as unknown as T) : null;
         if (!snapshot.metadata.hasPendingWrites) rememberDocument(ownerUid, pathKey, data);
         setResult({
@@ -236,6 +251,8 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
       (err) => {
         if (!active) return;
         const denied = err.code === 'permission-denied' || err.code === 'unauthenticated';
+        window.clearTimeout(timeout);
+        needsRetry = !denied;
         if (denied) forgetDocument(ownerUid, pathKey);
         setResult((current) => ({
           pathKey,
@@ -250,13 +267,15 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
 
     return () => {
       active = false;
+      window.clearTimeout(timeout);
+      window.removeEventListener('online', reconnect);
       unsubscribe();
     };
-  }, [pathKey, ownerUid, revision]);
+  }, [pathKey, ownerUid, revision, confirmationTimeoutMs, refresh]);
 
   const isCurrentPath = result.pathKey === pathKey && result.ownerUid === ownerUid;
   const currentCache = !isCurrentPath ? getCachedDocument(ownerUid, pathKey) : null;
-  const waiting = isCurrentPath ? result.loading : Boolean(pathKey && currentCache === null);
+  const waiting = isCurrentPath ? result.loading : Boolean(pathKey && (currentCache === null || (confirmationTimeoutMs !== undefined && !currentCache.data)));
   return {
     data: isCurrentPath ? result.data : currentCache?.data as T | null ?? null,
     hasSnapshot: isCurrentPath ? result.hasSnapshot : currentCache !== null,

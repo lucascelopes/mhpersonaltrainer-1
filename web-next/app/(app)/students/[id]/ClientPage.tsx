@@ -8,7 +8,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import AiInsightsPanel from '@/components/AiInsightsPanel';
 import { useAuth } from '@/lib/auth';
-import { formatDate, useDocumentData } from '@/lib/firestoreHooks';
+import { formatDate, STUDENT_PROFILE_SYNC_TIMEOUT_MS, useDocumentData } from '@/lib/firestoreHooks';
 import { readDirectoryDate } from '@/lib/adminOverview';
 import { doc, updateDoc, serverTimestamp, deleteField } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -68,7 +68,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
 function StudentProfile({ studentId }: { studentId: string }) {
   const { user, role } = useAuth();
   const router = useRouter();
-  const { data, loading, error, online, refresh } = useDocumentData<StudentDoc>(['users', studentId]);
+  const { data, loading, error, online, refresh } = useDocumentData<StudentDoc>(['users', studentId], STUDENT_PROFILE_SYNC_TIMEOUT_MS);
   const isPersonal = role === 'personal' || role === 'professor';
   const accessDenied = error && 'code' in error && error.code === 'permission-denied';
   const [personalPhotoFile, setPersonalPhotoFile] = useState<File | null>(null);
@@ -102,12 +102,6 @@ function StudentProfile({ studentId }: { studentId: string }) {
   const location = [data?.cidade || data?.cidadeAtual || data?.city, data?.estado || data?.uf || data?.state].filter(Boolean).join(' / ');
   const studentQuery = `studentId=${encodeURIComponent(studentId)}`;
   const statusLabel = status === 'ativo' ? 'Acesso ativo' : 'Acesso suspenso';
-
-  useEffect(() => {
-    if (!error || accessDenied) return;
-    window.addEventListener('online', refresh);
-    return () => window.removeEventListener('online', refresh);
-  }, [error, accessDenied, refresh]);
 
   const handleOpenChat = async () => {
     if (!user?.uid || !data) return;
