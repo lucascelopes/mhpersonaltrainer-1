@@ -11,7 +11,7 @@ import responsiveStyles from '../responsive-auth.module.css';
 
 type InvitePreview = Awaited<ReturnType<typeof previewPersonalInvite>>;
 
-type InviteLookup = { code: string; profile: InvitePreview | null; error: string; retryable: boolean };
+type InviteLookup = { code: string; viewerUid: string; profile: InvitePreview | null; error: string; retryable: boolean };
 
 export default function InvitePage() {
   const { login, logout, isAuthenticated, isLoading, role, user, refreshUser } = useAuth();
@@ -32,14 +32,14 @@ export default function InvitePage() {
   const [success, setSuccess] = useState(false);
   const submitting = useRef(false);
 
-  const currentLookup = lookup?.code === code ? lookup : null;
+  const viewerUid = user?.uid || '';
+  const currentLookup = lookup?.code === code && lookup.viewerUid === viewerUid ? lookup : null;
   const profile = currentLookup?.profile ?? null;
   const profileLoading = codigoPersonal !== null && !currentLookup;
   const profileError = codigoPersonal === null
     ? (code ? 'Código do convite inválido.' : '')
     : currentLookup?.error ?? '';
-  const matchesCurrentCode = Number(user?.codigoPersonal) === codigoPersonal;
-  const alreadyLinked = Boolean(user?.personalAccountId && matchesCurrentCode);
+  const alreadyLinked = profile?.alreadyLinked === true;
   const loginHref = code && codigoPersonal !== null
     ? `/login-aluno?redirect=${encodeURIComponent(`/invite?code=${codigoPersonal}`)}`
     : '/login-aluno';
@@ -48,17 +48,17 @@ export default function InvitePage() {
     if (codigoPersonal === null) return;
     let active = true;
     previewPersonalInvite(String(codigoPersonal)).then((result) => {
-      if (active) setLookup({ code, profile: result, error: '', retryable: false });
+      if (active) setLookup({ code, viewerUid, profile: result, error: '', retryable: false });
     }).catch((lookupError) => {
       if (!active) return;
       const errorCode = String(lookupError?.code || '');
       setLookup({
-        code, profile: null, error: inviteErrorMessage(lookupError),
+        code, viewerUid, profile: null, error: inviteErrorMessage(lookupError),
         retryable: !['functions/not-found', 'functions/invalid-argument', 'functions/failed-precondition'].includes(errorCode),
       });
     });
     return () => { active = false; };
-  }, [code, codigoPersonal, profileAttempt]);
+  }, [code, codigoPersonal, profileAttempt, viewerUid]);
 
   const validate = () => {
     if (!code || codigoPersonal === null) {
@@ -209,8 +209,8 @@ export default function InvitePage() {
           ) : (
             <>
               <p className="subtle">
-                {user?.personalAccountId && !matchesCurrentCode
-                  ? 'Ao continuar, o vínculo com seu personal atual será substituído.'
+                {user?.personalAccountId
+                  ? 'Se este convite for de outro personal, a confirmação substituirá seu vínculo atual.'
                   : 'Confirme para vincular sua conta de aluno a este personal.'}
               </p>
               <button type="button" className="auth-submit" onClick={handleClaim} disabled={loading || switchingAccount || profileLoading || !profile}>

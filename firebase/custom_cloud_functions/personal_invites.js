@@ -122,14 +122,24 @@ function requireInviteAvailable(personal) {
   }
 }
 
-async function previewPersonalInvite(data) {
+function hasConfirmedInvite(student, personalRef, code) {
+  return code.variants.includes(student.codigoPersonal) &&
+    student.personalAccountId === personalRef.id &&
+    (!student.personalAccount || student.personalAccount.path === personalRef.path);
+}
+
+async function previewPersonalInvite(data, context) {
   const code = parseCode(data?.code);
-  const personal = await findPersonal(getFirestore(), code);
+  const db = getFirestore();
+  const personal = await findPersonal(db, code);
   requireInviteAvailable(personal);
+  const uid = context.auth?.uid;
+  const student = uid ? (await db.collection('users').doc(uid).get()).data() : null;
   return {
     displayName: cleanText(personal.data.display_name || personal.data.displayName, 'Personal'),
     specialization: cleanText(personal.data.especializacao, 'Personal trainer', 60),
     code: code.normalized,
+    ...(student && isRosterStudent(student) ? { alreadyLinked: hasConfirmedInvite(student, personal.userRef, code) } : {}),
   };
 }
 
@@ -244,8 +254,7 @@ async function claimPersonalInvite(data, context) {
     }
     const codeMatches = code.variants.includes(student.codigoPersonal);
     const reference = student.personalAccount;
-    if (codeMatches && student.personalAccountId === personal.userRef.id &&
-        (!reference || reference.path === personal.userRef.path)) return;
+    if (hasConfirmedInvite(student, personal.userRef, code)) return;
 
     const previousPersonalPath = student.personalAccountId ? `users/${student.personalAccountId}`
       : reference?.path || (reference?.id ? `users/${reference.id}` : null);
