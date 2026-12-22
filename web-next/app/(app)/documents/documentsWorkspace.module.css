@@ -27,6 +27,42 @@
   margin-bottom: 12px;
 }
 
+.search {
+  display: grid;
+  gap: 6px;
+  margin-block: 16px 12px;
+}
+
+.search > div,
+.syncNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.search input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.search button,
+.syncNotice button {
+  min-height: 44px;
+}
+
+.syncNotice {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-secondary);
+}
+
+.syncNotice p {
+  margin: 0;
+}
+
 .list {
   list-style: none;
   margin: 0;
