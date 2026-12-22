@@ -9,7 +9,7 @@
   gap: 14px;
 }
 
-.accessCard > :is(h1, p) {
+.accessCard > :is(h1, h2, p) {
   margin: 0;
 }
 
@@ -21,4 +21,10 @@
   min-height: 48px;
   margin-top: 4px;
   justify-self: start;
+}
+
+.noticeActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
