@@ -30367,6 +30367,7 @@
   }
 
   .admin-email-hub .admin-email-message {
+    scroll-margin-top: 88px;
     background: rgba(255, 255, 255, 0.95);
   }
 

@@ -37,6 +37,7 @@ const routes = new Map([
   ['/evaluations/qa-release', 'evaluations/placeholder.html'],
   ['/admin', 'admin.html'],
   ['/admin/dashboard', 'admin/dashboard.html'],
+  ['/admin/emails', 'admin/emails.html'],
   ['/admin/support', 'admin/support.html'],
   ['/admin/students', 'admin/students.html'],
   ['/admin/users', 'admin/users.html'],
