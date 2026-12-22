@@ -1,5 +1,14 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Nova conferência do pacote completo em 22/12/2026
+
+| Frente | Resultado observado |
+| --- | --- |
+| Exportação atual | O commit [`71090252`](https://github.com/lucascelopes/mhpersonaltrainer-1/commit/71090252991108be1df83d3cb457c88f31f171ef) gerou 110 páginas. O Hosting local em modo completo validou cinco redirecionamentos, 38 respostas HTML, dez arquivos de navegação, quatro referências a funções e a renderização do botão de roteiro com IA. |
+| Portal oficial e prévia | O domínio oficial continua na versão `1bc5249e478c81f8`. No Edge, a sessão de aluno chegou à página inicial e abriu as listas de Treinos e de Avaliações a 110% de zoom. A 100%, a página inicial exibiu a restrição de acesso no desktop. A versão `39927b457189ea58` da prévia pediu login. A conferência foi de leitura. |
+| Firebase do pacote completo | Entre as 86 funções do projeto, continuam ausentes `bookWebAppointment`, `webAssistantReply`, `listAgendaFitProfessionals` e `createWebSubscriptionCheckout`. A consulta encontrou `listPersonalStudents`, `setPersonalStudentStatus` e `stripeWebhook` pelo nome. Os 28 índices publicados e os 13 ajustes de campo continuam no inventário. Para `agendamento_mh_agendamento`, a origem inclui `alunoId + data` e `personalId + data`, ambos ausentes do inventário publicado. |
+| Aplicativos | O código declara versão 8.9.74 e compilação 144 para Android e iOS. A página pública do [Google Play](https://play.google.com/store/apps/details?hl=ko&id=com.mycompany.mfitfitnessapp) confirma o cadastro Android. A [consulta pública da Apple](https://itunes.apple.com/lookup?bundleId=com.mh.personaltrainer&country=br) retornou zero resultados para esse identificador na loja brasileira. O Windows não apresentou aparelho acessível, e o SDK Android indicado pelo projeto estava ausente no caminho configurado. Instalação, versão efetivamente distribuída e sincronização em aparelhos continuam pendentes. |
+
 ## Conferência de publicação em 22/12/2026
 
 O pacote completo do [PR #2](https://github.com/lucascelopes/mhpersonaltrainer-1/pull/2), no commit [`42a8eab0`](https://github.com/lucascelopes/mhpersonaltrainer-1/commit/42a8eab078f3f4e8e5a1da31332037553a716a04), gerou 110 páginas. O Hosting local respondeu às 38 consultas de HTML, aos cinco redirecionamentos e aos dez pedidos de navegação do Next.js. A checagem em modo de publicação encontrou as quatro chamadas do pacote completo e o roteiro de avaliação com IA habilitado na exportação.
