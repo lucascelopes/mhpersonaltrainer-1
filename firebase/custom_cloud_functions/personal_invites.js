@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const functions = require('firebase-functions/v1');
 const { getAuth } = require('firebase-admin/auth');
 const { FieldValue, getFirestore } = require('firebase-admin/firestore');
@@ -122,6 +123,24 @@ function requireInviteAvailable(personal) {
   }
 }
 
+function inviteChanged() {
+  return new functions.https.HttpsError(
+    'failed-precondition',
+    'O convite mudou. Confira o personal antes de continuar.',
+    { reason: 'invite-changed' },
+  );
+}
+
+function inviteVersion(personal, code) {
+  return createHash('sha256').update(JSON.stringify([personal.userRef.path, code.normalized])).digest('hex');
+}
+
+function verifyReviewedInvite(expectedVersion, personal, code) {
+  if (expectedVersion !== undefined && (!personal || expectedVersion !== inviteVersion(personal, code))) {
+    throw inviteChanged();
+  }
+}
+
 function hasConfirmedInvite(student, personalRef, code) {
   return code.variants.includes(student.codigoPersonal) &&
     student.personalAccountId === personalRef.id &&
@@ -139,6 +158,7 @@ async function previewPersonalInvite(data, context) {
     displayName: cleanText(personal.data.display_name || personal.data.displayName, 'Personal'),
     specialization: cleanText(personal.data.especializacao, 'Personal trainer', 60),
     code: code.normalized,
+    inviteVersion: inviteVersion(personal, code),
     ...(student && isRosterStudent(student) ? { alreadyLinked: hasConfirmedInvite(student, personal.userRef, code) } : {}),
   };
 }
@@ -158,6 +178,7 @@ async function registerStudentWithInvite(data) {
 
   const db = getFirestore();
   const personal = await findPersonal(db, code);
+  verifyReviewedInvite(data?.inviteVersion, personal, code);
   requireInviteAvailable(personal);
   if (!isPremium(personal.data)) {
     const current = await linkedStudentCount((query) => query.get(), db, code, personal.userRef.id);
@@ -183,7 +204,7 @@ async function registerStudentWithInvite(data) {
     await db.runTransaction(async (transaction) => {
       const personalData = await verifyInviteOwner(transaction, personal, code);
       if (!personalData) {
-        throw new functions.https.HttpsError('failed-precondition', 'Este convite não está mais disponível.');
+        throw inviteChanged();
       }
       if (!isPremium(personalData)) {
         const current = await linkedStudentCount((query) => transaction.get(query), db, code, personal.userRef.id);
@@ -235,6 +256,7 @@ async function claimPersonalInvite(data, context) {
   const code = parseCode(data?.code);
   const db = getFirestore();
   const personal = await findPersonal(db, code);
+  verifyReviewedInvite(data?.inviteVersion, personal, code);
   requireInviteAvailable(personal);
   const studentRef = db.collection('users').doc(uid);
 
@@ -242,7 +264,7 @@ async function claimPersonalInvite(data, context) {
     const personalData = await verifyInviteOwner(transaction, personal, code);
     const studentSnap = await transaction.get(studentRef);
     if (!personalData) {
-      throw new functions.https.HttpsError('failed-precondition', 'Este convite não está mais disponível.');
+      throw inviteChanged();
     }
     if (!studentSnap.exists) throw new functions.https.HttpsError('failed-precondition', 'Cadastro do aluno não encontrado.');
     const student = studentSnap.data() || {};

@@ -8,6 +8,7 @@ type InvitePreview = {
   specialization: string;
   code: string;
   alreadyLinked?: boolean;
+  inviteVersion?: string;
 };
 
 declare global {
@@ -84,15 +85,16 @@ export async function registerStudentWithInvite(input: {
   name: string;
   email: string;
   password: string;
+  inviteVersion?: string;
 }): Promise<void> {
   const call = httpsCallable<typeof input, { created: boolean }>(inviteFunctions(), 'registerStudentWithInvite');
   const result = await call(input);
   if (!result.data?.created) throw new Error('Invite registration did not complete.');
 }
 
-export async function claimPersonalInvite(code: string): Promise<void> {
-  const call = httpsCallable<{ code: string }, { linked: boolean }>(inviteFunctions(), 'claimPersonalInvite');
-  const result = await call({ code });
+export async function claimPersonalInvite(code: string, inviteVersion?: string): Promise<void> {
+  const call = httpsCallable<{ code: string; inviteVersion?: string }, { linked: boolean }>(inviteFunctions(), 'claimPersonalInvite');
+  const result = await call({ code, ...(inviteVersion ? { inviteVersion } : {}) });
   if (!result.data?.linked) throw new Error('Invite link did not complete.');
 }
 

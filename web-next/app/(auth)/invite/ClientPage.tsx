@@ -30,11 +30,13 @@ export default function InvitePage() {
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
+  const [changedLookup, setChangedLookup] = useState<InviteLookup | null>(null);
   const submitting = useRef(false);
 
   const viewerUid = user?.uid || '';
   const currentLookup = lookup?.code === code && lookup.viewerUid === viewerUid ? lookup : null;
   const profile = currentLookup?.profile ?? null;
+  const inviteChanged = Boolean(currentLookup && changedLookup === currentLookup);
   const profileLoading = codigoPersonal !== null && !currentLookup;
   const profileError = codigoPersonal === null
     ? (code ? 'Código do convite inválido.' : '')
@@ -45,6 +47,7 @@ export default function InvitePage() {
     : '/login-aluno';
 
   useEffect(() => {
+    setError('');
     if (codigoPersonal === null) return;
     let active = true;
     previewPersonalInvite(String(codigoPersonal)).then((result) => {
@@ -59,6 +62,23 @@ export default function InvitePage() {
     });
     return () => { active = false; };
   }, [code, codigoPersonal, profileAttempt, viewerUid]);
+
+  function reviewInvite() {
+    setError('');
+    setChangedLookup(null);
+    setLookup(null);
+    setProfileAttempt((value) => value + 1);
+  }
+
+  function showInviteError(inviteError: unknown) {
+    setError(inviteErrorMessage(inviteError));
+    if (typeof inviteError === 'object' && inviteError && 'details' in inviteError) {
+      const details = inviteError.details;
+      if (typeof details === 'object' && details && 'reason' in details && details.reason === 'invite-changed') {
+        setChangedLookup(currentLookup);
+      }
+    }
+  }
 
   const validate = () => {
     if (!code || codigoPersonal === null) {
@@ -99,12 +119,15 @@ export default function InvitePage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || inviteChanged) return;
     if (!validate()) return;
     submitting.current = true;
     setLoading(true);
     try {
-      await registerStudentWithInvite({ code: String(codigoPersonal), name: name.trim(), email: email.trim(), password });
+      await registerStudentWithInvite({
+        code: String(codigoPersonal), name: name.trim(), email: email.trim(), password,
+        ...(profile?.inviteVersion ? { inviteVersion: profile.inviteVersion } : {}),
+      });
       const result = await login(email.trim(), password);
       if (result.success) {
         setSuccess(true);
@@ -114,7 +137,7 @@ export default function InvitePage() {
         setError('Conta criada. Entre com seu e-mail e senha para continuar.');
       }
     } catch (registrationError) {
-      setError(inviteErrorMessage(registrationError));
+      showInviteError(registrationError);
     } finally {
       submitting.current = false;
       setLoading(false);
@@ -122,16 +145,16 @@ export default function InvitePage() {
   };
 
   const handleClaim = async () => {
-    if (submitting.current || !profile || role !== 'aluno' || !codigoPersonal || alreadyLinked) return;
+    if (submitting.current || !profile || role !== 'aluno' || !codigoPersonal || alreadyLinked || inviteChanged) return;
     submitting.current = true;
     setLoading(true);
     setError('');
     try {
-      await claimPersonalInvite(String(codigoPersonal));
+      await claimPersonalInvite(String(codigoPersonal), profile.inviteVersion);
       await refreshUser();
       router.replace('/app');
     } catch (claimError) {
-      setError(inviteErrorMessage(claimError));
+      showInviteError(claimError);
     } finally {
       submitting.current = false;
       setLoading(false);
@@ -165,12 +188,15 @@ export default function InvitePage() {
       {profileLoading && <p className="subtle" role="status">Consultando convite…</p>}
       {profileError && <p className="auth-error" role="alert">{profileError}</p>}
       {currentLookup?.retryable && (
-        <button type="button" className={`auth-secondary ${styles.retry}`} onClick={() => {
-          setLookup(null);
-          setProfileAttempt((value) => value + 1);
-        }}>
+        <button type="button" className={`auth-secondary ${styles.retry}`} onClick={reviewInvite}>
           Tentar carregar convite novamente
         </button>
+      )}
+      {inviteChanged && (
+        <div>
+          <p className="auth-error" role="alert">{error}</p>
+          <button type="button" className={`auth-secondary ${styles.retry}`} onClick={reviewInvite}>Conferir personal do convite</button>
+        </div>
       )}
       {profile && (
         <div className="invite-personal">
@@ -213,12 +239,12 @@ export default function InvitePage() {
                   ? 'Se este convite for de outro personal, a confirmação substituirá seu vínculo atual.'
                   : 'Confirme para vincular sua conta de aluno a este personal.'}
               </p>
-              <button type="button" className="auth-submit" onClick={handleClaim} disabled={loading || switchingAccount || profileLoading || !profile}>
+              <button type="button" className="auth-submit" onClick={handleClaim} disabled={loading || switchingAccount || profileLoading || !profile || inviteChanged}>
                 {loading ? 'Vinculando...' : 'Vincular convite à minha conta'}
               </button>
             </>
           )}
-          {error && <p className="auth-error" role="alert">{error}</p>}
+          {error && !inviteChanged && <p className="auth-error" role="alert">{error}</p>}
           <button type="button" className="auth-secondary" onClick={handleSwitchAccount} disabled={loading || switchingAccount}>
             {switchingAccount ? 'Saindo da conta…' : 'Entrar com outra conta'}
           </button>
@@ -276,13 +302,13 @@ export default function InvitePage() {
                 className="auth-input"
               />
             </label>
-            {error && <p className="auth-error" role="alert">{error}</p>}
+            {error && !inviteChanged && <p className="auth-error" role="alert">{error}</p>}
             {success ? (
               <button type="button" className="auth-submit" onClick={() => router.replace(loginHref)}>
                 Ir para o login
               </button>
             ) : (
-              <button type="submit" className="auth-submit" disabled={loading || profileLoading || !profile}>
+              <button type="submit" className="auth-submit" disabled={loading || profileLoading || !profile || inviteChanged}>
                 {loading ? 'Salvando...' : 'Criar conta'}
               </button>
             )}
