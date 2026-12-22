@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import PersonalStudentsDashboard from '@/components/personal/PersonalStudentsDashboard';
-import { firestoreHelpers, formatDate, useCollectionData } from '@/lib/firestoreHooks';
+import { firestoreHelpers, useCollectionData } from '@/lib/firestoreHooks';
 import { generateText } from '@/lib/services/ai';
 import { firestoreService } from '@/lib/services/firestoreService';
 
@@ -24,13 +25,9 @@ interface StudentCard {
   name: string;
   email?: string;
   photoUrl?: string;
-  personalPhotoUrl?: string;
   status?: string;
   createdAt?: Date;
   lastActive?: Date;
-  role?: string;
-  codigoAcademia?: string | number;
-  vinculadoPorAcademia?: boolean;
 }
 
 type PromoThemeKey = 'oceano' | 'energia' | 'grafite';
@@ -1500,7 +1497,16 @@ const createPromotionalInviteImage = ({
   return canvas.toDataURL('image/png');
 };
 
+const AdminUsersPage = dynamic(() => import('../admin/users/page'));
+
 export default function StudentsPage() {
+  const { role } = useAuth();
+  const studioMode = useSearchParams().get('adminStudio');
+  if (role === 'admin' && studioMode !== '1' && studioMode !== 'true') return <AdminUsersPage />;
+  return <StudentsContent />;
+}
+
+function StudentsContent() {
   const { user, role } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1511,10 +1517,6 @@ export default function StudentsPage() {
     isAdmin &&
     (searchParams.get('adminStudio') === '1' || searchParams.get('adminStudio') === 'true');
   const canUsePromoStudio = isPersonal || isAdminInstagramMode;
-  const [query, setQuery] = useState('');
-  useEffect(() => {
-    setQuery(searchParams.get('search') || '');
-  }, [searchParams]);
   const [inviteLink, setInviteLink] = useState('');
   const [inviteFeedback, setInviteFeedback] = useState('');
   const [personalCode, setPersonalCode] = useState('');
@@ -1526,7 +1528,6 @@ export default function StudentsPage() {
   const [actionId, setActionId] = useState('');
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
-  const [openActionId, setOpenActionId] = useState<string | null>(null);
   const [promoTheme, setPromoTheme] = useState<PromoThemeKey>('oceano');
   const [promoFormat, setPromoFormat] = useState<PromoFormatKey>('feed');
   const [promoTitle, setPromoTitle] = useState('Treine comigo no MH Personal Trainer');
@@ -1584,15 +1585,6 @@ export default function StudentsPage() {
   const [promoStickerOpacity, setPromoStickerOpacity] = useState(84);
   const [promoStickerRotation, setPromoStickerRotation] = useState(0);
   const [promoStickerLayer, setPromoStickerLayer] = useState<PromoStickerLayerKey>('back');
-  const adminUsersPath = useMemo(() => (isAdmin ? ['users'] : []), [isAdmin]);
-  const adminUsersConstraints = useMemo(
-    () => (isAdmin ? [firestoreHelpers.limit(80)] : []),
-    [isAdmin]
-  );
-  const { data: adminRows, loading: adminLoading } = useCollectionData<UserRow>(
-    adminUsersPath,
-    adminUsersConstraints
-  );
   const appInviteBase = process.env.NEXT_PUBLIC_APP_INVITE_URL || 'https://mhpersonaltrainer.com.br/invite';
   const personalCodeNumber = personalCode ? Number(personalCode) : NaN;
   const shouldQueryInvites = isPersonal && personalCode;
@@ -1615,74 +1607,28 @@ export default function StudentsPage() {
     inviteRowsNumberPath,
     inviteRowsNumberConstraints
   );
-  const pageActions = isAdmin
-    ? isAdminInstagramMode
-      ? [
-          { label: 'Voltar ao admin', href: '/admin' },
-          { label: 'Gerenciar alunos', href: '/admin/manage-students' },
-        ]
-      : [{ label: 'Gerenciar alunos', href: '/admin/manage-students' }]
-    : undefined;
+  const pageActions = isAdminInstagramMode ? [
+    { label: 'Voltar ao admin', href: '/admin' },
+    { label: 'Gerenciar alunos', href: '/admin/manage-students' },
+  ] : undefined;
 
-  const studentCards = useMemo<StudentCard[]>(() => {
-    if (isPersonal) {
-      return dashboard.alunos.map((aluno) => ({
-        id: aluno.id,
-        name: aluno.nome || 'Aluno',
-        email: aluno.email,
-        photoUrl: aluno.photoUrl,
-        personalPhotoUrl: aluno.personalPhotoUrl,
-        status: aluno.status,
-        createdAt: aluno.alunoDesde,
-        lastActive: aluno.ultimoTreino,
-        codigoAcademia: aluno.codigoAcademia,
-        vinculadoPorAcademia: aluno.vinculadoPorAcademia,
-      }));
-    }
-    if (isAdmin) {
-      return adminRows.map((row) => ({
-        id: row.id,
-        name: row.displayName || row.email?.split('@')[0] || 'Usuario',
-        email: row.email,
-        role: row.role ? row.role.toLowerCase() : 'usuario',
-        createdAt: row.createdTime?.toDate?.() || row.createdTime,
-      }));
-    }
-    return [];
-  }, [adminRows, dashboard.alunos, isAdmin, isPersonal]);
-
-  const filteredCards = useMemo(() => {
-    const normalized = query.trim().toLowerCase();
-    if (!normalized) return studentCards;
-    return studentCards.filter((student) => {
-      return (
-        student.name.toLowerCase().includes(normalized) ||
-        (student.email || '').toLowerCase().includes(normalized)
-      );
-    });
-  }, [query, studentCards]);
+  const studentCards = useMemo<StudentCard[]>(() => isPersonal ? dashboard.alunos.map((aluno) => ({
+    id: aluno.id,
+    name: aluno.nome || 'Aluno',
+    email: aluno.email,
+    photoUrl: aluno.photoUrl,
+    status: aluno.status,
+    createdAt: aluno.alunoDesde,
+    lastActive: aluno.ultimoTreino,
+  })) : [], [dashboard.alunos, isPersonal]);
 
   const studentsSummary = useMemo(() => {
-    const summary = {
-      total: studentCards.length,
-      ativos: 0,
-      inativos: 0,
-      pendentes: 0,
-      admins: 0,
-      personals: 0,
-      alunos: 0,
-    };
+    const summary = { total: studentCards.length, ativos: 0, inativos: 0, pendentes: 0 };
     studentCards.forEach((student) => {
       const status = student.status?.toLowerCase();
       if (status === 'ativo') summary.ativos += 1;
       else if (status === 'inativo') summary.inativos += 1;
       else if (status) summary.pendentes += 1;
-
-      const role = student.role?.toLowerCase();
-      if (role === 'admin') summary.admins += 1;
-      else if (role === 'personal' || role === 'professor') summary.personals += 1;
-      else if (role) summary.alunos += 1;
-      else summary.alunos += 1;
     });
     return summary;
   }, [studentCards]);
@@ -1716,7 +1662,6 @@ export default function StudentsPage() {
     ].join('\n');
   }, [inviteLink, isAdminInstagramMode, personalCode, promoCta, promoSubtitle, promoTitle]);
 
-  const loading = isPersonal ? dashboard.loading : adminLoading;
   const hasAccess = isPersonal || isAdmin;
 
   useEffect(() => {
@@ -2228,19 +2173,6 @@ export default function StudentsPage() {
     );
   };
 
-  const handleOpenChat = (student: StudentCard) => {
-    if (!user?.uid || typeof window === 'undefined') return;
-    window.dispatchEvent(
-      new CustomEvent('mh:open-chat', {
-        detail: {
-          userId: student.id,
-          name: student.name,
-          photoUrl: student.photoUrl,
-        },
-      })
-    );
-  };
-
   const handleCopyInvite = async (value: string, successMessage: string) => {
     if (!value) return;
     try {
@@ -2262,17 +2194,6 @@ export default function StudentsPage() {
     link.click();
     setInviteFeedback(`Arte ${promoFormatLabel.toLowerCase()} baixada!`);
     window.setTimeout(() => setInviteFeedback(''), 2200);
-  };
-
-  const handleCardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>, studentId: string) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      router.push(`/students/${studentId}`);
-    }
-  };
-
-  const toggleActionMenu = (studentId: string) => {
-    setOpenActionId((prev) => (prev === studentId ? null : studentId));
   };
 
   const handleToggleStatus = async (student: Pick<StudentCard, 'id' | 'name' | 'status'>) => {
@@ -2303,59 +2224,6 @@ export default function StudentsPage() {
     }
   };
 
-  const handleRemoveStudent = async (student: StudentCard) => {
-    if (!isPersonal || !user?.uid) return;
-    const confirmed = window.confirm(
-      'Deseja excluir este aluno da sua lista? A conta dele continuara ativa.'
-    );
-    if (!confirmed) return;
-    setActionId(student.id);
-    setActionError('');
-    setActionMessage('');
-    try {
-      await firestoreService.removeStudentFromPersonal(user.uid, student.id);
-      setActionMessage('Aluno removido da sua lista.');
-    } catch (error: any) {
-      setActionError(error?.message || 'Erro ao remover aluno.');
-    } finally {
-      setActionId('');
-      window.setTimeout(() => setActionMessage(''), 2000);
-    }
-  };
-
-  const renderStudentAvatar = (student: StudentCard) => {
-    if (!isPersonal) {
-      return (
-        <div className="students-card-avatar">
-          {student.photoUrl ? (
-            <img src={student.photoUrl} alt={student.name} />
-          ) : (
-            <span>{student.name.charAt(0).toUpperCase()}</span>
-          )}
-        </div>
-      );
-    }
-
-    return (
-      <div className="students-card-avatar-stack">
-        <div className="students-card-avatar is-personal">
-          {student.personalPhotoUrl ? (
-            <img src={student.personalPhotoUrl} alt={`${student.name} personalizado`} />
-          ) : (
-            <span>{student.name.charAt(0).toUpperCase()}</span>
-          )}
-        </div>
-        <div className="students-card-avatar is-student">
-          {student.photoUrl ? (
-            <img src={student.photoUrl} alt={student.name} />
-          ) : (
-            <span>{student.name.charAt(0).toUpperCase()}</span>
-          )}
-        </div>
-      </div>
-    );
-  };
-
   if (isPersonal && !isAdminInstagramMode) {
     return (
       <PersonalStudentsDashboard
@@ -2377,7 +2245,7 @@ export default function StudentsPage() {
         personalCode={personalCode}
         inviteLink={inviteLink}
         inviteCount={studentsSummary.total}
-        loading={loading}
+        loading={dashboard.loading}
         initialQuery={searchParams.get('search')}
         onCopyLink={() => handleCopyInvite(inviteLink, 'Link copiado!')}
         onCopyMessage={() => handleCopyInvite(inviteMessage, 'Mensagem copiada!')}
@@ -3226,224 +3094,6 @@ export default function StudentsPage() {
                 )}
               </div>
             </div>
-          )}
-          {!isAdminInstagramMode && (
-            <>
-              <div className="portal-card students-overview">
-            <div className="students-overview-head">
-              <div className="students-overview-title">
-                <p className="pill">Base de alunos</p>
-                <h3>{isAdmin ? 'Visao geral de usuarios' : 'Seu ecossistema de alunos'}</h3>
-                <p className="subtle">
-                  {isAdmin
-                    ? 'Acompanhe perfis, acessos e distribuicao do sistema.'
-                    : 'Organize relacoes, treinos e conversas em um painel unico.'}
-                </p>
-              </div>
-              <div className="students-search">
-                <input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Buscar aluno por nome ou email"
-                />
-                {query && (
-                  <button type="button" className="students-clear" onClick={() => setQuery('')}>
-                    Limpar
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="students-overview-metrics">
-              <div className="students-overview-metric">
-                <span>Total</span>
-                <strong>{studentsSummary.total}</strong>
-                <small>{isAdmin ? 'usuarios' : 'alunos'}</small>
-              </div>
-              {isPersonal ? (
-                <>
-                  <div className="students-overview-metric is-positive">
-                    <span>Ativos</span>
-                    <strong>{studentsSummary.ativos}</strong>
-                    <small>em acompanhamento</small>
-                  </div>
-                  <div className="students-overview-metric is-warning">
-                    <span>Inativos</span>
-                    <strong>{studentsSummary.inativos}</strong>
-                    <small>precisam de retorno</small>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="students-overview-metric">
-                    <span>Personals</span>
-                    <strong>{studentsSummary.personals}</strong>
-                    <small>contas profissionais</small>
-                  </div>
-                  <div className="students-overview-metric">
-                    <span>Alunos</span>
-                    <strong>{studentsSummary.alunos}</strong>
-                    <small>usuarios finais</small>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-              {(actionMessage || actionError) && (
-                <div className="students-action-feedback">
-                  <span className={actionError ? 'is-error' : ''}>{actionError || actionMessage}</span>
-                </div>
-              )}
-              {loading ? (
-                <div className="card">
-                  <p className="subtle">Carregando...</p>
-                </div>
-              ) : filteredCards.length ? (
-                <div className="students-grid">
-              {filteredCards.map((student) => {
-                const roleLabel = student.role === 'usuario' ? 'aluno' : student.role;
-                return (
-                  <div
-                    key={student.id}
-                    className="students-card"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => router.push(`/students/${student.id}`)}
-                    onKeyDown={(event) => handleCardKeyDown(event, student.id)}
-                  >
-                    <div className="students-card-head">
-                      {renderStudentAvatar(student)}
-                      <div className="students-card-identity">
-                        <div className="students-card-name-row">
-                          <strong>{student.name}</strong>
-                          {student.status && (
-                            <span className={`students-status is-${student.status}`}>
-                              {student.status}
-                            </span>
-                          )}
-                          {roleLabel && (
-                            <span className={`students-status is-${roleLabel}`}>
-                              {roleLabel}
-                            </span>
-                          )}
-                        </div>
-                        <span className="students-card-email">
-                          {student.email || 'Email nao informado'}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="students-card-metrics">
-                      <div>
-                        <span>{isAdmin ? 'Criado em' : 'Desde'}</span>
-                        <strong>{formatDate(student.createdAt)}</strong>
-                      </div>
-                      <div>
-                        <span>{isAdmin ? 'Perfil' : 'Ultimo treino'}</span>
-                        <strong>{isAdmin ? roleLabel || '-' : formatDate(student.lastActive)}</strong>
-                      </div>
-                      {student.codigoAcademia && (
-                        <div>
-                          <span>{student.vinculadoPorAcademia ? 'Academia' : 'Codigo academia'}</span>
-                          <strong>{student.codigoAcademia}</strong>
-                        </div>
-                      )}
-                    </div>
-                    <div className="students-card-actions-row">
-                      <div className="students-card-actions">
-                        <Link
-                          href={`/students/${student.id}`}
-                          className="students-action"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setOpenActionId(null);
-                          }}
-                        >
-                          Perfil
-                        </Link>
-                        {isPersonal && (
-                          <>
-                            <Link
-                              href={`/workouts?studentId=${student.id}`}
-                              className="students-action"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setOpenActionId(null);
-                              }}
-                            >
-                              Treinos
-                            </Link>
-                            <button
-                              type="button"
-                              className="students-action is-primary"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setOpenActionId(null);
-                                handleOpenChat(student);
-                              }}
-                            >
-                              Chat
-                            </button>
-                          </>
-                        )}
-                      </div>
-                      {isPersonal && (
-                        <div
-                          className="students-card-actions-menu"
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            className="students-action is-ghost"
-                            onClick={() => toggleActionMenu(student.id)}
-                          >
-                            Acoes
-                          </button>
-                          {openActionId === student.id && (
-                            <div className="students-card-popover">
-                              <button
-                                type="button"
-                                className={`students-action is-compact ${
-                                  student.status?.toLowerCase() === 'inativo' ? 'is-success' : 'is-warning'
-                                }`}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setOpenActionId(null);
-                                  handleToggleStatus(student);
-                                }}
-                                disabled={actionId === student.id}
-                              >
-                                {actionId === student.id
-                                  ? 'Salvando...'
-                                  : student.status?.toLowerCase() === 'inativo'
-                                  ? 'Ativar'
-                                  : 'Desativar'}
-                              </button>
-                              <button
-                                type="button"
-                                className="students-action is-compact is-danger-link"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setOpenActionId(null);
-                                  handleRemoveStudent(student);
-                                }}
-                                disabled={actionId === student.id}
-                              >
-                                Excluir
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-                </div>
-              ) : (
-                <div className="card">
-                  <p className="subtle">Nenhum aluno encontrado.</p>
-                </div>
-              )}
-            </>
           )}
         </>
       )}
