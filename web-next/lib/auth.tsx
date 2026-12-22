@@ -66,6 +66,7 @@ function clearSessionData(): void {
 }
 
 interface AuthContextValue extends AuthState {
+  redirectLoginError: string;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   loginAsPersonal: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   loginWithGoogle: () => Promise<{ success: boolean; error?: string }>;
@@ -337,6 +338,7 @@ const fetchUserDoc = async (uid: string, fromServer = false): Promise<User | nul
 const getAuthErrorMessage = (code: string): string => {
   const messages: Record<string, string> = {
     'auth/email-already-in-use': 'Este email ja esta em uso.',
+    'auth/invalid-credential': 'Confira o e-mail e a senha e tente novamente.',
     'auth/invalid-email': 'Email invalido.',
     'auth/operation-not-allowed': 'Operacao nao permitida.',
     'auth/weak-password': 'Senha muito fraca. Use pelo menos 6 caracteres.',
@@ -351,8 +353,26 @@ const getAuthErrorMessage = (code: string): string => {
   return messages[code] || 'Ocorreu um erro. Tente novamente.';
 };
 
+function getSocialAuthErrorMessage(error: unknown): string {
+  const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return 'O login com Google ou Apple ainda não está disponível neste endereço. Se você tem uma senha, entre com seu e-mail ou use o portal oficial.';
+    case 'auth/account-exists-with-different-credential':
+      return 'Este e-mail já tem uma conta. Entre com o mesmo método que usou no cadastro.';
+    case 'auth/operation-not-allowed':
+      return 'Este método de entrada está indisponível. Use o método que utilizou no cadastro.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'A janela de entrada foi fechada. Tente novamente.';
+    default:
+      return getAuthErrorMessage(code);
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const observedUid = useRef<string | null>(null);
+  const [redirectLoginError, setRedirectLoginError] = useState('');
   const [state, setState] = useState<AuthState>({
     user: null,
     isAuthenticated: false,
@@ -471,8 +491,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           loginMethod: fallbackMethod,
         });
       })
-      .catch(() => {
-        // Redirect flow errors are handled by auth state listener.
+      .catch((error: unknown) => {
+        if (mounted) setRedirectLoginError(getSocialAuthErrorMessage(error));
       });
 
     return () => {
@@ -482,6 +502,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [setUserState]);
 
   const login = useCallback(async (email: string, password: string) => {
+    setRedirectLoginError('');
     try {
       const result = await signInWithEmailAndPassword(auth, email, password);
       const userData = await fetchUserDoc(result.user.uid);
@@ -527,6 +548,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [setUserState]);
 
   const loginWithGoogle = useCallback(async () => {
+    setRedirectLoginError('');
     try {
       const provider = new GoogleAuthProvider();
       try {
@@ -550,11 +572,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return { success: true };
     } catch (error: any) {
-      return { success: false, error: getAuthErrorMessage(error.code) };
+      return { success: false, error: getSocialAuthErrorMessage(error) };
     }
   }, [refreshUser]);
 
   const loginWithApple = useCallback(async () => {
+    setRedirectLoginError('');
     try {
       const provider = new OAuthProvider('apple.com');
       try {
@@ -578,7 +601,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return { success: true };
     } catch (error: any) {
-      return { success: false, error: getAuthErrorMessage(error.code) };
+      return { success: false, error: getSocialAuthErrorMessage(error) };
     }
   }, [refreshUser]);
 
@@ -678,6 +701,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(
     () => ({
       ...state,
+      redirectLoginError,
       login,
       loginAsPersonal,
       loginWithGoogle,
@@ -688,7 +712,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshUser,
       retryProfile,
     }),
-    [state, login, loginAsPersonal, loginWithGoogle, loginWithApple, register, logout, resetPassword, refreshUser, retryProfile]
+    [state, redirectLoginError, login, loginAsPersonal, loginWithGoogle, loginWithApple, register, logout, resetPassword, refreshUser, retryProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
