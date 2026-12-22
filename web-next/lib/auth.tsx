@@ -41,6 +41,7 @@ import { clearUserWorkoutsCache } from './userWorkoutsCache';
 import { clearWorkoutExecutions } from './workoutExecutionDraft';
 import { clearSupportDrafts } from './supportDraft';
 import { clearWorkoutPlanDrafts } from './workoutPlanDraft';
+import { clearNotificationDrafts } from './notificationDraft';
 import { clearStudentListFilters } from './studentListFilters';
 import { clearExerciseLibraryFilters } from './exerciseCatalogCache';
 import { clearChatInputs } from './chatSession';
@@ -55,6 +56,7 @@ function clearSessionData(): void {
   clearWorkoutExecutions();
   clearSupportDrafts();
   clearWorkoutPlanDrafts();
+  clearNotificationDrafts();
   clearStudentListFilters();
   clearExerciseLibraryFilters();
   clearChatInputs();

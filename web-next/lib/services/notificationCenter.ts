@@ -8,6 +8,7 @@ import {
   onSnapshot,
   limit,
   doc,
+  runTransaction,
   updateDoc,
 } from 'firebase/firestore';
 import { db } from './firebase';
@@ -174,27 +175,36 @@ export async function respondToSecurityLoginAlert(payload: {
 }
 
 export async function createNotification(
-  payload: Omit<NotificationItem, 'id' | 'data'>
+  payload: Omit<NotificationItem, 'id' | 'data'>,
+  notificationId: string,
 ): Promise<QueryResult<NotificationItem>> {
   try {
-    const ref = collection(db, 'notificacao');
-    const docRef = await addDoc(ref, {
+    const docRef = doc(db, 'notificacao', notificationId);
+    const fields = {
       titulo: payload.titulo,
       descricao: payload.descricao,
       tipo: payload.tipo || 'Sistema',
       publico: payload.publico || null,
       para: payload.para || null,
       paraTodos: payload.paraTodos || false,
-      data: Timestamp.now(),
-    });
-    return {
-      data: {
-        id: docRef.id,
-        ...payload,
-        data: new Date(),
-      },
-      error: null,
     };
+    const data = await runTransaction(db, async (transaction) => {
+      const existing = await transaction.get(docRef);
+      if (existing.exists()) {
+        const original = existing.data();
+        if (Object.entries(fields).some(([key, value]) => original[key] !== value)) {
+          throw new Error('O identificador já pertence a outro comunicado.');
+        }
+        return mapNotification(docRef.id, original);
+      }
+      if (fields.para && !(await transaction.get(doc(db, 'users', fields.para))).exists()) {
+        throw new Error('O destinatário não está mais disponível.');
+      }
+      const record = { ...fields, data: Timestamp.now() };
+      transaction.set(docRef, record);
+      return mapNotification(docRef.id, record);
+    });
+    return { data, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }
