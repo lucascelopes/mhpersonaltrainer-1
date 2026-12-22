@@ -25,6 +25,10 @@ As evidências por fluxo, incluindo as limitações e os dados de teste, estão 
 
 ### Preparação da próxima publicação web
 
+Em 22/12/2026, o compilador do Firebase aceitou `firestore.rules` e `storage.rules` sem avisos ou erros. A consulta foi de compilação, sem publicação. As duas versões continuam diferentes das publicadas. A regra nova de documentos do Storage consulta vínculos no Firestore. A conta de serviço do Storage ainda não tem a função `roles/firebaserules.firestoreServiceAgent`, exigida para essa consulta. No Firebase isolado, o teste confirmou os caminhos `documents` e `arquivos` para aluno titular, personal vinculado e administrador, e a regra recusou uma conta fictícia sem vínculo. [Regras do Storage com consultas ao Firestore](https://firebase.google.com/docs/storage/security/rules-conditions?hl=en#enhance_with_cloud_firestore)
+
+O arquivo `firestore.indexes.json` passou a representar os 28 índices compostos ativos e os 13 ajustes de campo que o projeto publicado devolveu. Ele já inclui os dois índices de notificações e o índice ascendente de grupo de coleções usado para `pagamentos.academyCode`. Para preservar a configuração existente, `academyCode` conserva apenas o índice de grupo que estava publicado. O emulador carregou o manifesto junto com a nova regra de documentos. Nenhum índice remoto foi alterado.
+
 Na última conferência do portal público, `/login`, `/login-aluno`, `/schedule/create`, `/workouts`, `/feedbacks` e `/workout/archived` responderam com HTTP 200. O JavaScript do login e da criação de horários ainda continha os textos antigos, e `/me` retornou 404. O Firebase confirmou que o canal `live` foi atualizado em 19/12/2026 às 14h39 UTC. O inventário de produção continuou sem `webAssistantReply`, `listAgendaFitProfessionals` e `createWebSubscriptionCheckout`. A presença de `stripeWebhook` foi confirmada pelo nome.
 
 #### Conferência da exportação antes de publicar
