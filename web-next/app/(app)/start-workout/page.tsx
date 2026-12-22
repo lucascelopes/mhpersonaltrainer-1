@@ -8,7 +8,7 @@ import { useUserScope } from '@/lib/firestoreHooks';
 import { useOwnWorkoutDetail } from '@/lib/hooks/useOwnWorkoutDetail';
 import { useAuth } from '@/lib/auth';
 import { fetchAvailableExercises, fetchUserWorkoutById, recordAssignedWorkoutSession, refreshUserWorkoutsNow } from '@/lib/services/workouts';
-import { workoutExerciseLayout } from '@/lib/workoutSets';
+import { formatWorkoutMetric, workoutExerciseLayout, workoutSetMetric } from '@/lib/workoutSets';
 import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
 import { forgetWorkoutExecution, newWorkoutExecution, readWorkoutExecution, rememberWorkoutExecution, type WorkoutExecution } from '@/lib/workoutExecutionDraft';
 import type { UserWorkout } from '@/lib/types/workout';
@@ -416,16 +416,9 @@ export default function StartWorkoutPage() {
       );
     }
     const currentSet = currentExercise?.sets?.[currentSetIndex];
-    const repsLabel = String(currentSet?.reps ?? currentExercise?.reps ?? '').trim();
-    const cargaLabel = String(currentSet?.load ?? currentExercise?.carga ?? '').trim();
-    const intervaloLabel = String(currentSet?.interval ?? currentExercise?.intervalo ?? '').trim();
-    const details = [
-      `Série ${currentSetIndex + 1} de ${currentSeriesCount}${repsLabel ? ` · ${repsLabel} reps` : ''}`,
-      cargaLabel ? `${cargaLabel} kg` : '',
-      intervaloLabel ? `${intervaloLabel}s` : '',
-    ]
-      .filter(Boolean)
-      .join(' - ');
+    const repsLabel = currentSet?.reps ?? workoutSetMetric(currentExercise?.reps, currentSeriesCount, currentSetIndex);
+    const cargaLabel = formatWorkoutMetric(currentSet?.load ?? workoutSetMetric(currentExercise?.carga, currentSeriesCount, currentSetIndex), 'kg');
+    const intervaloLabel = formatWorkoutMetric(currentSet?.interval ?? workoutSetMetric(currentExercise?.intervalo, currentSeriesCount, currentSetIndex), 's');
 
     return (
       <section className={`student-start ${styles.root}`}>
@@ -463,6 +456,11 @@ export default function StartWorkoutPage() {
             {!loadMessage && <p>Nenhum treino ativo encontrado.</p>}
             <Link href="/workouts" className="button secondary">Voltar para treinos</Link>
           </div>
+        ) : totalExercises === 0 ? (
+          <div className={`card ${styles.completion}`}>
+            <p>Este treino ainda não tem exercícios.</p>
+            <Link href="/workouts" className="button secondary">Voltar para treinos</Link>
+          </div>
         ) : readyToFinish || saved ? completionPanel : (
         <>
         <div
@@ -475,6 +473,59 @@ export default function StartWorkoutPage() {
         >
           <span style={{ width: `${progress}%` }} />
         </div>
+
+        {currentExercise && (
+          <div className="student-current-card">
+            <div className="student-current-header">
+              <div className="student-current-number" aria-hidden="true">{currentExerciseIndex + 1}</div>
+              <div className="student-current-info">
+                <h2>{currentExercise.name}</h2>
+                <span role="status">Série {currentSetIndex + 1} de {currentSeriesCount}</span>
+              </div>
+            </div>
+            <dl className={styles.metrics}>
+              <div><dt>Repetições</dt><dd>{repsLabel || '—'}</dd></div>
+              <div><dt>Carga</dt><dd>{cargaLabel || '—'}</dd></div>
+              <div><dt>Descanso</dt><dd>{intervaloLabel || '—'}</dd></div>
+            </dl>
+            <div className="student-current-sets">
+              <span className="student-current-sets-title">Séries</span>
+              <div className="student-current-sets-grid">
+                {Array.from({ length: currentSeriesCount }).map((_, index) => {
+                  const isCompleted = index < currentSetIndex || completedExercises.includes(currentExerciseIndex);
+                  const isActive = index === currentSetIndex && !isCompleted;
+                  return (
+                    <div
+                      key={`${currentExercise.id}-set-${index}`}
+                      className={`student-set-circle${isCompleted ? ' is-complete' : ''}${isActive ? ' is-active' : ''}`}
+                    >
+                      {isCompleted ? <IconCheck /> : index + 1}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="student-current-actions">
+              <button
+                type="button"
+                className="student-start-button"
+                onClick={handleCompleteSet}
+                disabled={paused || !currentSession}
+              >
+                Completar série
+              </button>
+              <button
+                type="button"
+                className="student-start-skip"
+                onClick={handleSkipExercise}
+                disabled={paused || !currentSession}
+              >
+                Pular exercício
+              </button>
+            </div>
+            {paused && <p className="subtle" role="status">Treino pausado. Use o botão de retomar para continuar.</p>}
+          </div>
+        )}
 
         {currentExercise?.videoUrl && videoFailed && <p className="subtle">Vídeo indisponível.</p>}
         {currentExercise?.videoUrl && !videoFailed && (
@@ -565,54 +616,6 @@ export default function StartWorkoutPage() {
           </div>
         )}
 
-        {currentExercise && (
-          <div className="student-current-card">
-            <div className="student-current-header">
-              <div className="student-current-number">{currentExerciseIndex + 1}</div>
-              <div className="student-current-info">
-                <strong>{currentExercise.name}</strong>
-                {details && <span>{details}</span>}
-              </div>
-            </div>
-            <div className="student-current-sets">
-              <span className="student-current-sets-title">Séries</span>
-              <div className="student-current-sets-grid">
-                {Array.from({ length: currentSeriesCount }).map((_, index) => {
-                  const isCompleted = index < currentSetIndex || completedExercises.includes(currentExerciseIndex);
-                  const isActive = index === currentSetIndex && !isCompleted;
-                  return (
-                    <div
-                      key={`${currentExercise.id}-set-${index}`}
-                      className={`student-set-circle${isCompleted ? ' is-complete' : ''}${isActive ? ' is-active' : ''}`}
-                    >
-                      {isCompleted ? <IconCheck /> : index + 1}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="student-current-actions">
-              <button
-                type="button"
-                className="student-start-button"
-                onClick={handleCompleteSet}
-                disabled={paused || !currentSession}
-              >
-                Completar série
-              </button>
-              <button
-                type="button"
-                className="student-start-skip"
-                onClick={handleSkipExercise}
-                disabled={paused || !currentSession}
-              >
-                Pular exercício
-              </button>
-            </div>
-            {paused && <p className="subtle" role="status">Treino pausado. Use o botão de retomar para continuar.</p>}
-          </div>
-        )}
-
         <div className="student-start-upcoming">
           <h3>Próximos exercícios</h3>
           {exerciseItems.length > currentExerciseIndex + 1 ? (
@@ -624,13 +627,7 @@ export default function StartWorkoutPage() {
                 <div className="student-start-info">
                   <strong>{exercise.name}</strong>
                   <div className="student-start-meta">
-                    {exercise.series || exercise.reps ? (
-                      <span>
-                        {exercise.series || '-'} x {exercise.reps || '-'}
-                      </span>
-                    ) : null}
-                    {exercise.carga ? <span>{exercise.carga} kg</span> : null}
-                    {exercise.intervalo ? <span>{exercise.intervalo}s</span> : null}
+                    <span>{exercise.setCount} {exercise.setCount === 1 ? 'série' : 'séries'}</span>
                   </div>
                 </div>
               </div>
