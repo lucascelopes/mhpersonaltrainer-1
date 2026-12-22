@@ -18,6 +18,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   query,
@@ -76,6 +77,7 @@ interface AuthContextValue extends AuthState {
   logout: () => Promise<{ success: boolean; error?: string }>;
   resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   refreshUser: () => Promise<void>;
+  retryProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -296,8 +298,9 @@ const ensureUserDocument = async (
   }
 };
 
-const fetchUserDoc = async (uid: string): Promise<User | null> => {
-  const userDoc = await getDoc(doc(db, 'users', uid));
+const fetchUserDoc = async (uid: string, fromServer = false): Promise<User | null> => {
+  const read = fromServer ? getDocFromServer : getDoc;
+  const userDoc = await read(doc(db, 'users', uid));
   if (!userDoc.exists()) {
     return null;
   }
@@ -373,6 +376,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (userData && auth.currentUser?.uid === current.uid) {
       setUserState(userData);
     }
+  }, [setUserState]);
+
+  const retryProfile = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) {
+      setUserState(null);
+      return;
+    }
+
+    const isCurrent = () => auth.currentUser === current && observedUid.current === current.uid;
+    let user = await fetchUserDoc(current.uid, true);
+    if (!isCurrent()) return;
+    if (!user) {
+      await ensureUserDocument(current);
+      user = await fetchUserDoc(current.uid, true);
+    }
+    if (!isCurrent()) return;
+    if (!user) throw new Error('Perfil indisponível.');
+    setUserState(user);
   }, [setUserState]);
 
   useEffect(() => {
@@ -662,8 +684,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       resetPassword,
       refreshUser,
+      retryProfile,
     }),
-    [state, login, loginAsPersonal, loginWithGoogle, loginWithApple, register, logout, resetPassword, refreshUser]
+    [state, login, loginAsPersonal, loginWithGoogle, loginWithApple, register, logout, resetPassword, refreshUser, retryProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
