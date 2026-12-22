@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, Timestamp } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, Timestamp } from 'firebase/firestore';
 import { db } from './firebase';
 import { DocumentFile } from '../types/document';
 
@@ -45,26 +45,20 @@ export async function fetchUserDocumentById(
 
 export async function createUserDocument(
   userId: string,
-  payload: Omit<DocumentFile, 'id' | 'data'>
+  payload: Omit<DocumentFile, 'id' | 'data'>,
+  documentId?: string
 ): Promise<QueryResult<DocumentFile>> {
   try {
     const ref = collection(db, 'users', userId, 'arquivos');
-    const docRef = await addDoc(ref, {
+    const docRef = documentId ? doc(ref, documentId) : doc(ref);
+    const data = {
       nome: payload.nome || 'Documento',
       arquivos: payload.arquivos || '',
       fotos: payload.fotos || '',
-      data: Timestamp.now(),
-    });
-    return {
-      data: {
-        id: docRef.id,
-        nome: payload.nome || 'Documento',
-        arquivos: payload.arquivos || '',
-        fotos: payload.fotos || '',
-        data: new Date(),
-      },
-      error: null,
+      data: new Date(),
     };
+    await setDoc(docRef, { ...data, data: Timestamp.fromDate(data.data) }, { merge: true });
+    return { data: { id: docRef.id, ...data }, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }

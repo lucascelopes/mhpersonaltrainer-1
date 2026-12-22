@@ -468,7 +468,7 @@ function ChatWidgetContent() {
     : false;
 
   useEffect(() => {
-    if (!isAdmin || !assistantReady) return;
+    if (!isAdmin || !assistantReady || !user?.uid) return;
     const conversationId = activeContact?.conversationId;
     if (!activeContact?.isSupport || !conversationId) return;
     if (!autoReplyRef.current[conversationId]) return;
@@ -476,7 +476,7 @@ function ChatWidgetContent() {
 
     const lastMessage = messages[messages.length - 1];
     if (!lastMessage || !lastMessage.content) return;
-    if (lastMessage.senderId === supportId) return;
+    if (lastMessage.senderId !== activeContact.id) return;
 
     const lastHandled = autoReplyLastRef.current[conversationId];
     if (lastHandled === lastMessage.id) return;
@@ -486,7 +486,7 @@ function ChatWidgetContent() {
       .filter((item) => item.content)
       .slice(-ASSISTANT_HISTORY_LIMIT)
       .map((item) => ({
-        role: item.senderId === supportId ? 'assistant' : 'user',
+        role: item.senderId === activeContact.id ? 'user' : 'assistant',
         content: item.content,
       })) as Array<{ role: 'user' | 'assistant'; content: string }>;
 
@@ -496,7 +496,7 @@ function ChatWidgetContent() {
         if (!response?.text) return;
         await sendMessage({
           conversationId,
-          senderId: supportId,
+          senderId: user.uid,
           senderName: supportContact.name,
           senderPhoto: supportContact.avatar,
           content: response.text,
@@ -508,7 +508,7 @@ function ChatWidgetContent() {
     };
 
     runAutoReply();
-  }, [activeContact?.conversationId, activeContact?.isSupport, assistantReady, isAdmin, messages, supportId]);
+  }, [activeContact?.id, activeContact?.conversationId, activeContact?.isSupport, assistantReady, isAdmin, messages, user?.uid]);
 
   const mergedContacts = useMemo(() => {
     const merged = new Map<string, ContactItem>();
@@ -651,7 +651,7 @@ function ChatWidgetContent() {
     setStickToBottom(true);
     setWorkoutHint(null);
     const isSupportReply = isAdmin && activeContact.isSupport;
-    const senderId = isSupportReply ? supportId : user.uid;
+    const senderId = user.uid;
     const senderName = isSupportReply ? supportContact.name : user.displayName;
     const senderPhoto = isSupportReply ? supportContact.avatar : user.photoUrl;
     try {

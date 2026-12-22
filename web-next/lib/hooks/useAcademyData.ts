@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
-  collectionGroup,
   getDocs,
-  limit,
-  query,
-  where,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { useAuth } from '@/lib/auth';
 import { getFirebaseDb } from '@/lib/services/firebase';
+import { fetchAcademyRoster, fetchAcademyInvoiceRecords } from '@/lib/services/academyRecords';
 import type { PaymentRecord } from '@/lib/types/finance';
 import type { PersonalProfile } from '@/lib/services/firestoreService';
 import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
@@ -19,13 +17,6 @@ const toDate = (value?: any) => {
   if (value instanceof Date) return value;
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? undefined : parsed;
-};
-
-const normalizeCodeVariants = (code?: string | number | null) => {
-  if (code === null || code === undefined) return { numeric: null as number | null, text: '' };
-  const text = String(code).trim();
-  const numeric = text.length ? Number(text) : NaN;
-  return { numeric: Number.isNaN(numeric) ? null : numeric, text };
 };
 
 const toBool = (value: any) => value === true || value === 'true' || value === 1;
@@ -98,7 +89,7 @@ const resolveCheckinMethods = (data: Record<string, any>, fallback: CheckinMetho
   return { photo, biometric, nfc };
 };
 
-const mapPaymentRecord = (docItem: any): PaymentRecord & { studentId?: string; paymentPath?: string } => {
+const mapPaymentRecord = (docItem: QueryDocumentSnapshot): AcademyInvoice => {
   const data = docItem.data();
   const parent = docItem.ref?.parent?.parent;
   return {
@@ -106,7 +97,7 @@ const mapPaymentRecord = (docItem: any): PaymentRecord & { studentId?: string; p
     valorDaCombranca: data.valorDaCombranca ?? 0,
     todoDiaDoMes: data.todoDiaDoMes,
     descricao: data.descricao || 'Cobranca',
-    pago: data.Pago ?? data.pago ?? false,
+    pago: toBool(data.Pago ?? data.pago),
     repetirPMes: data.repetirPMes,
     diaDoPagamento: data.diaDoPagamento ?? data.todoDiaDoMes,
     datas: (data.datas || []).map((item: any) => (item?.toDate ? item.toDate() : new Date(item))),
@@ -170,10 +161,10 @@ export type AcademyInvoice = PaymentRecord & {
   paymentPath?: string;
 };
 
-export function useAcademyData() {
+export function useAcademyData({ includeBilling = true } = {}) {
   const { user, role } = useAuth();
-  const rosterScope = `academy:${user?.codigoAcademia || ''}:roster`;
-  const invoiceScope = `academy:${user?.codigoAcademia || ''}:invoices`;
+  const rosterScope = `academy:v2-${user?.codigoAcademia || ''}:roster`;
+  const invoiceScope = `academy:v2-${user?.codigoAcademia || ''}:invoices`;
   const initialRoster = user?.uid && role === 'academy' ? getCachedMemoryList<{ personals: AcademyPersonal[]; students: AcademyStudent[] }>(user.uid, rosterScope)?.[0] : null;
   const [personals, setPersonals] = useState<AcademyPersonal[]>(() => initialRoster?.personals || []);
   const [students, setStudents] = useState<AcademyStudent[]>(() => initialRoster?.students || []);
@@ -184,11 +175,16 @@ export function useAcademyData() {
   const [loadingInvoices, setLoadingInvoices] = useState(() => !(user?.uid && role === 'academy' && getCachedMemoryList(user.uid, invoiceScope)));
   const [academyError, setAcademyError] = useState('');
   const [invoicesError, setInvoicesError] = useState('');
+  const [invoicesVerified, setInvoicesVerified] = useState(false);
+  const rosterRequest = useRef(0);
+  const invoiceRequest = useRef(0);
 
   const academyCodeRaw = user?.codigoAcademia ?? '';
   const academyCode = academyCodeRaw ? String(academyCodeRaw) : '';
 
   const loadAcademy = useCallback(async () => {
+    const request = ++rosterRequest.current;
+    const isCurrent = () => request === rosterRequest.current;
     if (role !== 'academy') {
       setLoadingAcademy(false);
       return;
@@ -205,40 +201,18 @@ export function useAcademyData() {
     setLoadingAcademy(!cachedRoster);
     setAcademyError('');
     try {
-      const db = getFirebaseDb();
-      const { numeric, text } = normalizeCodeVariants(academyCodeRaw);
-      const codeVariants = new Set<string | number>();
-      if (numeric !== null) codeVariants.add(numeric);
-      if (text) codeVariants.add(text);
-
-      if (!codeVariants.size) {
-        setAcademyError('Codigo da academia invalido.');
-        setPersonals([]);
-        setStudents([]);
-        return;
-      }
-
-      const snapshots = await Promise.all(
-        Array.from(codeVariants).map((value) =>
-          getDocs(query(collection(db, 'users'), where('codigoAcademia', '==', value), limit(300)))
-        )
-      );
-
-      const merged = new Map<string, any>();
-      snapshots.forEach((snapshot) => {
-        snapshot.forEach((docSnap) => {
-          merged.set(docSnap.id, docSnap);
-        });
-      });
+      const records = await fetchAcademyRoster(getFirebaseDb(), academyCodeRaw, isCurrent);
+      if (!isCurrent()) return;
+      const merged = new Map(records.map((record) => [record.id, record]));
 
       const nextPersonals: AcademyPersonal[] = [];
       const nextStudents: AcademyStudent[] = [];
 
       merged.forEach((docSnap) => {
         const data = docSnap.data();
-        const isPersonal = data.professorAccount === true || data.professorAccount === 'true';
-        const isAcademyAccount = data.academyAccount === true || data.academyAccount === 'true';
-        const isAdmin = data.admin === true || data.admin === 'true';
+        const isPersonal = toBool(data.professorAccount);
+        const isAcademyAccount = toBool(data.academyAccount);
+        const isAdmin = toBool(data.admin);
         const createdAt = toDate(data.created_time);
         const biometricId = data.biometricId || data.biometriaId || data.biometricsId;
         const nfcTagId = data.nfcTagId || data.nfcTag || data.cartaoNfc;
@@ -276,7 +250,7 @@ export function useAcademyData() {
             name: data.display_name || 'Aluno',
             email: data.email || '',
             photoUrl: data.photo_url,
-            status: data.acessoSuspenso ? 'inativo' : 'ativo',
+            status: toBool(data.acessoSuspenso) ? 'inativo' : 'ativo',
             codigoPersonal: data.codigoPersonal,
             codigoAcademia: data.codigoAcademia,
             vinculadoPorAcademia: data.vinculadoPorAcademia === true || data.vinculadoPorAcademia === 'true',
@@ -301,6 +275,7 @@ export function useAcademyData() {
       setStudents(nextStudents);
       if (user?.uid) rememberMemoryList(user.uid, rosterScope, [{ personals: nextPersonals, students: nextStudents }]);
     } catch (err: any) {
+      if (!isCurrent()) return;
       setAcademyError(err.message || 'Erro ao carregar dados da academia.');
       if (err?.code === 'permission-denied' && user?.uid) forgetMemoryList(user.uid, rosterScope);
       if (!cachedRoster || err?.code === 'permission-denied') {
@@ -308,7 +283,7 @@ export function useAcademyData() {
         setStudents([]);
       }
     } finally {
-      setLoadingAcademy(false);
+      if (isCurrent()) setLoadingAcademy(false);
     }
   }, [role, academyCodeRaw, user?.uid, rosterScope]);
 
@@ -352,6 +327,9 @@ export function useAcademyData() {
   }, [role, user?.uid]);
 
   const loadInvoices = useCallback(async () => {
+    const request = ++invoiceRequest.current;
+    const isCurrent = () => request === invoiceRequest.current;
+    setInvoicesVerified(false);
     if (role !== 'academy' || !academyCodeRaw) {
       setInvoices([]);
       setLoadingInvoices(false);
@@ -363,33 +341,9 @@ export function useAcademyData() {
     setLoadingInvoices(!cachedInvoices);
     setInvoicesError('');
     try {
-      const db = getFirebaseDb();
-      const ref = collectionGroup(db, 'pagamentos');
-      const { numeric, text } = normalizeCodeVariants(academyCodeRaw);
-      const candidates: Array<string | number> = [];
-      if (numeric !== null) candidates.push(numeric);
-      if (text) candidates.push(text);
-      if (!candidates.length) {
-        setInvoices([]);
-        return;
-      }
-
-      const snapshots = await Promise.all(
-        candidates.map((value) => getDocs(query(ref, where('academyCode', '==', value), limit(100))))
-      );
-
-      const merged = new Map<string, AcademyInvoice>();
-      snapshots.forEach((snapshot) => {
-        snapshot.docs.forEach((docSnap) => {
-          const payment = mapPaymentRecord(docSnap);
-          merged.set(docSnap.id, {
-            ...payment,
-            studentId: payment.studentId,
-            paymentPath: payment.paymentPath,
-          });
-        });
-      });
-
+      const records = await fetchAcademyInvoiceRecords(getFirebaseDb(), academyCodeRaw, isCurrent);
+      if (!isCurrent()) return;
+      const merged = new Map(records.map((record) => [record.ref.path, mapPaymentRecord(record)]));
       const items = Array.from(merged.values());
       items.sort((a, b) => {
         const dateA = paymentDateForSort(a);
@@ -397,27 +351,31 @@ export function useAcademyData() {
         return dateB - dateA;
       });
       setInvoices(items);
+      setInvoicesVerified(true);
       if (user?.uid) rememberMemoryList(user.uid, invoiceScope, items);
     } catch (err: any) {
+      if (!isCurrent()) return;
       if (err?.code === 'permission-denied' && user?.uid) forgetMemoryList(user.uid, invoiceScope);
       if (!cachedInvoices || err?.code === 'permission-denied') setInvoices([]);
       setInvoicesError(err.message || 'Erro ao carregar faturas.');
     } finally {
-      setLoadingInvoices(false);
+      if (isCurrent()) setLoadingInvoices(false);
     }
   }, [role, academyCodeRaw, user?.uid, invoiceScope]);
 
   useEffect(() => {
-    loadAcademy();
+    void loadAcademy();
+    return () => { rosterRequest.current += 1; };
   }, [loadAcademy]);
 
   useEffect(() => {
-    loadPlans();
-  }, [loadPlans]);
+    if (includeBilling) void loadPlans();
+  }, [includeBilling, loadPlans]);
 
   useEffect(() => {
-    loadInvoices();
-  }, [loadInvoices]);
+    if (includeBilling) void loadInvoices();
+    return () => { invoiceRequest.current += 1; };
+  }, [includeBilling, loadInvoices]);
 
   const summary = useMemo(() => {
     const totalStudents = students.length;
@@ -461,6 +419,7 @@ export function useAcademyData() {
     loadingInvoices,
     academyError,
     invoicesError,
+    invoicesVerified,
     reloadAcademy: loadAcademy,
     reloadPlans: loadPlans,
     reloadInvoices: loadInvoices,

@@ -3,6 +3,7 @@ import type { AerobicWorkout, UserWorkout } from '@/lib/types/workout';
 const STORAGE_KEY = 'mhpersonal:own-workouts:v1';
 const STUDENT_STORAGE_KEY = 'mhpersonal:student-workouts:v1';
 const AEROBIC_STORAGE_KEY = 'mhpersonal:own-aerobic-workouts:v1';
+const OWN_WORKOUT_DETAIL_KEY = 'mhpersonal:own-workout-detail:v1';
 const REFRESH_AFTER_MS = 15_000;
 const MAX_ENTRIES = 30;
 
@@ -57,6 +58,33 @@ export function getCachedUserWorkouts(ownerUid: string, targetUid: string, archi
   } catch {
     return null;
   }
+}
+
+export function getCachedOwnWorkoutDetail(uid: string, workoutId: string): UserWorkout | null {
+  if (!uid || !workoutId || typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(OWN_WORKOUT_DETAIL_KEY);
+    if (!raw) return null;
+    const stored = JSON.parse(raw);
+    if (stored?.uid !== uid || stored.workout?.id !== workoutId || !Array.isArray(stored.workout.treino)) return null;
+    return reviveItems([stored.workout])[0];
+  } catch {
+    return null;
+  }
+}
+
+export function rememberOwnWorkoutDetail(uid: string, workout: UserWorkout): void {
+  if (!uid || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(OWN_WORKOUT_DETAIL_KEY, JSON.stringify({ uid, workout }));
+  } catch { /* The active workout is still available in memory. */ }
+}
+
+export function forgetOwnWorkoutDetail(uid: string, workoutId: string): void {
+  if (!getCachedOwnWorkoutDetail(uid, workoutId)) return;
+  try {
+    window.sessionStorage.removeItem(OWN_WORKOUT_DETAIL_KEY);
+  } catch { /* Storage may be unavailable. */ }
 }
 
 export function shouldRefreshUserWorkouts(entry: { savedAt: number }): boolean {
@@ -183,5 +211,6 @@ export function clearUserWorkoutsCache(): void {
     window.sessionStorage.removeItem(STORAGE_KEY);
     window.sessionStorage.removeItem(STUDENT_STORAGE_KEY);
     window.sessionStorage.removeItem(AEROBIC_STORAGE_KEY);
+    window.sessionStorage.removeItem(OWN_WORKOUT_DETAIL_KEY);
   } catch { /* Storage may be unavailable. */ }
 }

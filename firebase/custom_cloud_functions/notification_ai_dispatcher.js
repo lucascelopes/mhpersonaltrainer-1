@@ -575,10 +575,6 @@ exports.runNotificationAssistantAutoDispatch = functions
 
     await settingsRef.set(
       {
-        assistantEnabled: true,
-        assistantSmart: true,
-        assistantPremiumOnly: premiumOnly,
-        assistantEngine: "cloud-v1",
         smartState: {
           status: dueAudiences.length ? "running" : "idle",
           audiences: nextAudienceState,

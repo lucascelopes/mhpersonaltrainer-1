@@ -18,7 +18,7 @@ import {
 } from '@phosphor-icons/react';
 import BrandLockup from '@/components/BrandLockup';
 import { useAuth } from '@/lib/auth';
-import { internalAuthRedirect } from '@/lib/authRedirect';
+import { internalAuthRedirect, loginLinkWithRedirect } from '@/lib/authRedirect';
 import { isMobileOrTablet } from '@/lib/device';
 import { getMobileAppUrl } from '@/lib/mobileApp';
 import styles from './login.module.css';
@@ -44,6 +44,8 @@ export default function LoginPage() {
     return destination;
   };
   const redirectTo = resolveRedirect(role);
+  const academyLogin = loginLinkWithRedirect('/academy-login', redirectParam);
+  const studentLogin = loginLinkWithRedirect('/login-aluno', redirectParam);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -53,11 +55,12 @@ export default function LoginPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (internalAuthRedirect(redirectParam, '')) return;
     const mobileUrl = getMobileAppUrl('/login');
     if (mobileUrl && isMobileOrTablet()) {
       window.location.replace(mobileUrl);
     }
-  }, []);
+  }, [redirectParam]);
 
   useEffect(() => {
     if (isAuthenticated && role) {
@@ -132,11 +135,11 @@ export default function LoginPage() {
             <Barbell aria-hidden="true" />
             Personal
           </span>
-          <Link href="/academy-login">
+          <Link href={academyLogin}>
             <Buildings aria-hidden="true" />
             Academia
           </Link>
-          <Link href="/login-aluno">
+          <Link href={studentLogin}>
             <User aria-hidden="true" />
             Aluno
           </Link>
@@ -149,7 +152,7 @@ export default function LoginPage() {
             <p className="auth-kicker">Portal profissional</p>
             <h1>Entrar no painel</h1>
             <p className={`subtle ${styles.desktopSubtitle}`}>
-              Acesso para personal, admin e academia. Aluno entra pelo painel mobile.
+              Acesso para personal, administrador e academia. Se você é aluno, use a opção Aluno abaixo.
             </p>
             <p className={styles.mobileSubtitle}>Acesse sua conta e continue evoluindo.</p>
           </div>
@@ -197,7 +200,7 @@ export default function LoginPage() {
                 </button>
               </div>
             </label>
-            <Link href="/forgot-password" className={styles.mobileForgot}>
+            <Link href={loginLinkWithRedirect('/forgot-password', redirectParam)} className={styles.mobileForgot}>
               Esqueci a senha
             </Link>
             {error && <p className="auth-error" role="alert">{error}</p>}
@@ -241,7 +244,7 @@ export default function LoginPage() {
         <section className="auth-access">
           <div className="auth-access-header">
             <span className="subtle">Outras opções de acesso</span>
-            <Link href="/forgot-password" className="auth-link">
+            <Link href={loginLinkWithRedirect('/forgot-password', redirectParam)} className="auth-link">
               Esqueci a senha
             </Link>
           </div>
@@ -265,7 +268,7 @@ export default function LoginPage() {
                 <p className="subtle">Acesso de gestão para equipes e operação.</p>
               </div>
               <div className="auth-access-actions">
-                <Link href="/academy-login" className="auth-link auth-link-chip">
+                <Link href={academyLogin} className="auth-link auth-link-chip">
                   Entrar
                 </Link>
                 <Link href="/register-academy" className="auth-link auth-link-chip">
@@ -276,11 +279,11 @@ export default function LoginPage() {
 
             <div className="auth-access-item">
               <div>
-                <p className="auth-access-title">Aluno (mobile)</p>
-                <p className="subtle">Fluxo focado no app para acompanhamento diário.</p>
+                <p className="auth-access-title">Aluno</p>
+                <p className="subtle">Acompanhe treinos, avaliações e documentos pelo portal.</p>
               </div>
               <div className="auth-access-actions">
-                <Link href="/login-aluno" className="auth-link auth-link-chip">
+                <Link href={studentLogin} className="auth-link auth-link-chip">
                   Entrar
                 </Link>
                 <Link href="/register-aluno" className="auth-link auth-link-chip">

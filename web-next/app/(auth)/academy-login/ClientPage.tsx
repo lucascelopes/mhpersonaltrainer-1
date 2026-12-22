@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { internalAuthRedirect } from '@/lib/authRedirect';
+import { internalAuthRedirect, loginLinkWithRedirect } from '@/lib/authRedirect';
 import styles from '../responsive-auth.module.css';
 
 export default function AcademyLoginPage() {
@@ -159,7 +159,7 @@ export default function AcademyLoginPage() {
       </div>
 
       <div className="auth-links">
-        <Link href="/forgot-password?from=academy" className="auth-link">
+        <Link href={loginLinkWithRedirect('/forgot-password?from=academy', redirectParam)} className="auth-link">
           Esqueci a senha
         </Link>
         <Link href="/register-academy" className="auth-link">

@@ -1,11 +1,7 @@
 import {
   addDoc,
   collection,
-  collectionGroup,
   getDoc,
-  getDocs,
-  query,
-  where,
   updateDoc,
   doc,
   Timestamp,
@@ -70,7 +66,7 @@ const buildFeedbackData = (params: {
   dificuldade?: string;
   melhoria?: string;
   resposta?: string;
-}) => ({
+}) => removeUndefinedFields({
   title: params.title,
   rating: typeof params.rating === 'number' ? params.rating : undefined,
   comment: params.comment ? truncateText(params.comment, 200) : undefined,
@@ -90,7 +86,7 @@ const extractUserIdFromFeedbackPath = (path: string): string | null => {
   return null;
 };
 
-const mapFeedback = (id: string, data: any, refPath?: string): FeedbackItem => ({
+export const mapFeedback = (id: string, data: any, refPath?: string): FeedbackItem => ({
   id,
   uid: data.uid,
   codigoDoPersonal: data.codigoDoPersonal,
@@ -129,108 +125,54 @@ export async function submitAIFeedback(payload: {
   }
 }
 
-export async function fetchFeedbacksByPersonalCode(
-  codigoDoPersonal: number
-): Promise<QueryResult<FeedbackItem[]>> {
-  try {
-    const ref = collectionGroup(db, 'feedback');
-    const snapshot = await getDocs(
-      query(ref, where('codigoDoPersonal', '==', codigoDoPersonal))
-    );
-
-    const items = snapshot.docs.map((docItem) =>
-      mapFeedback(docItem.id, docItem.data(), docItem.ref.path)
-    );
-
-    items.sort((a, b) => {
-      const aTime = a.horaDeTermino ? a.horaDeTermino.getTime() : 0;
-      const bTime = b.horaDeTermino ? b.horaDeTermino.getTime() : 0;
-      return bTime - aTime;
-    });
-
-    return { data: items, error: null };
-  } catch (error: any) {
-    return { data: null, error: error.message || 'Erro ao carregar feedbacks' };
-  }
-}
-
-export async function fetchFeedbacksByUser(
-  uid: string
-): Promise<QueryResult<FeedbackItem[]>> {
-  try {
-    const ref = collectionGroup(db, 'feedback');
-    const snapshot = await getDocs(query(ref, where('uid', '==', uid)));
-    const items = snapshot.docs.map((docItem) =>
-      mapFeedback(docItem.id, docItem.data(), docItem.ref.path)
-    );
-
-    items.sort((a, b) => {
-      const aTime = a.horaDeTermino ? a.horaDeTermino.getTime() : 0;
-      const bTime = b.horaDeTermino ? b.horaDeTermino.getTime() : 0;
-      return bTime - aTime;
-    });
-
-    return { data: items, error: null };
-  } catch (error: any) {
-    return { data: null, error: error.message || 'Erro ao carregar feedbacks' };
-  }
-}
-
 export async function respondToFeedback(
   feedbackPath: string,
-  resposta: string
+  resposta: string,
+  personal: { id: string; name: string; photoUrl?: string }
 ): Promise<QueryResult<void>> {
+  const trimmed = resposta.trim();
+  if (!trimmed || trimmed.length > 1200) return { data: null, error: 'Escreva uma resposta de até 1200 caracteres.' };
   try {
     const ref = doc(db, feedbackPath);
     const snapshot = await getDoc(ref);
     const data = snapshot.exists() ? snapshot.data() : null;
     await updateDoc(ref, {
-      respostaDoProf: resposta,
+      respostaDoProf: trimmed,
       respondidoEm: Timestamp.now(),
     });
-    const trimmed = String(resposta || '').trim();
-    if (trimmed) {
-      const userId = data?.uid || extractUserIdFromFeedbackPath(feedbackPath);
-      const personal = data?.codigoDoPersonal
-        ? await findPersonalByCode(data.codigoDoPersonal)
-        : null;
-      if (userId && personal) {
-        const feedbackData = buildFeedbackData({
-          title: data?.nomeDoTreino
-            ? `Resposta do personal sobre ${data.nomeDoTreino}`
-            : 'Resposta do personal',
-          rating: typeof data?.estrela === 'number' ? data.estrela : undefined,
-          comment: data?.comentarioDoAluno,
-          resposta: trimmed,
-        });
-        const content = buildFeedbackMessage({
-          title: data?.nomeDoTreino
-            ? `Resposta do personal sobre ${data.nomeDoTreino}`
-            : 'Resposta do personal',
-          rating: typeof data?.estrela === 'number' ? data.estrela : undefined,
-          commentLabel: 'Seu feedback',
-          comment: data?.comentarioDoAluno,
-          resposta: trimmed,
-        });
-        try {
-          await notifyConversationEvent({
-            senderId: personal.id,
-            senderName: personal.name,
-            senderPhoto: personal.photoUrl,
-            recipientId: userId,
-            recipientName: data?.yourName,
-            recipientPhoto: data?.imgUser,
-            content,
-            feedbackData,
-            action: {
-              label: 'Ver feedbacks',
-              route: '/feedbacks',
-            },
-          });
-        } catch (_) {
-          // Ignore chat notification failures.
-        }
-      }
+    const userId = extractUserIdFromFeedbackPath(feedbackPath);
+    if (userId && data?.respostaDoProf !== trimmed) {
+      const feedbackData = buildFeedbackData({
+        title: data?.nomeDoTreino
+          ? `Resposta do personal sobre ${data.nomeDoTreino}`
+          : 'Resposta do personal',
+        rating: typeof data?.estrela === 'number' ? data.estrela : undefined,
+        comment: data?.comentarioDoAluno,
+        resposta: trimmed,
+      });
+      const content = buildFeedbackMessage({
+        title: data?.nomeDoTreino
+          ? `Resposta do personal sobre ${data.nomeDoTreino}`
+          : 'Resposta do personal',
+        rating: typeof data?.estrela === 'number' ? data.estrela : undefined,
+        commentLabel: 'Seu feedback',
+        comment: data?.comentarioDoAluno,
+        resposta: trimmed,
+      });
+      void notifyConversationEvent({
+        senderId: personal.id,
+        senderName: personal.name,
+        senderPhoto: personal.photoUrl,
+        recipientId: userId,
+        recipientName: data?.yourName,
+        recipientPhoto: data?.imgUser,
+        content,
+        feedbackData,
+        action: {
+          label: 'Ver feedbacks',
+          route: '/feedbacks',
+        },
+      }).catch(() => {});
     }
     return { data: undefined, error: null };
   } catch (error: any) {
@@ -240,7 +182,8 @@ export async function respondToFeedback(
 
 export async function submitWorkoutFeedback(payload: {
   userId: string;
-  codigoDoPersonal: number;
+  codigoDoPersonal?: number;
+  personalId?: string;
   yourName: string;
   comentarioDoAluno: string;
   estrela: number;
@@ -251,6 +194,9 @@ export async function submitWorkoutFeedback(payload: {
   melhoria?: string;
   imgUser?: string;
 }): Promise<QueryResult<void>> {
+  if (!Number.isInteger(payload.estrela) || payload.estrela < 1 || payload.estrela > 5 || payload.comentarioDoAluno.length > 1200) {
+    return { data: null, error: 'Escolha uma nota de 1 a 5 e escreva até 1200 caracteres.' };
+  }
   try {
     const ref = collection(db, 'users', payload.userId, 'feedback');
     const data = removeUndefinedFields({
@@ -268,8 +214,7 @@ export async function submitWorkoutFeedback(payload: {
       horaDeTermino: Timestamp.now(),
     });
     await addDoc(ref, data);
-    try {
-      const personal = await findPersonalByCode(payload.codigoDoPersonal);
+    void findPersonalByCode(payload.codigoDoPersonal, payload.personalId).then(async (personal) => {
       if (personal) {
         const workoutLabel = payload.nomeDoTreino
           ? `Feedback do treino ${payload.nomeDoTreino}.`
@@ -301,13 +246,11 @@ export async function submitWorkoutFeedback(payload: {
           feedbackData,
           action: {
             label: 'Ver feedbacks',
-            route: '/feedbacks',
+            route: `/feedbacks?studentId=${encodeURIComponent(payload.userId)}`,
           },
         });
       }
-    } catch (_) {
-      // Ignore chat notification failures.
-    }
+    }).catch(() => {});
     return { data: undefined, error: null };
   } catch (error: any) {
     return { data: null, error: error.message || 'Erro ao enviar feedback' };

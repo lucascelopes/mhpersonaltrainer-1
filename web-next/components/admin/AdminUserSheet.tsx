@@ -7,6 +7,7 @@ import { formatDate } from '@/lib/firestoreHooks';
 import { firestoreService, type Avaliacao, type PersonalProfile, type Treino } from '@/lib/services/firestoreService';
 import styles from './AdminUserSheet.module.css';
 import type { User } from '@/lib/types/user';
+import { useAdminAccountStatus } from './useAdminAccountStatus';
 
 export type AdminUserSheetSeed = {
   id: string;
@@ -59,9 +60,8 @@ export default function AdminUserSheet({
   const [personal, setPersonal] = useState<PersonalProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [detailsLoading, setDetailsLoading] = useState(false);
-  const [actionSaving, setActionSaving] = useState(false);
   const [error, setError] = useState('');
-  const [actionError, setActionError] = useState('');
+  const { savingId, feedback, canChangeStatus, changeStatus } = useAdminAccountStatus();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -123,7 +123,6 @@ export default function AdminUserSheet({
     setLoading(true);
     setDetailsLoading(true);
     setError('');
-    setActionError('');
     setUser(null);
     setTreinos([]);
     setAvaliacoes([]);
@@ -218,21 +217,9 @@ export default function AdminUserSheet({
   ]);
 
   const handleToggleStatus = async () => {
-    if (!userId) return;
-    const willActivate = isSuspended;
-    if (!willActivate) {
-      const confirmed = window.confirm('Deseja bloquear este usuário?');
-      if (!confirmed) return;
-    }
-    setActionSaving(true);
-    setActionError('');
-    try {
-      await firestoreService.updateStudentStatus(userId, willActivate);
-      setUser((prev) => (prev ? { ...prev, acessoSuspenso: !willActivate } : prev));
-    } catch (err: any) {
-      setActionError(err?.message || 'Erro ao atualizar status do usuário.');
-    } finally {
-      setActionSaving(false);
+    if (!user || user.uid !== userId) return;
+    if (await changeStatus({ id: user.uid, name: displayName, suspended: isSuspended })) {
+      setUser((prev) => prev?.uid === userId ? { ...prev, acessoSuspenso: !isSuspended } : prev);
     }
   };
 
@@ -276,21 +263,25 @@ export default function AdminUserSheet({
             <Link href={`/notifications/admin?userId=${userId}`} className="button secondary sm">
               Mensagem
             </Link>
-            <button
+            {canChangeStatus(userId) && <button
               type="button"
               className={`button ${isSuspended ? 'secondary' : 'danger'} sm`}
               onClick={handleToggleStatus}
-              disabled={actionSaving}
+              disabled={Boolean(savingId) || user?.uid !== userId}
             >
-              {actionSaving ? 'Salvando...' : isSuspended ? 'Ativar' : 'Suspender'}
-            </button>
+              {savingId === userId ? 'Salvando…' : isSuspended ? 'Reativar' : 'Suspender'}
+            </button>}
             <button ref={closeButtonRef} type="button" className="button secondary sm" onClick={onClose}>
               Fechar
             </button>
           </div>
         </div>
-        {error && <p className="admin-user-sheet-alert">{error}</p>}
-        {actionError && <p className="admin-user-sheet-alert">{actionError}</p>}
+        {error && <p className="admin-user-sheet-alert" role="alert">{error}</p>}
+        {feedback?.id === userId && (
+          <p className={feedback.error ? 'admin-user-sheet-alert' : 'subtle'} role={feedback.error ? 'alert' : 'status'}>
+            {feedback.text}
+          </p>
+        )}
         <div className="admin-user-sheet-body">
           {!loading && !user && !error ? (
             <p className="subtle">Usuário não encontrado.</p>

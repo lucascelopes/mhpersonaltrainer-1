@@ -1,5 +1,5 @@
 .summary {
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .filters {
@@ -12,6 +12,9 @@
 .roleSelect {
   box-sizing: border-box;
   font: inherit;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 
 .searchInput { min-width: 220px; }
@@ -21,11 +24,11 @@
 .mobileEmpty { display: none; }
 
 @media (max-width: 640px) {
-  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
   .filters {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
     gap: 10px;
   }
@@ -37,6 +40,8 @@
     min-height: 48px;
     font-size: 16px;
   }
+
+  .searchInput { grid-column: 1 / -1; }
 
   .desktop { display: none; }
 

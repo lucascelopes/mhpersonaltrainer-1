@@ -225,7 +225,7 @@ service cloud.firestore {
       return signedIn() &&
         request.auth.uid == uid &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'admin', 'academyAccount', 'assinatura', 'planoChatGPT', 'subscriptionStatus',
+          'admin', 'academyAccount', 'acessoSuspenso', 'assinatura', 'planoChatGPT', 'subscriptionStatus',
           'statusAssinatura', 'stripeSubscriptionStatus', 'stripeCustomerId', 'customer',
           'customerId', 'subscribeId', 'subscriptionId', 'stripePriceId',
           'stripeCurrentPeriodEnd', 'stripeCancelAtPeriodEnd', 'stripeAtivo'
@@ -280,8 +280,48 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    match /users/{userId}/{collectionId}/{document=**} {
-      allow read, write: if canAccessUser(userId);
+    function hasPersonalizedReview(data) {
+      return hasValue(data, 'devolutivaPersonal') ||
+        hasValue(data, 'revisadoPor') ||
+        hasValue(data, 'confirmadoEm') ||
+        (hasField(data, 'feita') && data.feita == true) ||
+        (hasField(data, 'concluida') && data.concluida == true) ||
+        (hasField(data, 'status') && data.status is string &&
+          data.status.lower().matches('^ *conclu[ií]da *$'));
+    }
+
+    function canReviewPersonalizedEvaluation(userId) {
+      return signedIn() && request.auth.uid != userId &&
+        (isAdmin() || (userExists(userId) && linkedToCurrentPersonal(userData(userId))));
+    }
+
+    match /users/{userId}/{collectionId}/{documentId} {
+      allow read: if canAccessUser(userId);
+      allow write: if collectionId != 'avaliacaoPersonalizada' && canAccessUser(userId);
+    }
+
+    match /users/{userId}/avaliacaoPersonalizada/{evaluationId} {
+      allow create: if canReviewPersonalizedEvaluation(userId) ||
+        (signedIn() && request.auth.uid == userId && !hasPersonalizedReview(request.resource.data));
+      allow update: if canReviewPersonalizedEvaluation(userId) ||
+        (signedIn() && request.auth.uid == userId &&
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['devolutivaPersonal', 'revisadoPor', 'confirmadoEm']) &&
+          (!hasPersonalizedReview(request.resource.data) || hasPersonalizedReview(resource.data)) &&
+          (!hasPersonalizedReview(resource.data) ||
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['feedbackEnviado', 'updatedAt'])));
+      allow delete: if canReviewPersonalizedEvaluation(userId) ||
+        (signedIn() && request.auth.uid == userId && !hasPersonalizedReview(resource.data));
+    }
+
+    match /users/{userId}/{collectionId}/{documentId}/{childCollection}/{document=**} {
+      allow read: if canAccessUser(userId);
+      allow write: if canAccessUser(userId) &&
+        (collectionId != 'avaliacaoPersonalizada' ||
+          childCollection != 'perguntasDasAvaliacoesPersonalizadas' ||
+          canReviewPersonalizedEvaluation(userId) ||
+          !exists(/databases/$(database)/documents/users/$(userId)/avaliacaoPersonalizada/$(documentId)) ||
+          !hasPersonalizedReview(get(/databases/$(database)/documents/users/$(userId)/avaliacaoPersonalizada/$(documentId)).data));
     }
 
     // A collection-group query cannot infer access from the parent user path.
@@ -338,13 +378,25 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    function canAccessLegacyWorkout(data) {
+      return isAdmin() ||
+        (hasString(data, 'uid')
+          ? canAccessUser(data.uid)
+          : (hasString(data, 'userId') && canAccessUser(data.userId)));
+    }
+
     match /treinos/{workoutId} {
-      allow read: if canAccessOwnerData(resource.data);
-      allow create: if canWriteOwnerData(request.resource.data);
-      allow update, delete: if canAccessOwnerData(resource.data);
+      // The web and mobile lists query uid. Older documents without uid can still open by ID.
+      allow list: if isAdmin() || (hasString(resource.data, 'uid') && canAccessUser(resource.data.uid));
+      allow get, delete: if canAccessLegacyWorkout(resource.data);
+      allow create: if canAccessLegacyWorkout(request.resource.data) &&
+        (!hasString(request.resource.data, 'uid') || !hasString(request.resource.data, 'userId') ||
+          request.resource.data.uid == request.resource.data.userId);
+      allow update: if isAdmin() || (canAccessLegacyWorkout(resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'userId']));
 
       match /exercicios/{exerciseId} {
-        allow read, write: if canAccessOwnerData(
+        allow read, write: if canAccessLegacyWorkout(
           get(/databases/$(database)/documents/treinos/$(workoutId)).data
         );
       }
@@ -398,16 +450,39 @@ service cloud.firestore {
     }
 
     match /supporte/{document} {
-      allow read: if canAccessOwnerData(resource.data);
-      allow create: if canWriteOwnerData(request.resource.data);
-      allow update: if canAccessOwnerData(resource.data) || isAdmin();
-      allow delete: if isAdmin();
+      function ownsTicket(data) {
+        return signedIn() && (
+          data.get('userId', '') == request.auth.uid ||
+          data.get('uid', '') == request.auth.uid ||
+          data.get('user', null) == userPath(request.auth.uid)
+        );
+      }
+
+      function newOwnTicket(data) {
+        return ownsTicket(data) &&
+          data.get('userId', request.auth.uid) == request.auth.uid &&
+          data.get('uid', request.auth.uid) == request.auth.uid &&
+          data.get('user', userPath(request.auth.uid)) == userPath(request.auth.uid) &&
+          data.get('status', 'aberto') == 'aberto' &&
+          data.get('resposta', '') == '' &&
+          !data.keys().hasAny(['respostaPor', 'respostaPorNome', 'respostaEm']);
+      }
+
+      allow read: if isAdmin() || ownsTicket(resource.data);
+      allow create: if isAdmin() || newOwnTicket(request.resource.data);
+      allow update, delete: if isAdmin();
     }
 
     match /agendamento_mh_agendamento/{document} {
       allow read: if isAppointmentParticipant(resource.data);
       allow create: if isAppointmentParticipant(request.resource.data);
-      allow update, delete: if isAppointmentParticipant(resource.data);
+      allow delete: if isAppointmentParticipant(resource.data);
+      allow update: if isAdmin() || (isAppointmentParticipant(resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['alunoId', 'personalId', 'requestedByStudent']) &&
+        (request.resource.data.get('status', '') != 'confirmado' ||
+          resource.data.get('status', '') == 'confirmado' ||
+          resource.data.get('requestedByStudent', false) != true ||
+          request.auth.uid == resource.data.personalId));
     }
 
     match /notificacao/{document} {
@@ -417,10 +492,28 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /adminSettings/notificationsAssistant {
+      function validAssistantPreferences() {
+        return request.resource.data.assistantEnabled is bool &&
+          request.resource.data.assistantSmart is bool &&
+          (!request.resource.data.assistantSmart || request.resource.data.assistantEnabled) &&
+          request.resource.data.updatedAt == request.time;
+      }
+
+      allow get: if isAdmin();
+      allow create: if isAdmin() && validAssistantPreferences() &&
+        request.resource.data.keys().hasOnly(['assistantEnabled', 'assistantSmart', 'updatedAt']);
+      allow update: if isAdmin() && validAssistantPreferences() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'assistantEnabled', 'assistantSmart', 'updatedAt'
+        ]);
+    }
+
     match /conversations/{conversationId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid in resource.data.participants);
       allow create: if isAdmin() || isParticipant(request.resource.data);
-      allow update: if isAdmin() || isParticipant(resource.data);
+      allow update: if isAdmin() || (isParticipant(resource.data) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['participants']));
       allow delete: if isAdmin();
 
       match /messages/{messageId} {

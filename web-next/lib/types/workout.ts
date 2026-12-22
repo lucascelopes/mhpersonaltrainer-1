@@ -20,11 +20,18 @@ export interface Workout {
   colecao?: string;
   videoUrl?: string;
   exercicios?: WorkoutExercise[];
+  seriesValues?: WorkoutSet[][];
   createdAt?: Date;
   updatedAt?: Date;
 }
 
 export type WorkoutMetricValue = number | string;
+
+export interface WorkoutSet {
+  reps: string;
+  load: string;
+  interval: string;
+}
 
 export interface UserWorkout {
   id: string;
@@ -36,7 +43,7 @@ export interface UserWorkout {
   repeticoes?: WorkoutMetricValue[];
   carga?: WorkoutMetricValue[];
   intervalo?: WorkoutMetricValue[];
-  seriesValues?: { reps: string; load: string; interval: string }[][];
+  seriesValues?: WorkoutSet[][];
   videoUrls?: string[];
   fotoUrls?: string[];
   arquivos?: boolean;
@@ -61,6 +68,8 @@ export interface AerobicWorkout {
 
 export interface AerobicWorkoutItem {
   nome: string;
+  duracaoMin?: number;
+  intensidade?: string;
   series?: number;
   repeticoes?: number;
   carga?: number;

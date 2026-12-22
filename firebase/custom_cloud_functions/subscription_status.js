@@ -2,22 +2,15 @@ const functions = require("firebase-functions/v1");
 const cors = require("cors")({ origin: true });
 const admin = require("firebase-admin");
 if (!admin.apps.length) admin.initializeApp();
-const { getConfigValue } = require("./runtime_config");
+const { createBillingClient } = require("./billing_client");
+const { WEB_SUBSCRIPTION_SOURCE } = require("./web_subscription_checkout");
 
 if (!admin.apps.length) {
   admin.initializeApp();
 }
 
 const firestore = admin.firestore();
-const stripeSecret =
-  process.env.STRIPE_SECRET_KEY ||
-  process.env.STRIPE_LIVE_SECRET_KEY ||
-  getConfigValue(["stripe", "secret"], "") ||
-  "";
-
-const stripe = require("stripe")(stripeSecret, {
-  apiVersion: "2022-11-15",
-});
+const stripe = createBillingClient();
 
 const buildNormalized = (subscription) => {
   const item = subscription?.items?.data?.[0];
@@ -28,6 +21,9 @@ const buildNormalized = (subscription) => {
     status: subscription?.status,
     subscriptionStatus: subscription?.status,
     currentPeriodEnd: subscription?.current_period_end,
+    cancelAtPeriodEnd: subscription?.cancel_at_period_end === true,
+    cancelAt: subscription?.cancel_at,
+    canManageBilling: true,
     created: subscription?.created,
     startDate: subscription?.start_date,
     planName: price?.nickname || price?.product?.name,
@@ -51,12 +47,8 @@ exports.subscriptionStatus = functions
       }
 
       try {
-        if (!stripeSecret) {
-          return res.status(500).json({
-            error: "Stripe nao configurado",
-            details:
-              "Defina STRIPE_SECRET_KEY ou functions.config().stripe.secret no ambiente da function.",
-          });
+        if (!stripe) {
+          return res.status(503).json({ error: "A consulta de cobrança está indisponível." });
         }
 
         const bearer = /^Bearer (.+)$/.exec(req.get('Authorization') || '');
@@ -71,7 +63,7 @@ exports.subscriptionStatus = functions
         if (!userSnap.exists) return res.status(404).json({ error: 'Conta não encontrada.' });
         const userData = userSnap.data() || {};
         let subId = userData.subscribeId || userData.subscriptionId;
-        let custId = userData.customer || userData.customerId;
+        let custId = userData.stripeCustomerId || userData.customer || userData.customerId;
         const userEmail = identity.email_verified ? identity.email || userData.email || '' : '';
 
         let subscription = null;
@@ -90,8 +82,11 @@ exports.subscriptionStatus = functions
         } else if (userEmail) {
           const customers = await stripe.customers.list({
             email: userEmail,
-            limit: 1,
+            limit: 2,
           });
+          if (customers.data.length > 1) {
+            return res.status(409).json({ error: 'Há mais de um cadastro de cobrança. Abra um chamado para localizar o seu.' });
+          }
           const customer = customers.data?.[0];
           if (customer?.id) {
             custId = customer.id;
@@ -106,7 +101,7 @@ exports.subscriptionStatus = functions
         }
 
         if (!subscription) {
-          return res.status(200).json({ status: "not_found" });
+          return res.status(200).json({ status: "not_found", canManageBilling: Boolean(custId && userEmail) });
         }
 
         const subscriptionCustomer = typeof subscription.customer === 'string' ? subscription.customer : subscription.customer?.id;
@@ -115,13 +110,15 @@ exports.subscriptionStatus = functions
           return res.status(403).json({ error: 'Assinatura não pertence à conta.' });
         }
 
+        if (subscription.metadata?.source === WEB_SUBSCRIPTION_SOURCE &&
+            ["active", "trialing", "past_due"].includes(subscription.status) &&
+            subscription.id !== subId) {
+          return res.status(200).json({ status: "incomplete", canManageBilling: false });
+        }
         return res.status(200).json(buildNormalized(subscription));
       } catch (err) {
-        console.error("Erro ao consultar assinatura:", err);
-        return res.status(500).json({
-          error: "Erro ao consultar assinatura",
-          details: err.message,
-        });
+        console.error("Erro ao consultar assinatura:", err?.code || err?.type);
+        return res.status(500).json({ error: "Não foi possível consultar a assinatura." });
       }
     });
   });

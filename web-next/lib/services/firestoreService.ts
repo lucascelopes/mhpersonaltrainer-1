@@ -3,10 +3,11 @@ import {
   collection,
   collectionGroup,
   doc, 
-  getDoc, 
+  getDoc,
+  getDocFromServer,
+  type DocumentData,
   getDocs, 
   getDocsFromServer,
-  getCountFromServer,
   onSnapshot,
   query, 
   where, 
@@ -25,6 +26,9 @@ import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './aiAccess';
 import { clearPersonalStudentsCache, getCachedPersonalStudents } from '../personalStudentsCache';
 import { clearDashboardCache } from '../dashboardCache';
+import { getAdminDirectoryRole } from '../adminDirectoryRole';
+import { readDirectoryDate } from '../adminOverview';
+import { readFirestorePages } from './firestorePages';
 
 export interface Treino {
   id: string;
@@ -53,6 +57,7 @@ export interface Aluno {
   codigoAcademia?: string | number;
   vinculadoPorAcademia?: boolean;
   personalVinculadoEm?: Date;
+  vinculoDireto?: boolean;
 }
 
 export interface Avaliacao {
@@ -64,6 +69,7 @@ export interface Avaliacao {
   gorduraCorporal?: number;
   imc?: number;
   observacoes?: string;
+  status?: import('@/lib/types/evaluation').EvaluationStatus;
 }
 
 export interface PersonalAccount {
@@ -83,23 +89,6 @@ export interface DashboardStats {
   totalAlunos?: number;
   alunosAtivos?: number;
   treinosHoje?: number;
-}
-
-export interface AdminUserSummary {
-  id: string;
-  name: string;
-  email: string;
-  role: 'admin' | 'personal' | 'academy' | 'aluno';
-  createdAt?: Date;
-}
-
-export interface AdminOverview {
-  totalUsers: number;
-  totalAdmins: number;
-  totalPersonals: number;
-  totalAcademies: number;
-  totalAlunos: number;
-  recentUsers: AdminUserSummary[];
 }
 
 export interface PersonalProfile {
@@ -214,21 +203,22 @@ async function getUserDocument(uid: string): Promise<User | null> {
     return {
       uid,
       email: data.email || '',
-      displayName: data.display_name || '',
+      displayName: data.displayName || data.display_name || '',
       photoUrl: data.photo_url,
-      phoneNumber: data.phone_number,
+      phoneNumber: data.phone_number || data.phoneNumber,
       birthday: data.birthday,
       genero: data.genero,
-      createdTime: data.created_time?.toDate() || new Date(),
-      lastActiveTime: data.last_active_time?.toDate(),
-      professorAccount: toBool(data.professorAccount),
+      createdTime: readDirectoryDate(data.created_time) || readDirectoryDate(data.createdTime) || new Date(),
+      lastActiveTime: readDirectoryDate(data.last_active_time) || readDirectoryDate(data.lastActiveTime),
+      professorAccount: getAdminDirectoryRole(data) === 'personal',
       admin: toBool(data.admin),
+      academyAccount: toBool(data.academyAccount),
       assinatura: toBool(data.assinatura),
       tipoDeAssinatura: data.tipoDeAssinatura,
       planoChatGPT: toBool(data.planoChatGPT),
       acessoSuspenso: toBool(data.acessoSuspenso),
       codigoPersonal: data.codigoPersonal,
-      personalAccountId: data.personalAccount?.id,
+      personalAccountId: data.personalAccountId || data.personalAccount?.id,
       nameDoSeuPersonal: data.nameDoSeuPersonal,
       objetivoNoApp: data.objetivoNoApp,
       experiencia: data.expericencia,
@@ -239,7 +229,7 @@ async function getUserDocument(uid: string): Promise<User | null> {
       peso: data.peso,
       altura: data.altura,
       nivelDeAtividade: data.nivelDeAtividade,
-      alunoDesde: data.alunoDesde?.toDate(),
+      alunoDesde: readDirectoryDate(data.alunoDesde),
       metodoDePagamento: data.metodoDePagamento,
       chavePixDoPersonal: data.chavePixDoPersonal,
       cpfCnpj: data.cpfCnpj,
@@ -271,31 +261,28 @@ async function getUserDocument(uid: string): Promise<User | null> {
   }
 }
 
-async function getTreinosDoAluno(uid: string, fallback: Treino[] = []): Promise<Treino[]> {
+async function getTreinosDoAluno(uid: string): Promise<Treino[]> {
   try {
     const db = getFirebaseDb();
     const treinosRef = collection(db, 'users', uid, 'createTreinos');
 
-    let treinosSnapshot;
-    try {
-      const treinosQuery = query(treinosRef, orderBy('dataCriacao', 'desc'), limit(10));
-      treinosSnapshot = await getDocs(treinosQuery);
-    } catch (error) {
-      const fallbackQuery = query(treinosRef, limit(10));
-      treinosSnapshot = await getDocs(fallbackQuery);
-    }
+    const sorted = await getDocsFromServer(query(treinosRef, orderBy('dataCriacao', 'desc'), limit(10)));
+    const treinosSnapshot = sorted.empty
+      ? await getDocsFromServer(query(treinosRef, limit(10)))
+      : sorted;
 
     const treinos: Treino[] = [];
 
     treinosSnapshot.forEach((doc) => {
       const data = doc.data();
-      const treinoList = Array.isArray(data.treino) ? data.treino : data.exercicios;
+      if (data.arquivos === true || data.arquivos === 'true') return;
+      const treinoList = Array.isArray(data.treino) ? data.treino : Array.isArray(data.exercicios) ? data.exercicios : [];
       treinos.push({
         id: doc.id,
         nome: data.nomeDoTreino || data.nomeDotreino || data.nome || 'Treino',
-        tipo: data.tipoTreino || data.categoria || 'Musculacao',
-        duracao: data.duracao || '45 min',
-        exercicios: treinoList?.length || 0,
+        tipo: data.tipoTreino || data.categoria || 'Treino',
+        duracao: typeof data.duracao === 'string' ? data.duracao.trim() || undefined : undefined,
+        exercicios: treinoList.length,
         concluido: data.concluido || false,
         categoria: data.categoria,
         dataCriacao: data.dataCriacao?.toDate?.() || data.createdAt?.toDate?.(),
@@ -307,7 +294,7 @@ async function getTreinosDoAluno(uid: string, fallback: Treino[] = []): Promise<
     return treinos;
   } catch (error) {
     console.error('Error fetching treinos:', error);
-    return fallback;
+    throw error;
   }
 }
 
@@ -358,13 +345,29 @@ async function getCodigoPersonal(uid: string): Promise<string | null> {
   }
 }
 
-async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boolean }): Promise<Aluno[]> {
+function hasDirectPersonalLink(data: DocumentData, uid: string) {
+  const reference = data.personalAccount;
+  return data.personalAccountId === uid ||
+    (typeof reference?.path === 'string' ? reference.path === `users/${uid}` : reference?.id === uid);
+}
+
+export async function confirmLinkedStudent(personalId: string, studentId: string) {
+  if (!personalId || !studentId || studentId.includes('/') || personalId === studentId) return null;
+  const student = await getDocFromServer(doc(getFirebaseDb(), 'users', studentId));
+  const data = student.data();
+  if (!data || student.metadata.hasPendingWrites || !hasDirectPersonalLink(data, personalId)) return null;
+  return { id: student.id, nome: data.display_name || data.displayName || 'Aluno' };
+}
+
+async function getAlunosDoPersonal(uid: string, options?: {
+  throwOnError?: boolean;
+  onLinkedStudents?: (students: Aluno[]) => void;
+}): Promise<Aluno[]> {
   try {
     const db = getFirebaseDb();
     const usersRef = collection(db, 'users');
-
     const alunosMap = new Map<string, Aluno>();
-    const addAluno = (docSnap: any) => {
+    const addAluno = (docSnap: { id: string; data: () => DocumentData }) => {
       const data = docSnap.data();
       if (docSnap.id === uid) return;
       alunosMap.set(docSnap.id, {
@@ -374,20 +377,29 @@ async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boole
         email: data.email || '',
         photoUrl: data.photo_url,
         personalPhotoUrl: data.personal_photo_url || data.personalPhotoUrl,
-        ultimoTreino: data.last_active_time?.toDate(),
+        ultimoTreino: data.last_active_time?.toDate?.(),
         status: toBool(data.acessoSuspenso) ? 'inativo' : 'ativo',
         treinosConcluidos: data.treinosConcluidos || 0,
-        alunoDesde: data.alunoDesde?.toDate(),
+        alunoDesde: data.alunoDesde?.toDate?.(),
         codigoAcademia: data.codigoAcademia,
         vinculadoPorAcademia: toBool(data.vinculadoPorAcademia),
-        personalVinculadoEm: data.personalVinculadoEm?.toDate(),
-    });
-  };
+        personalVinculadoEm: data.personalVinculadoEm?.toDate?.(),
+        vinculoDireto: hasDirectPersonalLink(data, uid),
+      });
+    };
 
     const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
     const professorAccountRef = collection(db, 'professorAccount');
-    const [linkedStudents, legacyStudents, userDoc, personalSnapshot, professorSnapshot] = await Promise.all([
-      getDocs(query(usersRef, where('personalAccountId', '==', uid), limit(200))),
+    const [, legacyStudents, userDoc, personalSnapshot, professorSnapshot] = await Promise.all([
+      readFirestorePages(query(usersRef, where('personalAccountId', '==', uid)), 200, {
+        onPage: (page) => {
+          if (page.metadata.hasPendingWrites) {
+            throw Object.assign(new Error('Lista de alunos ainda não sincronizada.'), { code: 'unavailable' });
+          }
+          page.forEach(addAluno);
+          if (page.size) options?.onLinkedStudents?.(Array.from(alunosMap.values()));
+        },
+      }),
       listPersonalStudents().catch((error) => {
         console.warn('Falha ao carregar vínculos antigos de alunos:', error);
         return [];
@@ -396,10 +408,9 @@ async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boole
       getDocs(personalAccountRef),
       getDocs(query(professorAccountRef, where('uid', '==', uid), limit(1))),
     ]);
-    linkedStudents.forEach(addAluno);
     legacyStudents.forEach((student: any) => {
       if (student?.id && student.id !== uid && !alunosMap.has(student.id)) {
-        alunosMap.set(student.id, { ...student, uid: student.id });
+        alunosMap.set(student.id, { ...student, uid: student.id, vinculoDireto: student.personalId === uid });
       }
     });
     const refIds: string[] = [];
@@ -447,7 +458,7 @@ async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boole
     }
 
     const alunos = Array.from(alunosMap.values());
-    const usingFirestoreCache = [linkedStudents, userDoc, personalSnapshot, professorSnapshot]
+    const usingFirestoreCache = [userDoc, personalSnapshot, professorSnapshot]
       .some((snapshot) => snapshot.metadata.fromCache);
     if (usingFirestoreCache) {
       const cached = getCachedPersonalStudents(uid);
@@ -476,10 +487,12 @@ async function listenToAlunosDoPersonal(
 ): Promise<() => void> {
   const db = getFirebaseDb();
 
+  let active = true;
   let isReloading = false;
   let needsReload = false;
 
   const handleError = (error: unknown) => {
+    if (!active) return;
     console.warn('Aviso ao escutar alunos:', error);
     if ((error as { code?: string })?.code === 'permission-denied') {
       clearPersonalStudentsCache();
@@ -489,6 +502,7 @@ async function listenToAlunosDoPersonal(
   };
 
   const reload = async () => {
+    if (!active) return;
     if (isReloading) {
       needsReload = true;
       return;
@@ -496,7 +510,7 @@ async function listenToAlunosDoPersonal(
     isReloading = true;
     try {
       const alunos = await getAlunosDoPersonal(uid, { throwOnError: true });
-      callback(alunos);
+      if (active && !needsReload) callback(alunos);
     } catch (error) {
       handleError(error);
     } finally {
@@ -519,8 +533,11 @@ async function listenToAlunosDoPersonal(
 
   unsubscribers.push(
     onSnapshot(
-      query(usersRef, where('personalAccountId', '==', uid), limit(200)),
-      triggerReload,
+      query(usersRef, where('personalAccountId', '==', uid)),
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) triggerReload();
+      },
       handleError
     )
   );
@@ -560,15 +577,16 @@ async function listenToAlunosDoPersonal(
   }
 
   return () => {
+    active = false;
     unsubscribers.forEach((unsubscribe) => unsubscribe());
   };
 }
 
-async function getAvaliacoesDoAluno(uid: string, fallback: Avaliacao[] = []): Promise<Avaliacao[]> {
+async function getAvaliacoesDoAluno(uid: string): Promise<Avaliacao[]> {
   try {
-    const result = await fetchEvaluations(uid);
+    const result = await fetchEvaluations(uid, undefined, { fromServer: true });
     if (result.error || !result.data) {
-      return fallback;
+      throw new Error(result.error || 'Avaliações indisponíveis.');
     }
     const getNumber = (value: unknown) => (typeof value === 'number' ? value : undefined);
     const getText = (value: unknown) => (typeof value === 'string' ? value : undefined);
@@ -576,6 +594,7 @@ async function getAvaliacoesDoAluno(uid: string, fallback: Avaliacao[] = []): Pr
       id: evaluation.id,
       tipo: evaluation.type,
       data: evaluation.date,
+      status: evaluation.status,
       peso: 'peso' in evaluation ? getNumber((evaluation as { peso?: unknown }).peso) : undefined,
       altura: 'altura' in evaluation ? getNumber((evaluation as { altura?: unknown }).altura) : undefined,
       gorduraCorporal:
@@ -593,7 +612,7 @@ async function getAvaliacoesDoAluno(uid: string, fallback: Avaliacao[] = []): Pr
     }));
   } catch (error) {
     console.error('Error fetching avaliacoes:', error);
-    return fallback;
+    throw error;
   }
 }
 async function getPersonalAccount(uid: string): Promise<PersonalAccount | null> {
@@ -639,6 +658,38 @@ async function getPersonalAccount(uid: string): Promise<PersonalAccount | null> 
   }
 }
 
+function mapPersonalProfile(uid: string, data: Record<string, any>): PersonalProfile {
+  return {
+    id: uid,
+    uid,
+    displayName: data.display_name || data.displayName || 'Personal',
+    photoUrl: data.photo_url || data.photoUrl,
+    bio: data.bio || data.biografia,
+    especializacao: data.especializacao,
+    codigoPersonal: data.codigoPersonal,
+    phoneNumber: data.phone_number,
+    cref: data.cref,
+    instagram: data.instagram,
+    linkedin: data.linkedin,
+    cidade: data.cidade || data.city || data.cidadeAtual,
+    estado: data.estado || data.uf || data.state,
+    location: data.location || (data.latitude && data.longitude ? { latitude: data.latitude, longitude: data.longitude } : undefined),
+    servicos: normalizeServicos(data.servicos),
+    horarioAtendimento: normalizeHorario(data.horarioAtendimento),
+  };
+}
+
+async function getPersonalProfileById(uid: string): Promise<PersonalProfile | null> {
+  const snapshot = await getDoc(doc(getFirebaseDb(), 'users', uid));
+  if (!snapshot.exists()) return null;
+  const data = snapshot.data();
+  if (
+    (!toBool(data.professorAccount) && data.accountType !== 'personal') ||
+    data.accountType === 'aluno' || data.personalAccountId || data.personalAccount || data.nameDoSeuPersonal
+  ) return null;
+  return mapPersonalProfile(snapshot.id, data);
+}
+
 async function getPersonalProfileByCode(code: number | string): Promise<PersonalProfile | null> {
   try {
     const db = getFirebaseDb();
@@ -657,24 +708,7 @@ async function getPersonalProfileByCode(code: number | string): Promise<Personal
       for (const docSnap of usersSnapshot.docs) {
         const data = docSnap.data();
         if (!toBool(data.professorAccount)) continue;
-          return {
-            id: docSnap.id,
-            uid: docSnap.id,
-            displayName: data.display_name || data.displayName || 'Personal',
-            photoUrl: data.photo_url,
-            bio: data.bio,
-            especializacao: data.especializacao,
-            codigoPersonal: data.codigoPersonal,
-            phoneNumber: data.phone_number,
-            cref: data.cref,
-            instagram: data.instagram,
-            linkedin: data.linkedin,
-            cidade: data.cidade || data.city || data.cidadeAtual,
-            estado: data.estado || data.uf || data.state,
-            location: data.location || (data.latitude && data.longitude ? { latitude: data.latitude, longitude: data.longitude } : undefined),
-            servicos: normalizeServicos(data.servicos),
-            horarioAtendimento: normalizeHorario(data.horarioAtendimento),
-          };
+        return mapPersonalProfile(docSnap.id, data);
       }
     }
 
@@ -1058,6 +1092,7 @@ export const firestoreService = {
   getAvaliacoesDoAluno,
   getPersonalAccount,
   getPersonalProfileByCode,
+  getPersonalProfileById,
   fetchPersonals,
   getDashboardStatsForAluno,
   getDashboardStatsForPersonal,
@@ -1066,58 +1101,4 @@ export const firestoreService = {
   updateLastActiveTime,
   updateStudentStatus,
   removeStudentFromPersonal,
-  getAdminOverview,
 };
-
-async function getAdminOverview(): Promise<AdminOverview> {
-  const db = getFirebaseDb();
-  const usersRef = collection(db, 'users');
-
-  const getCount = async (q: ReturnType<typeof query> | typeof usersRef) => {
-    try {
-      const snapshot = await getCountFromServer(q);
-      return snapshot.data().count || 0;
-    } catch (error) {
-      const fallback = await getDocs(q as any);
-      return fallback.size;
-    }
-  };
-
-  const [totalUsers, totalAdmins, totalPersonals, totalAcademies] = await Promise.all([
-    getCount(usersRef),
-    getCount(query(usersRef, where('admin', '==', true))),
-    getCount(query(usersRef, where('professorAccount', '==', true))),
-    getCount(query(usersRef, where('academyAccount', '==', true))),
-  ]);
-
-  const totalAlunos = Math.max(0, totalUsers - totalAdmins - totalPersonals - totalAcademies);
-
-  const recentQuery = query(usersRef, orderBy('created_time', 'desc'), limit(10));
-  const recentSnapshot = await getDocs(recentQuery);
-  const recentUsers: AdminUserSummary[] = recentSnapshot.docs.map((doc) => {
-    const data = doc.data();
-    const role = data.admin
-      ? 'admin'
-      : data.academyAccount
-      ? 'academy'
-      : data.professorAccount
-      ? 'personal'
-      : 'aluno';
-    return {
-      id: doc.id,
-      name: data.display_name || 'Usuario',
-      email: data.email || '',
-      role,
-      createdAt: data.created_time?.toDate(),
-    };
-  });
-
-  return {
-    totalUsers,
-    totalAdmins,
-    totalPersonals,
-    totalAcademies,
-    totalAlunos,
-    recentUsers,
-  };
-}

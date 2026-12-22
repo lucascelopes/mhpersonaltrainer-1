@@ -1,0 +1,11 @@
+.dashboard, .accounts { display: grid; gap: 16px; min-width: 0; }
+.dashboard p, .dashboard h2, .dashboard dl, .dashboard dd { margin: 0; }
+.dashboard h2 { font-size: 1.1rem; }
+.period, .notice { display: grid; gap: 14px; justify-items: start; }
+.period dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.period dl > div { padding: 12px; border: 1px solid var(--portal-border); border-radius: 12px; }
+.period dd, .account strong { font-size: 1.4rem; font-weight: 750; }
+.period dt, .account span { color: var(--portal-muted); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.account { display: grid; gap: 6px; height: 100%; min-width: 0; color: var(--portal-ink); text-decoration: none; }
+.account:hover { border-color: var(--portal-accent-strong); }

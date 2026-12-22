@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   collection,
   doc,
@@ -19,7 +19,21 @@ import { forgetCollection, forgetDocument, forgetPersistedCollection, getCachedC
 
 export type FirestorePath = (string | undefined | null)[];
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
+const EMPTY_COLLECTION_ROWS: never[] = [];
 const USER_SCOPE_CHANGED_EVENT = 'mh-user-scope-changed';
+const OFFLINE_ERROR = new Error('Sem conexão. Reconecte-se para carregar os dados.');
+
+function subscribeToConnection(onChange: () => void) {
+  window.addEventListener('online', onChange);
+  window.addEventListener('offline', onChange);
+  return () => {
+    window.removeEventListener('online', onChange);
+    window.removeEventListener('offline', onChange);
+  };
+}
+
+const isOnline = () => navigator.onLine;
+const assumeOnline = () => true;
 
 const buildPath = (segments: FirestorePath) => {
   if (segments.some((segment) => segment === '' || segment === undefined || segment === null)) {
@@ -43,65 +57,75 @@ export const useCollectionData = <T extends DocumentData>(
   constraints: QueryConstraint[] = EMPTY_QUERY_CONSTRAINTS
 ) => {
   const { user } = useAuth();
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
   const ownerUid = user?.uid || '';
+  const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
+  const isUserDirectory = pathKey === 'users';
+  const useDocumentId = isUserDirectory || /^users\/[^/]+\/createTreinos$/.test(pathKey);
+  const persistedPath = isUserDirectory ? 'users:v2' : pathKey;
   const currentQuery = useMemo(() => {
-    if (!pathKey) return null;
+    if (!ownerUid || !pathKey) return null;
     const ref = collection(db, ...(pathKey.split('/') as [string, ...string[]]));
     return constraints.length ? query(ref, ...constraints) : ref;
-  }, [pathKey, constraints]);
+  }, [ownerUid, pathKey, constraints]);
   type CollectionResult = {
     ownerUid: string;
     query: typeof currentQuery;
-    data: T[];
+    data: T[] | null;
     loading: boolean;
     error: Error | null;
+    pendingWrites?: boolean;
   };
   const [result, setResult] = useState<CollectionResult>(() => {
     const cached = currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
-      (constraints.length === 0 ? getPersistedCollection(ownerUid, pathKey) : null)) as T[] | null : null;
-    return { ownerUid, query: currentQuery, data: cached || [], loading: currentQuery !== null && cached === null, error: null };
+      (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null : null;
+    return { ownerUid, query: currentQuery, data: cached, loading: currentQuery !== null && cached === null, error: null };
   });
 
   useEffect(() => {
     let active = true;
     if (!currentQuery) {
-      setResult({ ownerUid, query: null, data: [], loading: false, error: null });
+      setResult({ ownerUid, query: null, data: null, loading: false, error: null });
       return () => { active = false; };
     }
 
     const cached = (getCachedCollection(ownerUid, currentQuery) ||
-      (constraints.length === 0 ? getPersistedCollection(ownerUid, pathKey) : null)) as T[] | null;
+      (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null;
     setResult((current) => current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery)
-      ? current
-      : { ownerUid, query: currentQuery, data: cached || [], loading: cached === null, error: null });
+      ? { ...current, loading: current.data === null, error: null }
+      : { ownerUid, query: currentQuery, data: cached, loading: cached === null, error: null });
 
     const unsubscribe = onSnapshot(
       currentQuery,
       { includeMetadataChanges: true },
       (snapshot) => {
         if (!active) return;
-        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && snapshot.empty && cached === null) return;
-        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && snapshot.empty && cached?.length) return;
-        const items = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        })) as unknown as T[];
-        rememberCollection(ownerUid, currentQuery, items);
-        if (constraints.length === 0) rememberPersistedCollection(ownerUid, pathKey, items);
-        setResult({ ownerUid, query: currentQuery, data: items, loading: false, error: null });
+        // SDK cache entries can form a partial list. Keep the last scoped, server-backed snapshot.
+        if (snapshot.metadata.fromCache) return;
+        // Account selection must use the document's ID, even on old profiles with an id field.
+        const items = snapshot.docs.map((docSnap) => useDocumentId
+          ? { ...docSnap.data(), id: docSnap.id }
+          : { id: docSnap.id, ...docSnap.data() }
+        ) as unknown as T[];
+        if (!snapshot.metadata.hasPendingWrites) {
+          rememberCollection(ownerUid, currentQuery, items);
+          if (constraints.length === 0) rememberPersistedCollection(ownerUid, persistedPath, items);
+        }
+        setResult({ ownerUid, query: currentQuery, data: items, loading: false, error: null, pendingWrites: snapshot.metadata.hasPendingWrites });
       },
       (err) => {
         if (!active) return;
-        const denied = err.code === 'permission-denied';
+        const denied = err.code === 'permission-denied' || err.code === 'unauthenticated';
         if (denied) {
           forgetCollection(ownerUid, currentQuery);
-          if (constraints.length === 0) forgetPersistedCollection(ownerUid, pathKey);
+          if (constraints.length === 0) forgetPersistedCollection(ownerUid, persistedPath);
         }
         setResult((current) => ({
           ownerUid,
           query: currentQuery,
-          data: denied ? [] : current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery) ? current.data : cached || [],
+          data: denied ? null : current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery) ? current.data : cached,
           loading: false,
           error: err,
         }));
@@ -112,17 +136,23 @@ export const useCollectionData = <T extends DocumentData>(
       active = false;
       unsubscribe();
     };
-  }, [ownerUid, currentQuery]);
+  }, [ownerUid, currentQuery, useDocumentId, persistedPath, constraints.length, revision]);
 
   const isCurrentPath = result.ownerUid === ownerUid && (
     currentQuery === null ? result.query === null : result.query !== null && queryEqual(result.query, currentQuery)
   );
   const currentCache = !isCurrentPath && currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
-    (constraints.length === 0 ? getPersistedCollection(ownerUid, pathKey) : null)) as T[] | null : null;
+    (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null : null;
+  const waiting = isCurrentPath ? result.loading : currentQuery !== null && currentCache === null;
+  const data = isCurrentPath ? result.data : currentCache;
   return {
-    data: isCurrentPath ? result.data : currentCache || [],
-    loading: isCurrentPath ? result.loading : currentQuery !== null && currentCache === null,
-    error: isCurrentPath ? result.error : null,
+    data: data || EMPTY_COLLECTION_ROWS,
+    hasSnapshot: data !== null,
+    pendingWrites: isCurrentPath && Boolean(result.pendingWrites),
+    loading: waiting && online,
+    online,
+    error: (isCurrentPath ? result.error : null) || (waiting && !online ? OFFLINE_ERROR : null),
+    refresh,
   };
 };
 
@@ -136,25 +166,30 @@ export const useCollectionCount = (
 
 export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => {
   const { user } = useAuth();
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
   const ownerUid = user?.uid || '';
-  const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
+  const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
+  const pathKey = useMemo(() => ownerUid ? buildPath(path).join('/') : '', [ownerUid, path]);
   type DocumentResult = {
     pathKey: string;
     ownerUid: string;
     data: T | null;
     loading: boolean;
     error: Error | null;
+    hasSnapshot: boolean;
+    pendingWrites?: boolean;
   };
   const [result, setResult] = useState<DocumentResult>(() => {
     const cached = getCachedDocument(ownerUid, pathKey);
-    return { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: pathKey.length > 0 && cached === null, error: null };
+    return { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: pathKey.length > 0 && cached === null, error: null, hasSnapshot: cached !== null };
   });
 
   useEffect(() => {
     let active = true;
     const segments = buildPath(path);
-    if (segments.length < 2) {
-      setResult({ pathKey, ownerUid, data: null, loading: false, error: null });
+    if (!ownerUid || segments.length < 2) {
+      setResult({ pathKey, ownerUid, data: null, loading: false, error: null, hasSnapshot: false });
       return () => {
         active = false;
       };
@@ -162,29 +197,30 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
 
     const cached = getCachedDocument(ownerUid, pathKey);
     setResult((current) => current.pathKey === pathKey && current.ownerUid === ownerUid
-      ? current
-      : { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: cached === null, error: null });
+      ? { ...current, loading: !current.hasSnapshot, error: null }
+      : { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: cached === null, error: null, hasSnapshot: cached !== null });
     const ref = doc(db, ...(segments as [string, ...string[]]));
     const unsubscribe = onSnapshot(
       ref,
       { includeMetadataChanges: true },
       (snapshot) => {
         if (!active) return;
-        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && !snapshot.exists() && cached === null) return;
-        if (snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && !snapshot.exists() && cached?.data) return;
+        if (snapshot.metadata.fromCache) return;
         const data = snapshot.exists() ? ({ id: snapshot.id, ...snapshot.data() } as unknown as T) : null;
-        rememberDocument(ownerUid, pathKey, data);
+        if (!snapshot.metadata.hasPendingWrites) rememberDocument(ownerUid, pathKey, data);
         setResult({
           pathKey,
           ownerUid,
           data,
           loading: false,
           error: null,
+          hasSnapshot: true,
+          pendingWrites: snapshot.metadata.hasPendingWrites,
         });
       },
       (err) => {
         if (!active) return;
-        const denied = err.code === 'permission-denied';
+        const denied = err.code === 'permission-denied' || err.code === 'unauthenticated';
         if (denied) forgetDocument(ownerUid, pathKey);
         setResult((current) => ({
           pathKey,
@@ -192,6 +228,7 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
           data: denied ? null : current.pathKey === pathKey && current.ownerUid === ownerUid ? current.data : cached?.data as T | null ?? null,
           loading: false,
           error: err,
+          hasSnapshot: !denied && (current.pathKey === pathKey && current.ownerUid === ownerUid ? current.hasSnapshot : cached !== null),
         }));
       }
     );
@@ -200,14 +237,19 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
       active = false;
       unsubscribe();
     };
-  }, [pathKey, ownerUid]);
+  }, [pathKey, ownerUid, revision]);
 
   const isCurrentPath = result.pathKey === pathKey && result.ownerUid === ownerUid;
   const currentCache = !isCurrentPath ? getCachedDocument(ownerUid, pathKey) : null;
+  const waiting = isCurrentPath ? result.loading : Boolean(pathKey && currentCache === null);
   return {
     data: isCurrentPath ? result.data : currentCache?.data as T | null ?? null,
-    loading: isCurrentPath ? result.loading : currentCache === null,
-    error: isCurrentPath ? result.error : null,
+    hasSnapshot: isCurrentPath ? result.hasSnapshot : currentCache !== null,
+    pendingWrites: isCurrentPath && Boolean(result.pendingWrites),
+    loading: waiting && online,
+    online,
+    error: (isCurrentPath ? result.error : null) || (waiting && !online ? OFFLINE_ERROR : null),
+    refresh,
   };
 };
 
@@ -215,23 +257,32 @@ const DEFAULT_USER_ID_KEY = 'mh-web-user-id';
 
 export const useUserScope = () => {
   const { user, role } = useAuth();
-  const [adminUserId, setAdminUserId] = useState('');
+  const [adminSelection, setAdminSelection] = useState<{ ownerUid: string; userId: string } | null>(null);
+  const ownerUid = role === 'admin' ? user?.uid || '' : '';
+  const storageKey = ownerUid ? `${DEFAULT_USER_ID_KEY}:v2:${ownerUid}` : '';
+  const selectedAdminUser = adminSelection && adminSelection.ownerUid === ownerUid ? adminSelection.userId : '';
   // The signed-in user's scope is already known during client navigation.
   // Derive it directly so pages can read their cached lists on the first render.
-  const userId = role === 'admin' ? adminUserId : user?.uid || '';
+  const userId = role === 'admin' ? selectedAdminUser : user?.uid || '';
 
   useEffect(() => {
-    if (role !== 'admin') return;
-    setAdminUserId(window.localStorage.getItem(DEFAULT_USER_ID_KEY) || '');
-  }, [role]);
+    if (!storageKey) return;
+    try {
+      const saved = window.localStorage.getItem(storageKey) || '';
+      setAdminSelection((current) => current?.ownerUid === ownerUid ? current : { ownerUid, userId: saved });
+    } catch { /* The filter remains available in the current tab. */ }
+  }, [ownerUid, storageKey]);
 
   useEffect(() => {
-    if (role !== 'admin') return;
+    if (!storageKey) return;
     const syncScope = (event: Event) => {
-      setAdminUserId((event as CustomEvent<string>).detail || '');
+      const selection = (event as CustomEvent<{ ownerUid: string; userId: string }>).detail;
+      if (selection?.ownerUid === ownerUid) setAdminSelection(selection);
     };
     const syncStorage = (event: StorageEvent) => {
-      if (event.key === DEFAULT_USER_ID_KEY) setAdminUserId(event.newValue || '');
+      if (event.key === storageKey || event.key === null) {
+        setAdminSelection({ ownerUid, userId: event.newValue || '' });
+      }
     };
     window.addEventListener(USER_SCOPE_CHANGED_EVENT, syncScope);
     window.addEventListener('storage', syncStorage);
@@ -239,22 +290,20 @@ export const useUserScope = () => {
       window.removeEventListener(USER_SCOPE_CHANGED_EVENT, syncScope);
       window.removeEventListener('storage', syncStorage);
     };
-  }, [role]);
+  }, [ownerUid, storageKey]);
 
   const updateUserId = useCallback(
     (nextId: string) => {
-      if (role !== 'admin') {
-        return;
-      }
-      setAdminUserId(nextId);
-      if (nextId) {
-        window.localStorage.setItem(DEFAULT_USER_ID_KEY, nextId);
-      } else {
-        window.localStorage.removeItem(DEFAULT_USER_ID_KEY);
-      }
-      window.dispatchEvent(new CustomEvent<string>(USER_SCOPE_CHANGED_EVENT, { detail: nextId }));
+      if (!storageKey) return;
+      const selection = { ownerUid, userId: nextId };
+      setAdminSelection(selection);
+      try {
+        if (nextId) window.localStorage.setItem(storageKey, nextId);
+        else window.localStorage.removeItem(storageKey);
+      } catch { /* The selection can still be shared within the current tab. */ }
+      window.dispatchEvent(new CustomEvent(USER_SCOPE_CHANGED_EVENT, { detail: selection }));
     },
-    [role, user?.uid]
+    [ownerUid, storageKey]
   );
 
   return { userId, setUserId: updateUserId };

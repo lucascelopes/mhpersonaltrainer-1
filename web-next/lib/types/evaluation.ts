@@ -50,7 +50,9 @@ export interface PersonalizedEvaluation extends PhysicalEvaluation {
   respostas?: EvaluationAnswer[];
   prazoResposta?: Date | null;
   respondidoEm?: Date;
+  respondeu?: boolean;
   confirmadoEm?: Date;
+  devolutivaPersonal?: string;
   feedbackEnviado?: boolean;
   resultado?: string;
   recomendacoes?: string[];
@@ -65,6 +67,7 @@ export interface PosturalEvaluation extends PhysicalEvaluation {
 
 export interface PhysicalTestEvaluation extends PhysicalEvaluation {
   type: 'fisica';
+  dataRegistrada?: Date | null;
   testes: PhysicalTest[];
   resultados?: TestResult[];
   composicaoCorporal?: BodyComposition;

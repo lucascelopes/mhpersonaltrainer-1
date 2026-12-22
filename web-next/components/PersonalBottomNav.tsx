@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
+import { getPersonalNavigation } from '@/lib/personalNavigation';
 import { Barbell, CalendarDots, House, UserCircle, UsersThree } from '@phosphor-icons/react';
 
 const navItems = [
@@ -15,13 +16,17 @@ const navItems = [
 
 export default function PersonalBottomNav() {
   const pathname = usePathname();
+  const { section } = getPersonalNavigation(pathname);
+  const activeHref = section === '/workout/categories' || section === '/workout/aerobico' ? '/workouts'
+    : section === '/profile/subscription' ? '/profile'
+    : section;
 
   return (
-    <nav className="personal-bottom-nav" aria-label="Navegacao principal do personal">
+    <nav className="personal-bottom-nav" aria-label="Navegação principal do personal">
       {navItems.map((item) => {
-        const isActive = pathname === item.href || (item.href !== '/app' && pathname.startsWith(item.href));
+        const isActive = activeHref === item.href;
         return (
-          <Link key={item.href} href={item.href} className={clsx('personal-nav-link', { active: isActive })}>
+          <Link key={item.href} href={item.href} className={clsx('personal-nav-link', { active: isActive })} aria-current={isActive ? 'page' : undefined}>
             <span className="personal-nav-icon"><item.Icon size={20} weight={isActive ? 'fill' : 'regular'} aria-hidden="true" /></span>
             <span>{item.label}</span>
           </Link>

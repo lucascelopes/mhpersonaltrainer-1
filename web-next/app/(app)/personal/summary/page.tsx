@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import PageShell from '@/components/PageShell';
+import PersonalWorkspaceGate from '@/components/PersonalWorkspaceGate';
 import DataTable from '@/components/data/DataTable';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { formatDate } from '@/lib/firestoreHooks';
@@ -43,6 +44,14 @@ const getStudentSignal = (aluno: Aluno) => {
 };
 
 export default function PersonalSummaryPage() {
+  return (
+    <PersonalWorkspaceGate>
+      <PersonalSummaryContent />
+    </PersonalWorkspaceGate>
+  );
+}
+
+function PersonalSummaryContent() {
   const dashboard = useDashboardData();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');

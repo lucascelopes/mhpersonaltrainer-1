@@ -53,6 +53,23 @@
   gap: 12px;
 }
 
+.templateDialog {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 20px;
+  border: 1px solid var(--portal-border);
+  border-radius: 16px;
+  background: var(--portal-surface);
+  color: var(--portal-ink);
+}
+
+.templateDialog::backdrop { background: rgb(18 36 54 / 55%); }
+.templateDialog h4 { margin: 0 0 8px; font-size: 1.15rem; }
+.templateDialog p { margin: 0 0 16px; }
+.templateDialog > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.templateDialog button, .catalogError button { min-height: 44px; }
+.catalogError { display: grid; gap: 8px; justify-items: start; }
+
 .templateHeader {
   padding-top: 14px;
   border-top: 1px solid #d4e0ec;
@@ -303,12 +320,6 @@
   border-top: 1px solid #d4e0ec;
 }
 
-.selectedHeading p {
-  margin: 4px 0 0;
-  color: #506984;
-  font-size: 0.86rem;
-}
-
 .selectedList {
   display: grid;
   gap: 10px;
@@ -337,32 +348,56 @@
 }
 
 .selectedExerciseFields {
-  display: grid;
-  gap: 12px;
-  padding-top: 11px;
+  min-width: 0;
+  padding-top: 9px;
   border-top: 1px solid #e3ebf3;
+}
+
+.seriesControls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 7px 12px;
 }
 
 .setCount {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   color: #526a83;
   font-size: 0.79rem;
   font-weight: 700;
 }
 
-.setCount input {
-  width: 72px;
-  min-height: 42px;
-  padding: 8px 10px;
+.setCount select {
+  max-width: 5rem;
+  min-height: 44px;
+  padding: 6px 8px;
   border: 1px solid #c9d7e6;
   border-radius: 9px;
   background: #fff;
   color: #173456;
   font: inherit;
   font-size: 0.92rem;
+}
+
+.addSeries {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid #c8d8e8;
+  border-radius: 9px;
+  background: #f4f9ff;
+  color: #214b71;
+  font: inherit;
+  font-size: .79rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.addSeries:disabled {
+  opacity: .6;
+  cursor: default;
 }
 
 .seriesEditor {
@@ -412,7 +447,8 @@
   font-size: 0.92rem;
 }
 
-.setCount input:focus-visible {
+.setCount select:focus-visible,
+.addSeries:focus-visible {
   outline: 3px solid #3a8fd1;
   outline-offset: 2px;
 }
@@ -533,12 +569,8 @@
     height: 52px;
   }
 
-  .selectedExerciseFields {
-    gap: 11px;
-  }
-
-  .setCount input {
-    min-height: 48px;
+  .setCount select {
+    font-size: 16px;
   }
 
   .seriesRow {

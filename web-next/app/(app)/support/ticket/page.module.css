@@ -1,7 +1,8 @@
-.layout {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: minmax(0, 1.35fr) minmax(290px, 0.65fr);
+.viewControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
 }
 
 .formCard {
@@ -24,20 +25,6 @@
 .formHeader p {
   margin: 8px 0 0;
   color: var(--text-secondary);
-}
-
-.kicker {
-  margin: 0 0 4px;
-  display: inline-flex;
-  width: fit-content;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: rgba(29, 111, 191, 0.16);
-  color: #1c538a;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  font-size: 0.72rem;
-  font-weight: 700;
 }
 
 .templateRow {
@@ -66,7 +53,39 @@
 
 .form {
   display: grid;
+  min-inline-size: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
   gap: 12px;
+}
+
+.optional {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.optional summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.optional[open] summary { margin-bottom: 12px; }
+
+.historySearch {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 360px);
+}
+
+.historySearch input {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-primary);
 }
 
 .fieldGrid {
@@ -129,65 +148,6 @@
   font-weight: 600;
 }
 
-.sideCard {
-  border: 1px solid var(--border);
-  border-radius: 24px;
-  padding: 16px;
-  background: var(--surface-strong);
-  display: grid;
-  gap: 14px;
-  align-content: start;
-}
-
-.sideCard h3 {
-  margin: 0;
-}
-
-.sideStats {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.sideStats article {
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 12px;
-  background: var(--surface);
-  display: grid;
-  gap: 4px;
-}
-
-.sideStats span {
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-}
-
-.sideStats strong {
-  font-size: 1.3rem;
-  line-height: 1;
-}
-
-.sideTips {
-  border-radius: 16px;
-  border: 1px dashed var(--border);
-  padding: 12px;
-  background: rgba(29, 111, 191, 0.05);
-}
-
-.sideTips h4 {
-  margin: 0 0 8px;
-}
-
-.sideTips ul {
-  margin: 0;
-  padding-left: 18px;
-  display: grid;
-  gap: 6px;
-  color: var(--text-secondary);
-  font-size: 0.88rem;
-}
-
 .listSection {
   margin-top: 22px;
   display: grid;
@@ -199,7 +159,7 @@
   gap: 4px;
 }
 
-.sectionHeader h3 {
+.sectionHeader h2 {
   margin: 0;
   font-size: 1.5rem;
 }
@@ -239,7 +199,7 @@
   color: var(--text-muted);
 }
 
-.ticketCard h4 {
+.ticketCard h3 {
   margin: 3px 0 0;
   font-size: 1rem;
 }
@@ -247,6 +207,8 @@
 .ticketCard p {
   margin: 0;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .badges {
@@ -334,29 +296,12 @@
   margin: 6px 0 0;
 }
 
-@media (max-width: 1080px) {
-  .layout {
-    grid-template-columns: 1fr;
-  }
-
-  .sideCard {
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-    align-items: start;
-  }
-}
-
 @media (max-width: 760px) {
   .fieldGrid {
     grid-template-columns: 1fr;
   }
 
-  .sideCard {
-    grid-template-columns: 1fr;
-  }
 
-  .sideStats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 
   .ticketCard header {
     flex-direction: column;
@@ -369,10 +314,6 @@
     linear-gradient(130deg, rgba(13, 21, 36, 0.96), rgba(10, 17, 29, 0.95));
 }
 
-:global(:root[data-theme='dark']) .kicker {
-  background: rgba(114, 178, 238, 0.22);
-  color: #a6d4ff;
-}
 
 :global(:root[data-theme='dark']) .templateButton {
   color: #a6d4ff;
@@ -380,6 +321,17 @@
   background: rgba(12, 23, 38, 0.72);
 }
 
-:global(:root[data-theme='dark']) .sideTips {
-  background: rgba(20, 36, 58, 0.56);
+.ticketResponse {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.ticketResponse p {
+  margin: 0;
+  white-space: pre-wrap;
 }

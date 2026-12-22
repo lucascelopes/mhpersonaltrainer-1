@@ -1,11 +1,12 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
-import { Bell, CaretRight } from '@phosphor-icons/react';
+import { Bell, CaretRight, List } from '@phosphor-icons/react';
 import { useAuth } from '@/lib/auth';
+import { getPersonalNavigation } from '@/lib/personalNavigation';
 import AppSidebar from '@/components/AppSidebar';
 import ChatWidget from '@/components/ChatWidget';
 import ToastCenter from '@/components/ToastCenter';
@@ -21,19 +22,16 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const isAdmin = role === 'admin';
   const personalName = user?.displayName?.trim() || 'MH Personal';
   const personalInitials = personalName.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
-  const personalPage = pathname.startsWith('/students/') ? 'Ficha do aluno'
-    : pathname.startsWith('/students') ? 'Alunos'
-    : pathname.startsWith('/schedule') ? 'Agenda'
-    : pathname.startsWith('/workout') ? 'Treinos'
-    : pathname.startsWith('/evaluations') ? 'Avaliações'
-    : pathname.startsWith('/documents') ? 'Documentos'
-    : pathname.startsWith('/financeiro') ? 'Financeiro'
-    : pathname.startsWith('/feedbacks') ? 'Feedbacks'
-    : pathname.startsWith('/notifications') ? 'Notificações'
-    : pathname.startsWith('/help') || pathname.startsWith('/support') ? 'Ajuda e suporte'
-    : pathname.startsWith('/profile') ? 'Meu perfil'
-    : pathname.startsWith('/settings') ? 'Configurações'
-    : 'Início';
+  const personalPage = isPersonal ? getPersonalNavigation(pathname).title : '';
+  const personalMenuRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (!isPersonal) return;
+    const compact = window.matchMedia('(max-width: 900px)');
+    const closeOnDesktop = () => { if (!compact.matches) personalMenuRef.current?.close(); };
+    compact.addEventListener('change', closeOnDesktop);
+    return () => compact.removeEventListener('change', closeOnDesktop);
+  }, [isPersonal]);
 
   if (isStudent) {
     return (
@@ -48,16 +46,16 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className={clsx('app-shell', { 'app-shell-personal': isPersonal, 'app-shell-academy': role === 'academy', 'app-shell-admin': isAdmin })}>
-      <AppSidebar />
+      <AppSidebar personalMenuRef={isPersonal ? personalMenuRef : undefined} />
       {isPersonal ? (
         <div className="personal-workspace">
           <header className="personal-workspace-header">
             <div className="personal-workspace-breadcrumb" aria-label="Localização atual">
               <Link href="/app">MH Personal</Link>
               <CaretRight size={14} aria-hidden="true" />
-              <Link href="/app">Personal</Link>
+              <Link href="/personal">Personal</Link>
               <CaretRight size={14} aria-hidden="true" />
-              <strong>{personalPage}</strong>
+              <strong aria-current="page">{personalPage}</strong>
             </div>
             <div className="personal-workspace-mobile-heading">
               <span>MH PERSONAL</span>
@@ -67,13 +65,26 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <Link className="personal-workspace-notifications" href="/notifications" aria-label="Notificações">
                 <Bell size={22} aria-hidden="true" />
               </Link>
-              <Link className="personal-workspace-user" href="/profile">
+              <Link className="personal-workspace-user" href="/profile" aria-label="Meu perfil">
                 <span className="personal-workspace-avatar">
                   {user?.photoUrl ? <img src={user.photoUrl} alt="" /> : personalInitials}
                   {user?.photoUrl ? <span className="personal-workspace-avatar-initials">{personalInitials}</span> : null}
                 </span>
                 <span><strong>{personalName}</strong><small>Personal trainer</small></span>
               </Link>
+              <button
+                className="personal-workspace-menu"
+                type="button"
+                aria-label="Abrir menu do personal"
+                aria-haspopup="dialog"
+                aria-controls="personal-mobile-menu"
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  personalMenuRef.current?.showModal();
+                }}
+              >
+                <List size={24} aria-hidden="true" />
+              </button>
             </div>
           </header>
           <main className="app-content app-content-personal">{children}</main>
@@ -84,7 +95,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       {isPersonal ? <PersonalBottomNav /> : null}
       {role === 'academy' ? <RoleBottomNav role="academy" /> : null}
       {isAdmin ? <RoleBottomNav role="admin" /> : null}
-      <ChatWidget />
+      {!pathname.startsWith('/chat/') && <ChatWidget />}
       <ToastCenter />
       {isAdmin ? <AdminProfileCompletionSheet /> : null}
     </div>

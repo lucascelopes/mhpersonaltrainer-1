@@ -22,6 +22,9 @@ exports.createAndVerifyStripeAccount =
 const subscriptionStatus = require("./subscription_status.js");
 exports.subscriptionStatus = subscriptionStatus.subscriptionStatus;
 
+const webSubscriptionCheckout = require("./web_subscription_checkout.js");
+exports.createWebSubscriptionCheckout = webSubscriptionCheckout.createWebSubscriptionCheckout;
+
 const cancelSubscription = require("./cancel_subscription.js");
 exports.cancelSubscription = cancelSubscription.cancelSubscription;
 
@@ -29,6 +32,7 @@ const stripeWebhook = require("./stripe_webhook.js");
 exports.stripeWebhook = stripeWebhook.stripeWebhook;
 
 const openRouterAi = require("./openrouter_ai.js");
+exports.webAssistantReply = openRouterAi.webAssistantReply;
 exports.openrouterGenerateText = openRouterAi.openrouterGenerateText;
 exports.openrouterCountTokens = openRouterAi.openrouterCountTokens;
 exports.openrouterTextFromImage = openRouterAi.openrouterTextFromImage;
@@ -69,6 +73,7 @@ exports.runNotificationAssistantAutoDispatch =
 
 const personalInvites = require('./personal_invites.js');
 exports.previewPersonalInvite = personalInvites.previewPersonalInvite;
+exports.listAgendaFitProfessionals = personalInvites.listAgendaFitProfessionals;
 exports.registerStudentWithInvite = personalInvites.registerStudentWithInvite;
 exports.claimPersonalInvite = personalInvites.claimPersonalInvite;
 exports.listPersonalStudents = personalInvites.listPersonalStudents;

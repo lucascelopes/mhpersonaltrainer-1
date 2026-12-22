@@ -8,18 +8,15 @@ const entries = new Map<string, unknown[]>();
 type StoredEntry = { ownerUid: string; scope: string; savedAt: number; items: unknown[] };
 
 const persistsInSession = (scope: string) =>
-  scope === 'notifications' || scope.startsWith('feedback:') || scope.startsWith('evaluations:') ||
+  scope === 'notifications:history' || scope.startsWith('feedback:') || scope.startsWith('evaluations:') ||
   scope === 'chat:personal-conversations' || scope === 'chat:student-conversations' ||
-  scope.startsWith('chat:personal:') || scope === 'academy:plans' ||
+  scope.startsWith('chat:personal:') || scope.startsWith('chat:messages:') || scope === 'academy:plans' ||
   scope === 'academy:personal-directory' || scope.startsWith('academy:agenda:') ||
   /^academy:[^:]+:(roster|invoices)$/.test(scope) ||
-  scope === 'agenda-fit:personals' || scope === 'agenda-fit:counts' || scope === 'agenda-fit:appointments';
+  scope === 'agenda-fit:directory' || scope === 'agenda-fit:appointments';
 
 const isStoredItem = (item: unknown, scope: string): boolean => {
   if (!item || typeof item !== 'object') return false;
-  if (scope === 'agenda-fit:counts') {
-    return Object.values(item).every((count) => typeof count === 'number' && Number.isFinite(count));
-  }
   if (scope.endsWith(':roster')) {
     return 'personals' in item && Array.isArray(item.personals) &&
       'students' in item && Array.isArray(item.students) &&

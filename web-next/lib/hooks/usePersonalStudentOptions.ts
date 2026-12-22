@@ -1,34 +1,62 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { clearPersonalStudentsCache, getCachedPersonalStudentOptions, rememberPersonalStudents, toPersonalStudentOptions, type PersonalStudentOption } from '@/lib/personalStudentsCache';
 import { firestoreService } from '@/lib/services/firestoreService';
-import { getCachedPersonalStudentOptions, rememberPersonalStudents, type PersonalStudentOption } from '@/lib/personalStudentsCache';
-
-const EMPTY_STUDENTS: PersonalStudentOption[] = [];
 
 export function usePersonalStudentOptions(uid: string, enabled: boolean): PersonalStudentOption[] {
-  const [state, setState] = useState<{ uid: string; students: PersonalStudentOption[] }>(() => ({
-    uid,
-    students: enabled && uid ? getCachedPersonalStudentOptions(uid) || [] : [],
-  }));
+  return usePersonalStudentRoster(enabled ? uid : '').students;
+}
+
+export function usePersonalStudentRoster(uid: string, requireDirectLink = false) {
+  const [result, setResult] = useState<{
+    uid: string;
+    students: PersonalStudentOption[];
+    error: string;
+    complete: boolean;
+  } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!enabled || !uid) {
-      setState({ uid, students: [] });
-      return;
-    }
-
+    if (!uid) return;
     let active = true;
-    setState({ uid, students: getCachedPersonalStudentOptions(uid) || [] });
-    void firestoreService.getAlunosDoPersonal(uid, { throwOnError: true }).then((rows) => {
+    firestoreService.getAlunosDoPersonal(uid, {
+      throwOnError: true,
+      onLinkedStudents: (rows) => {
+        if (!active) return;
+        const merged = new Map((getCachedPersonalStudentOptions(uid) ?? []).map((student) => [student.id, student]));
+        for (const student of toPersonalStudentOptions(rows)) merged.set(student.id, student);
+        setResult({ uid, students: [...merged.values()], error: '', complete: false });
+      },
+    }).then((rows) => {
       if (!active) return;
       rememberPersonalStudents(uid, rows);
-      setState({ uid, students: rows });
+      setResult({ uid, students: toPersonalStudentOptions(rows), error: '', complete: true });
     }).catch((error) => {
-      if (active && error?.code === 'permission-denied') setState({ uid, students: [] });
+      if (!active) return;
+      const denied = error?.code === 'permission-denied';
+      if (denied) clearPersonalStudentsCache();
+      setResult((current) => ({
+        uid,
+        students: denied ? [] : current?.uid === uid ? current.students : getCachedPersonalStudentOptions(uid) || [],
+        error: 'Não foi possível atualizar a lista de alunos.',
+        complete: true,
+      }));
     });
     return () => { active = false; };
-  }, [uid, enabled]);
+  }, [uid, attempt]);
 
-  return enabled && state.uid === uid ? state.students : EMPTY_STUDENTS;
+  const current = result?.uid === uid ? result : null;
+  const roster = current?.students ?? (uid ? getCachedPersonalStudentOptions(uid) ?? [] : []);
+  const students = requireDirectLink ? roster.filter((student) => student.vinculoDireto === true) : roster;
+  return {
+    students,
+    hasUnconfirmedLinks: requireDirectLink && roster.some((student) => student.vinculoDireto === false),
+    loading: Boolean(uid && !current?.complete),
+    error: current?.error ?? '',
+    retry: () => {
+      setResult(null);
+      setAttempt((value) => value + 1);
+    },
+  };
 }

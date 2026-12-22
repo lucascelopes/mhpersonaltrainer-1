@@ -9,39 +9,21 @@
   padding: clamp(14px, 1.8vw, 22px);
   display: grid;
   gap: 12px;
-  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 0.7fr);
   background:
     radial-gradient(circle at 8% 12%, rgba(56, 182, 255, 0.2), transparent 40%),
     radial-gradient(circle at 92% 8%, rgba(29, 111, 191, 0.17), transparent 37%),
     linear-gradient(135deg, rgba(245, 249, 255, 0.95), rgba(235, 241, 250, 0.92));
 }
 
-.kicker {
-  display: inline-flex;
-  width: fit-content;
-  padding: 6px 12px;
-  border-radius: 999px;
-  background: rgba(29, 111, 191, 0.14);
-  color: #184a80;
-  font-size: 0.72rem;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  font-weight: 700;
-}
-
 .hero h2 {
-  margin: 6px 0 0;
+  margin: 0;
   font-size: clamp(1.3rem, 1.7vw, 1.85rem);
-}
-
-.hero p {
-  margin: 8px 0 0;
-  color: var(--text-secondary);
 }
 
 .stats {
   display: grid;
   gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .stats article {
@@ -71,6 +53,7 @@
 .controls input,
 .controls select {
   width: 100%;
+  min-width: 0;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface-strong);
@@ -322,19 +305,18 @@
 }
 
 @media (max-width: 1120px) {
-  .hero,
   .grid {
-    grid-template-columns: 1fr;
-  }
-
-  .stats {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 860px) {
   .controls {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .controls input {
+    grid-column: 1 / -1;
   }
 
   .stats {
@@ -353,11 +335,6 @@
     linear-gradient(135deg, rgba(12, 20, 33, 0.96), rgba(10, 17, 30, 0.95));
 }
 
-:global(:root[data-theme='dark']) .kicker {
-  background: rgba(114, 178, 238, 0.2);
-  color: #9fd0ff;
-}
-
 @media (max-width: 860px) {
   .itemTop {
     display: grid;
@@ -368,3 +345,28 @@
 :global(:root[data-theme='dark']) .stats article {
   background: rgba(20, 31, 50, 0.86);
 }
+.conversationQueue {
+  display: grid;
+  gap: 12px;
+}
+
+.conversationQueue :is(h2, p, ul) { margin: 0; }
+
+.conversationQueue ul {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+}
+
+.conversationQueue a {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.conversationQueue a span { color: var(--text-secondary); }

@@ -1788,7 +1788,10 @@ export default function StudentsPage() {
       setInviteLink('');
       return;
     }
-    setInviteLink(buildInviteLink(appInviteBase, personalCode));
+    const base = process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true'
+      ? `${window.location.origin}/invite`
+      : appInviteBase;
+    setInviteLink(buildInviteLink(base, personalCode));
   }, [appInviteBase, isAdminInstagramMode, isPersonal, personalCode]);
 
   useEffect(() => {
@@ -2272,11 +2275,11 @@ export default function StudentsPage() {
     setOpenActionId((prev) => (prev === studentId ? null : studentId));
   };
 
-  const handleToggleStatus = async (student: StudentCard) => {
-    if (!isPersonal || !user?.uid) return;
+  const handleToggleStatus = async (student: Pick<StudentCard, 'id' | 'name' | 'status'>) => {
+    if (!isPersonal || !user?.uid || actionId) return;
     const isInactive = student.status?.toLowerCase() === 'inativo';
     if (!isInactive) {
-      const confirmed = window.confirm('Deseja desativar este aluno? Ele nao acessara o app.');
+      const confirmed = window.confirm(`Desativar o acesso de ${student.name}? O vínculo é mantido e você poderá reativá-lo depois.`);
       if (!confirmed) return;
     }
     setActionId(student.id);
@@ -2292,12 +2295,11 @@ export default function StudentsPage() {
           personalName: user.displayName,
         }
       );
-      setActionMessage(isInactive ? 'Aluno ativado.' : 'Aluno desativado.');
+      setActionMessage(isInactive ? `Acesso de ${student.name} reativado.` : `Acesso de ${student.name} desativado.`);
     } catch (error: any) {
       setActionError(error?.message || 'Erro ao atualizar status.');
     } finally {
       setActionId('');
-      window.setTimeout(() => setActionMessage(''), 2000);
     }
   };
 
@@ -2357,7 +2359,9 @@ export default function StudentsPage() {
   if (isPersonal && !isAdminInstagramMode) {
     return (
       <PersonalStudentsDashboard
-        students={filteredCards.map((student) => ({
+        key={JSON.stringify([user?.uid, searchParams.get('search')])}
+        ownerUid={user?.uid || ''}
+        students={studentCards.map((student) => ({
           id: student.id,
           name: student.name,
           email: student.email,
@@ -2374,11 +2378,16 @@ export default function StudentsPage() {
         inviteLink={inviteLink}
         inviteCount={studentsSummary.total}
         loading={loading}
-        query={query}
-        onQueryChange={setQuery}
+        initialQuery={searchParams.get('search')}
         onCopyLink={() => handleCopyInvite(inviteLink, 'Link copiado!')}
         onCopyMessage={() => handleCopyInvite(inviteMessage, 'Mensagem copiada!')}
         feedback={inviteFeedback}
+        actionId={actionId}
+        actionError={actionError}
+        actionMessage={actionMessage}
+        onToggleStatus={handleToggleStatus}
+        loadError={dashboard.error}
+        onRetry={() => void dashboard.refresh()}
       />
     );
   }

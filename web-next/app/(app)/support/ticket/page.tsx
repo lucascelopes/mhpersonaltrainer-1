@@ -1,7 +1,6 @@
 'use client';
 
-import Link from 'next/link';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { addDoc, collection, doc, Timestamp } from 'firebase/firestore';
 import PageShell from '@/components/PageShell';
@@ -9,40 +8,28 @@ import UserScopePicker from '@/components/data/UserScopePicker';
 import { useAuth } from '@/lib/auth';
 import { db } from '@/lib/firebaseClient';
 import { firestoreHelpers, formatDate, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
+import { getSupportDraft, rememberSupportDraft } from '@/lib/supportDraft';
+import {
+  normalizeSupportText, supportDate, supportPriority, supportProtocol, supportQueue, supportStatus,
+  SUPPORT_PRIORITY_LABELS, SUPPORT_QUEUE_LABELS, SUPPORT_STATUS_LABELS,
+  type SupportTicketRow, type TicketPriority, type TicketQueue,
+} from '@/lib/supportTickets';
 import styles from './page.module.css';
 
-type TicketPriority = 'baixa' | 'media' | 'alta' | 'critica';
-type TicketQueue = 'administrativo' | 'financeiro' | 'tecnico' | 'produto';
 type TicketContact = 'chat' | 'email' | 'telefone';
 
-type TicketRow = {
-  id: string;
-  titulo?: string;
-  texto?: string;
-  categoria?: string;
-  priority?: string;
-  status?: string;
-  resposta?: string;
-  destino?: TicketQueue | string;
-  data?: unknown;
-  d?: unknown;
-  createdAt?: unknown;
-  userId?: string;
-  user?: { id?: string } | null;
-};
-
 const PRIORITY_OPTIONS: Array<{ value: TicketPriority; label: string; note: string }> = [
-  { value: 'baixa', label: 'Baixa', note: 'Nao bloqueia operacao.' },
-  { value: 'media', label: 'Media', note: 'Impacta rotina, sem queda total.' },
-  { value: 'alta', label: 'Alta', note: 'Afeta alunos e operacao.' },
-  { value: 'critica', label: 'Critica', note: 'Bloqueia atividade principal.' },
+  { value: 'baixa', label: 'Baixa', note: 'A atividade pode continuar.' },
+  { value: 'media', label: 'Média', note: 'Dificulta uma atividade.' },
+  { value: 'alta', label: 'Alta', note: 'Impede o uso de uma função importante.' },
+  { value: 'critica', label: 'Crítica', note: 'Impede a atividade principal.' },
 ];
 
 const QUEUE_OPTIONS: Array<{ value: TicketQueue; label: string; hint: string }> = [
-  { value: 'administrativo', label: 'Administracao', hint: 'Conta, permissao, regras e cadastro.' },
-  { value: 'financeiro', label: 'Financeiro', hint: 'Assinatura, repasses, pagamento e cobranca.' },
-  { value: 'tecnico', label: 'Tecnico', hint: 'Erro no app, bug, lentidao e sincronizacao.' },
-  { value: 'produto', label: 'Produto', hint: 'Sugestao de melhoria e novas funcionalidades.' },
+  { value: 'administrativo', label: 'Administração', hint: 'Conta, acesso e cadastro.' },
+  { value: 'financeiro', label: 'Financeiro', hint: 'Assinaturas, pagamentos e cobranças.' },
+  { value: 'tecnico', label: 'Técnico', hint: 'Erros, lentidão e sincronização.' },
+  { value: 'produto', label: 'Produto', hint: 'Sugestões de melhoria.' },
 ];
 
 const CATEGORY_OPTIONS = [
@@ -102,52 +89,25 @@ const CONTACT_OPTIONS: Array<{ value: TicketContact; label: string }> = [
   { value: 'telefone', label: 'Telefone' },
 ];
 
-const toDateValue = (value: unknown): Date | null => {
-  if (!value) return null;
-  if (value instanceof Date) return value;
-  if (typeof (value as any)?.toDate === 'function') return (value as any).toDate();
-  const parsed = new Date(String(value));
-  if (Number.isNaN(parsed.getTime())) return null;
-  return parsed;
-};
+const STUDENT_TEMPLATES: typeof TEMPLATE_OPTIONS = [
+  { label: 'Treino indisponível', queue: 'tecnico', category: 'Treinos', priority: 'media',
+    title: 'Não consigo abrir meu treino', description: 'Meu treino não abre na tela de Treinos. O problema começou em ' },
+  { label: 'Dúvida de cobrança', queue: 'financeiro', category: 'Financeiro', priority: 'media',
+    title: 'Dúvida sobre uma cobrança', description: 'Preciso esclarecer uma cobrança exibida na minha conta. ' },
+  { label: 'Problema de acesso', queue: 'administrativo', category: 'Conta', priority: 'media',
+    title: 'Problema de acesso à conta', description: 'Não consigo usar uma função da conta. A tela mostra ' },
+];
 
-const normalizePriorityLabel = (value?: string | null) => {
-  const normalized = String(value || '')
-    .trim()
-    .toLowerCase();
-  if (normalized === 'critica') return 'Critica';
-  if (normalized === 'alta') return 'Alta';
-  if (normalized === 'media') return 'Media';
-  return 'Baixa';
-};
-
-const resolveStatus = (ticket: TicketRow) => {
-  const explicit = String(ticket.status || '')
-    .trim()
-    .toLowerCase();
-  if (explicit === 'resolvido' || explicit === 'fechado') return 'resolvido';
-  if (explicit === 'em_andamento' || explicit === 'em andamento') return 'andamento';
-  if (String(ticket.resposta || '').trim()) return 'respondido';
-  return 'aberto';
-};
-
-const queueLabelMap: Record<TicketQueue, string> = {
-  administrativo: 'Administracao',
-  financeiro: 'Financeiro',
-  tecnico: 'Tecnico',
-  produto: 'Produto',
-};
-
-const priorityClassMap: Record<string, string> = {
-  Baixa: styles.priorityLow,
-  Media: styles.priorityMedium,
-  Alta: styles.priorityHigh,
-  Critica: styles.priorityCritical,
+const priorityClassMap: Record<TicketPriority, string> = {
+  baixa: styles.priorityLow,
+  media: styles.priorityMedium,
+  alta: styles.priorityHigh,
+  critica: styles.priorityCritical,
 };
 
 const statusClassMap: Record<string, string> = {
   aberto: styles.statusOpen,
-  andamento: styles.statusProgress,
+  em_andamento: styles.statusProgress,
   respondido: styles.statusAnswered,
   resolvido: styles.statusResolved,
 };
@@ -155,70 +115,81 @@ const statusClassMap: Record<string, string> = {
 export default function TicketSupportPage() {
   const { user, role } = useAuth();
   const { userId } = useUserScope();
+  return (
+    <PageShell title="Chamados" breadcrumbs={[{ label: 'Suporte', href: '/support' }]}>
+      <UserScopePicker />
+      {user?.uid && userId ? (
+        <TicketWorkspace key={JSON.stringify([user.uid, userId])} ownerUid={user.uid} userId={userId} />
+      ) : role === 'admin' ? <p className="subtle">Selecione o cadastro para consultar ou abrir um chamado.</p> : null}
+    </PageShell>
+  );
+}
+
+function TicketWorkspace({ ownerUid, userId }: { ownerUid: string; userId: string }) {
+  const { user, role } = useAuth();
+  const isStudent = role === 'aluno';
   const searchParams = useSearchParams();
   const requestedQueue = searchParams.get('queue');
-
-  const [queue, setQueue] = useState<TicketQueue>('administrativo');
-  const [category, setCategory] = useState('Treinos');
-  const [priority, setPriority] = useState<TicketPriority>('media');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [impact, setImpact] = useState('');
-  const [contextLink, setContextLink] = useState('');
-  const [preferredContact, setPreferredContact] = useState<TicketContact>('chat');
+  const draftKey = JSON.stringify([ownerUid, userId]);
+  const [initial] = useState(() => getSupportDraft(draftKey));
+  const [queue, setQueue] = useState<TicketQueue>(supportQueue(initial?.queue || requestedQueue));
+  const [category, setCategory] = useState(initial?.category || 'Treinos');
+  const [priority, setPriority] = useState<TicketPriority>(initial?.priority ? supportPriority({ priorityLevel: initial.priority }) : 'media');
+  const [title, setTitle] = useState(initial?.title || '');
+  const [description, setDescription] = useState(initial?.description || '');
+  const [impact, setImpact] = useState(initial?.impact || '');
+  const [contextLink, setContextLink] = useState(initial?.contextLink || '');
+  const [preferredContact, setPreferredContact] = useState<TicketContact>(initial?.preferredContact === 'email' || initial?.preferredContact === 'telefone' ? initial.preferredContact : 'chat');
+  const [view, setView] = useState<'new' | 'history'>(searchParams.get('view') === 'history' ? 'history' : 'new');
+  const [search, setSearch] = useState('');
   const [sending, setSending] = useState(false);
+  const pending = useRef(false);
   const [submitError, setSubmitError] = useState('');
   const [submitSuccess, setSubmitSuccess] = useState('');
 
-  const userRef = useMemo(() => (userId ? doc(db, 'users', userId) : null), [userId]);
-  const ticketPath = userId ? ['supporte'] : ['supporte', undefined];
+  const ticketPath = ['supporte'];
+  const userRef = useMemo(() => doc(db, 'users', userId), [userId]);
   const userIdConstraints = useMemo(
-    () => (userId ? [firestoreHelpers.where('userId', '==', userId)] : []),
+    () => [firestoreHelpers.where('userId', '==', userId)],
     [userId]
   );
   const userRefConstraints = useMemo(
-    () => (userRef ? [firestoreHelpers.where('user', '==', userRef)] : []),
+    () => [firestoreHelpers.where('user', '==', userRef)],
     [userRef]
   );
 
-  const { data: userIdRows, loading: loadingById } = useCollectionData<TicketRow>(ticketPath, userIdConstraints);
-  const { data: userRefRows, loading: loadingByRef } = useCollectionData<TicketRow>(ticketPath, userRefConstraints);
+  const legacyUidConstraints = useMemo(() => [firestoreHelpers.where('uid', '==', userId)], [userId]);
+  const byId = useCollectionData<SupportTicketRow>(ticketPath, userIdConstraints);
+  const byRef = useCollectionData<SupportTicketRow>(ticketPath, userRefConstraints);
+  const byLegacyId = useCollectionData<SupportTicketRow>(ticketPath, legacyUidConstraints);
+  const historyError = Boolean(byId.error || byRef.error || byLegacyId.error);
+  const historyLoading = byId.loading || byRef.loading || byLegacyId.loading;
 
   const tickets = useMemo(() => {
-    const map = new Map<string, TicketRow>();
-    [...userIdRows, ...userRefRows].forEach((row) => {
+    const map = new Map<string, SupportTicketRow>();
+    [...byRef.data, ...byLegacyId.data, ...byId.data].forEach((row) => {
       map.set(row.id, row);
     });
     return Array.from(map.values()).sort((a, b) => {
-      const aDate =
-        toDateValue(a.data)?.getTime() ||
-        toDateValue(a.d)?.getTime() ||
-        toDateValue(a.createdAt)?.getTime() ||
-        0;
-      const bDate =
-        toDateValue(b.data)?.getTime() ||
-        toDateValue(b.d)?.getTime() ||
-        toDateValue(b.createdAt)?.getTime() ||
-        0;
-      return bDate - aDate;
+      return (supportDate(b.data, b.d, b.createdAt)?.getTime() || 0) -
+        (supportDate(a.data, a.d, a.createdAt)?.getTime() || 0);
     });
-  }, [userIdRows, userRefRows]);
+  }, [byId.data, byLegacyId.data, byRef.data]);
 
   useEffect(() => {
-    if (!requestedQueue) return;
-    const isKnownQueue = QUEUE_OPTIONS.some((item) => item.value === requestedQueue);
-    if (isKnownQueue) {
-      setQueue(requestedQueue as TicketQueue);
+    if (requestedQueue && !initial) {
+      setQueue(supportQueue(requestedQueue));
     }
-  }, [requestedQueue]);
+    setView(searchParams.get('view') === 'history' ? 'history' : 'new');
+  }, [initial, requestedQueue, searchParams]);
 
-  const summary = useMemo(() => {
-    const total = tickets.length;
-    const abertos = tickets.filter((ticket) => resolveStatus(ticket) === 'aberto').length;
-    const andamento = tickets.filter((ticket) => resolveStatus(ticket) === 'andamento').length;
-    const resolvidos = tickets.filter((ticket) => resolveStatus(ticket) === 'resolvido').length;
-    return { total, abertos, andamento, resolvidos };
-  }, [tickets]);
+  useEffect(() => {
+    rememberSupportDraft(draftKey, { queue, category, priority, title, description, impact, contextLink, preferredContact });
+  }, [draftKey, queue, category, priority, title, description, impact, contextLink, preferredContact]);
+
+  const term = normalizeSupportText(search).replace(/^#/, '');
+  const visibleTickets = tickets.filter((ticket) =>
+    !term || supportProtocol(ticket.id).toLowerCase().includes(term) || normalizeSupportText(ticket.titulo).includes(term));
 
   const applyTemplate = (template: (typeof TEMPLATE_OPTIONS)[number]) => {
     setQueue(template.queue);
@@ -242,8 +213,9 @@ export default function TicketSupportPage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!userId) {
-      setSubmitError('Usuario nao identificado. Faca login novamente.');
+    if (pending.current) return;
+    if (!navigator.onLine) {
+      setSubmitError('Sem conexão. Reconecte-se para enviar o chamado. Seu rascunho continua aqui.');
       return;
     }
 
@@ -259,7 +231,8 @@ export default function TicketSupportPage() {
     }
 
     const now = Timestamp.now();
-    const priorityLabel = normalizePriorityLabel(priority);
+    const priorityLabel = SUPPORT_PRIORITY_LABELS[priority];
+    pending.current = true;
     setSending(true);
     setSubmitError('');
     setSubmitSuccess('');
@@ -287,229 +260,160 @@ export default function TicketSupportPage() {
         resposta: '',
       };
       const created = await addDoc(collection(db, 'supporte'), payload);
-      setSubmitSuccess(`Ticket criado com sucesso. Protocolo #${created.id.slice(0, 8).toUpperCase()}.`);
+      setSubmitSuccess(`Chamado enviado. Protocolo #${supportProtocol(created.id)}.`);
       resetForm();
+      setSearch('');
+      setView('history');
     } catch (error) {
       console.error('Erro ao criar ticket:', error);
-      setSubmitError('Nao foi possivel enviar agora. Tente novamente em instantes.');
+      setSubmitError('Não foi possível enviar o chamado. Seu rascunho continua aqui.');
     } finally {
+      pending.current = false;
       setSending(false);
     }
   };
 
   return (
-    <PageShell
-      title="Abertura de ticket"
-      description="Canal oficial para personal e equipe contatarem administracao, financeiro e suporte tecnico."
-      breadcrumbs={[
-        { label: 'Suporte', href: '/support' },
-        { label: 'Tickets' },
-      ]}
-      actions={[{ label: 'Voltar para central', href: '/support' }]}
-    >
-      <UserScopePicker />
-
-      <section className={styles.layout}>
-        <div className={styles.formCard}>
+    <>
+      <div className={styles.viewControls} role="group" aria-label="Área de chamados">
+        <button type="button" className={`button ${view === 'new' ? 'primary' : 'secondary'}`}
+          aria-pressed={view === 'new'} disabled={sending} onClick={() => setView('new')}>Novo chamado</button>
+        <button type="button" className={`button ${view === 'history' ? 'primary' : 'secondary'}`}
+          aria-pressed={view === 'history'} disabled={sending} onClick={() => setView('history')}>Histórico</button>
+      </div>
+      {view === 'new' ? (
+        <section className={styles.formCard} aria-labelledby="support-new">
           <header className={styles.formHeader}>
-            <div>
-              <p className={styles.kicker}>Ticket profissional</p>
-              <h2>Abra um chamado com contexto completo.</h2>
-              <p>
-                Quanto mais detalhado o ticket, mais rapido o admin consegue atuar e responder com acao objetiva.
-              </p>
-            </div>
+            <h2 id="support-new">Conte o que aconteceu</h2>
+            <p>A resposta ficará no histórico de chamados.</p>
           </header>
-
-          <div className={styles.templateRow}>
-            {TEMPLATE_OPTIONS.map((template) => (
-              <button key={template.label} type="button" className={styles.templateButton} onClick={() => applyTemplate(template)}>
-                {template.label}
-              </button>
+          <div className={styles.templateRow} aria-label="Modelos de chamado">
+            {(isStudent ? STUDENT_TEMPLATES : TEMPLATE_OPTIONS).map((template) => (
+              <button key={template.label} type="button" className={styles.templateButton} disabled={sending}
+                onClick={() => applyTemplate(template)}>{template.label}</button>
             ))}
           </div>
-
-          <form className={styles.form} onSubmit={handleSubmit}>
-            <div className={styles.fieldGrid}>
+          <form onSubmit={handleSubmit}>
+            <fieldset className={styles.form} disabled={sending}>
+              <label>
+                Assunto
+                <input type="text" value={title} onChange={(event) => setTitle(event.target.value)}
+                  maxLength={150} placeholder={isStudent ? 'Ex.: Não consigo abrir meu treino' : 'Ex.: Falha ao salvar treino do aluno'} />
+              </label>
+              <label>
+                Descrição
+                <textarea rows={5} value={description} onChange={(event) => setDescription(event.target.value)}
+                  placeholder="Diga em qual tela aconteceu, quando e o que aparece." />
+              </label>
               <label>
                 Encaminhar para
-                <select value={queue} onChange={(event) => setQueue(event.target.value as TicketQueue)}>
-                  {QUEUE_OPTIONS.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
+                <select aria-label="Encaminhar para" value={queue} onChange={(event) => setQueue(event.target.value as TicketQueue)}>
+                  {QUEUE_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
                 </select>
                 <small>{QUEUE_OPTIONS.find((item) => item.value === queue)?.hint}</small>
               </label>
-
-              <label>
-                Categoria
-                <select value={category} onChange={(event) => setCategory(event.target.value)}>
-                  {CATEGORY_OPTIONS.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label>
-                Prioridade
-                <select value={priority} onChange={(event) => setPriority(event.target.value as TicketPriority)}>
-                  {PRIORITY_OPTIONS.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-                <small>{PRIORITY_OPTIONS.find((item) => item.value === priority)?.note}</small>
-              </label>
-
-              <label>
-                Canal preferencial de retorno
-                <select value={preferredContact} onChange={(event) => setPreferredContact(event.target.value as TicketContact)}>
-                  {CONTACT_OPTIONS.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <label>
-              Assunto
-              <input
-                type="text"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="Ex: Falha ao salvar treino do aluno"
-              />
-            </label>
-
-            <label>
-              Descricao detalhada
-              <textarea
-                rows={6}
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                placeholder="Informe o que aconteceu, quando ocorreu, para quem ocorreu e o que voce ja tentou fazer."
-              />
-            </label>
-
-            <div className={styles.fieldGrid}>
-              <label>
-                Impacto no seu trabalho
-                <input
-                  type="text"
-                  value={impact}
-                  onChange={(event) => setImpact(event.target.value)}
-                  placeholder="Ex: 12 alunos sem acesso aos treinos"
-                />
-              </label>
-              <label>
-                Link ou referencia (opcional)
-                <input
-                  type="text"
-                  value={contextLink}
-                  onChange={(event) => setContextLink(event.target.value)}
-                  placeholder="URL da tela, ID do aluno ou print"
-                />
-              </label>
-            </div>
-
-            {submitError ? <p className={styles.error}>{submitError}</p> : null}
-            {submitSuccess ? <p className={styles.success}>{submitSuccess}</p> : null}
-
-            <div className={styles.formActions}>
-              <button className="button" type="submit" disabled={sending}>
-                {sending ? 'Enviando...' : 'Criar ticket'}
-              </button>
-              <Link className="button secondary" href="/chat">
-                Abrir chat
-              </Link>
-            </div>
+              <details className={styles.optional}>
+                <summary>Detalhes opcionais</summary>
+                <div className={styles.fieldGrid}>
+                  <label>
+                    Categoria
+                    <select aria-label="Categoria" value={category} onChange={(event) => setCategory(event.target.value)}>
+                      {CATEGORY_OPTIONS.map((item) => <option key={item} value={item}>{item}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    Prioridade
+                    <select aria-label="Prioridade" value={priority} onChange={(event) => setPriority(event.target.value as TicketPriority)}>
+                      {PRIORITY_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                    </select>
+                    <small>{PRIORITY_OPTIONS.find((item) => item.value === priority)?.note}</small>
+                  </label>
+                  <label>
+                    Impacto
+                    <input type="text" value={impact} onChange={(event) => setImpact(event.target.value)}
+                      placeholder="O que ficou impedido de fazer?" />
+                  </label>
+                  <label>
+                    Link ou referência
+                    <input type="text" value={contextLink} onChange={(event) => setContextLink(event.target.value)}
+                      placeholder={isStudent ? 'Link da tela' : 'Link da tela ou ID do aluno'} />
+                  </label>
+                  <label>
+                    Canal preferencial de retorno
+                    <select aria-label="Canal preferencial de retorno" value={preferredContact} onChange={(event) => setPreferredContact(event.target.value as TicketContact)}>
+                      {CONTACT_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                    </select>
+                  </label>
+                </div>
+              </details>
+              {submitError && <p className={styles.error} role="alert">{submitError}</p>}
+              <div className={styles.formActions}>
+                <button className="button primary" type="submit">{sending ? 'Enviando…' : 'Enviar chamado'}</button>
+              </div>
+            </fieldset>
           </form>
-        </div>
-
-        <aside className={styles.sideCard}>
-          <h3>Painel rapido</h3>
-          <div className={styles.sideStats}>
-            <article>
-              <span>Total</span>
-              <strong>{summary.total}</strong>
-            </article>
-            <article>
-              <span>Abertos</span>
-              <strong>{summary.abertos}</strong>
-            </article>
-            <article>
-              <span>Em andamento</span>
-              <strong>{summary.andamento}</strong>
-            </article>
-            <article>
-              <span>Resolvidos</span>
-              <strong>{summary.resolvidos}</strong>
-            </article>
+        </section>
+      ) : (
+        <section className={styles.listSection} aria-labelledby="support-history">
+          <div className={styles.sectionHeader}>
+            <h2 id="support-history">{role === 'admin' ? 'Chamados do cadastro' : 'Meus chamados'}</h2>
+            <label className={styles.historySearch}>
+              Buscar por assunto ou protocolo
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </label>
           </div>
-          <div className={styles.sideTips}>
-            <h4>Checklist para resposta rapida</h4>
-            <ul>
-              <li>Informe horario exato do problema.</li>
-              <li>Inclua aluno, treino ou modulo afetado.</li>
-              <li>Explique impacto na rotina ou no faturamento.</li>
-              <li>Use prioridade alta apenas para bloqueios reais.</li>
-            </ul>
-          </div>
-        </aside>
-      </section>
-
-      <section className={styles.listSection}>
-        <div className={styles.sectionHeader}>
-          <h3>Historico de tickets</h3>
-          <p>Acompanhe retorno do admin e andamento dos chamados.</p>
-        </div>
-
-        {loadingById || loadingByRef ? (
-          <div className={styles.emptyState}>Carregando tickets...</div>
-        ) : tickets.length ? (
-          <div className={styles.ticketList}>
-            {tickets.map((ticket) => {
-              const priorityLabel = normalizePriorityLabel(ticket.priority);
-              const status = resolveStatus(ticket);
-              const queueLabel = queueLabelMap[(ticket.destino as TicketQueue) || 'administrativo'] || 'Administracao';
-              const createdDate =
-                toDateValue(ticket.data) || toDateValue(ticket.d) || toDateValue(ticket.createdAt);
-              return (
-                <article key={ticket.id} className={styles.ticketCard}>
-                  <header>
-                    <div>
-                      <span className={styles.protocol}>#{ticket.id.slice(0, 8).toUpperCase()}</span>
-                      <h4>{ticket.titulo || 'Ticket sem titulo'}</h4>
-                    </div>
-                    <div className={styles.badges}>
-                      <span className={`${styles.priorityBadge} ${priorityClassMap[priorityLabel]}`}>{priorityLabel}</span>
-                      <span className={`${styles.statusBadge} ${statusClassMap[status]}`}>{status}</span>
-                    </div>
-                  </header>
-                  <p>{ticket.texto || 'Sem descricao registrada.'}</p>
-                  <footer>
-                    <span>{ticket.categoria || 'Sem categoria'}</span>
-                    <span>{queueLabel}</span>
-                    <span>{formatDate(createdDate)}</span>
-                  </footer>
-                </article>
-              );
-            })}
-          </div>
-        ) : (
-          <div className={styles.emptyState}>
-            <h4>Nenhum ticket encontrado</h4>
-            <p>Crie seu primeiro ticket para conversar com o time administrativo.</p>
-          </div>
-        )}
-      </section>
-    </PageShell>
+          {submitSuccess && <p className={styles.success} role="status">{submitSuccess}</p>}
+          {historyError && (
+            <div className={styles.emptyState} role="status">
+              <p>Não foi possível carregar todo o histórico de chamados.</p>
+              <button type="button" className="button secondary" onClick={() => {
+                byId.refresh();
+                byRef.refresh();
+                byLegacyId.refresh();
+              }}>Tentar novamente</button>
+            </div>
+          )}
+          {historyLoading && !tickets.length && !historyError && <p className="subtle" role="status">Buscando chamados…</p>}
+          {visibleTickets.length > 0 ? (
+            <div className={styles.ticketList}>
+              {visibleTickets.map((ticket) => {
+                const priority = supportPriority(ticket);
+                const status = supportStatus(ticket);
+                return (
+                  <article key={ticket.id} className={styles.ticketCard}>
+                    <header>
+                      <div>
+                        <span className={styles.protocol}>#{supportProtocol(ticket.id)}</span>
+                        <h3>{ticket.titulo || 'Chamado sem título'}</h3>
+                      </div>
+                      <div className={styles.badges}>
+                        <span className={`${styles.priorityBadge} ${priorityClassMap[priority]}`}>{SUPPORT_PRIORITY_LABELS[priority]}</span>
+                        <span className={`${styles.statusBadge} ${statusClassMap[status]}`}>{SUPPORT_STATUS_LABELS[status]}</span>
+                      </div>
+                    </header>
+                    {ticket.texto && <p>{ticket.texto}</p>}
+                    {ticket.resposta?.trim() && (
+                      <section className={styles.ticketResponse} aria-label="Resposta do suporte">
+                        <strong>Resposta do suporte</strong>
+                        {ticket.respostaEm != null && <small>{formatDate(supportDate(ticket.respostaEm))}</small>}
+                        <p>{ticket.resposta}</p>
+                      </section>
+                    )}
+                    <footer>
+                      <span>{SUPPORT_QUEUE_LABELS[supportQueue(ticket.destino)]}</span>
+                      <span>{formatDate(supportDate(ticket.data, ticket.d, ticket.createdAt))}</span>
+                    </footer>
+                  </article>
+                );
+              })}
+            </div>
+          ) : !historyLoading && !historyError && (
+            <div className={styles.emptyState}>
+              <p>{term ? 'Nenhum chamado corresponde à busca.' : 'Nenhum chamado aberto por este cadastro.'}</p>
+            </div>
+          )}
+        </section>
+      )}
+    </>
   );
 }

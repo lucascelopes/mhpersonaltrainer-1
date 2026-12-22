@@ -1,5 +1,6 @@
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebaseApp } from './firebase';
+import type { PersonalProfile } from './firestoreService';
 
 type InvitePreview = {
   displayName: string;
@@ -24,8 +25,16 @@ const inviteFunctions = () => {
   return functions;
 };
 
+export function parsePersonalInviteCode(value?: string | null): number | null {
+  const normalized = value?.trim() ?? '';
+  if (!/^\d{1,10}$/.test(normalized)) return null;
+  const code = Number(normalized);
+  return code > 0 ? code : null;
+}
+
 export const inviteErrorMessage = (error: unknown) => {
   const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
+  if (code === 'functions/permission-denied') return 'Este convite é exclusivo para contas de aluno.';
   if (code === 'functions/not-found') return 'Personal não encontrado.';
   if (code === 'functions/resource-exhausted') return 'Este personal atingiu o limite de alunos do plano gratuito.';
   if (code === 'functions/already-exists') return 'Este e-mail já possui uma conta. Entre para continuar.';
@@ -82,4 +91,9 @@ export async function ensurePersonalIdentity(): Promise<{ code: number }> {
   const result = await call();
   if (!result.data?.isPersonal || !result.data.code) throw new Error('Conta profissional não encontrada.');
   return { code: result.data.code };
+}
+
+export async function listAgendaFitProfessionals(): Promise<PersonalProfile[]> {
+  const call = httpsCallable<void, PersonalProfile[]>(inviteFunctions(), 'listAgendaFitProfessionals');
+  return (await call()).data;
 }

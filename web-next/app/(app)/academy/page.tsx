@@ -278,6 +278,8 @@ export default function AcademyDashboardPage() {
   }, [activePlans]);
 
   const recentInvoices = useMemo(() => invoices.slice(0, 4), [invoices]);
+  const invoiceMetric = loadingInvoices ? '…' : invoicesError && invoices.length === 0 ? '—' : null;
+  const rosterMetric = loadingAcademy ? '…' : academyError && students.length + personals.length === 0 ? '—' : null;
 
   const invoiceErrorLink = useMemo(() => {
     if (!invoicesError) return '';
@@ -976,27 +978,27 @@ export default function AcademyDashboardPage() {
           <section className="academy-ops-strip">
             <article className="academy-ops-strip-item">
               <span>Alunos ativos</span>
-              <strong>{loadingAcademy ? '...' : summary.activeStudents}</strong>
-              <small>Total {loadingAcademy ? '...' : summary.totalStudents}</small>
+              <strong>{rosterMetric ?? summary.activeStudents}</strong>
+              <small>Total {rosterMetric ?? summary.totalStudents}</small>
             </article>
             <article className="academy-ops-strip-item">
               <span>Personais ativos</span>
-              <strong>{loadingAcademy ? '...' : summary.totalPersonals}</strong>
+              <strong>{rosterMetric ?? summary.totalPersonals}</strong>
               <small>Equipe da academia</small>
             </article>
             <article className="academy-ops-strip-item">
               <span>Perfis com credencial</span>
-              <strong>{loadingAcademy ? '...' : accessSetup.withAnyMethod}</strong>
-              <small>{loadingAcademy ? '...' : `${accessSetup.completion}% do total`}</small>
+              <strong>{rosterMetric ?? accessSetup.withAnyMethod}</strong>
+              <small>{rosterMetric ?? `${accessSetup.completion}% do total`}</small>
             </article>
             <article className="academy-ops-strip-item">
               <span>Faturas pendentes</span>
-              <strong>{loadingInvoices ? '...' : pendingInvoicesCount}</strong>
-              <small>{loadingInvoices ? '...' : formatCurrency(pendingTotal)}</small>
+              <strong>{invoiceMetric ?? pendingInvoicesCount}</strong>
+              <small>{invoiceMetric ?? formatCurrency(pendingTotal)}</small>
             </article>
             <article className="academy-ops-strip-item">
               <span>Recebido</span>
-              <strong>{loadingInvoices ? '...' : formatCurrency(paidTotal)}</strong>
+              <strong>{invoiceMetric ?? formatCurrency(paidTotal)}</strong>
               <small>Pagamentos confirmados</small>
             </article>
           </section>
@@ -1064,17 +1066,17 @@ export default function AcademyDashboardPage() {
                 </div>
               </div>
               <ul className="academy-ops-list-status">
-                <li className={!loadingAcademy && accessSetup.withoutMethod === 0 ? 'is-ok' : ''}>
+                <li className={!rosterMetric && !academyError && accessSetup.withoutMethod === 0 ? 'is-ok' : ''}>
                   <span>Pendencias de credencial</span>
-                  <strong>{loadingAcademy ? '...' : accessSetup.withoutMethod}</strong>
+                  <strong>{rosterMetric ?? accessSetup.withoutMethod}</strong>
                 </li>
-                <li className={!loadingAcademy && summary.unassignedStudents === 0 ? 'is-ok' : ''}>
+                <li className={!rosterMetric && !academyError && summary.unassignedStudents === 0 ? 'is-ok' : ''}>
                   <span>Alunos sem personal</span>
-                  <strong>{loadingAcademy ? '...' : summary.unassignedStudents}</strong>
+                  <strong>{rosterMetric ?? summary.unassignedStudents}</strong>
                 </li>
-                <li className={!loadingInvoices && pendingInvoicesCount === 0 ? 'is-ok' : ''}>
+                <li className={!invoiceMetric && !invoicesError && pendingInvoicesCount === 0 ? 'is-ok' : ''}>
                   <span>Pendencias financeiras</span>
-                  <strong>{loadingInvoices ? '...' : pendingInvoicesCount}</strong>
+                  <strong>{invoiceMetric ?? pendingInvoicesCount}</strong>
                 </li>
                 <li className={hasOpenRouter ? 'is-ok' : ''}>
                   <span>Comparacao facial IA</span>
@@ -1109,11 +1111,11 @@ export default function AcademyDashboardPage() {
               <div className="academy-ops-money-grid">
                 <div>
                   <span>Recebido</span>
-                  <strong>{loadingInvoices ? '...' : formatCurrency(paidTotal)}</strong>
+                  <strong>{invoiceMetric ?? formatCurrency(paidTotal)}</strong>
                 </div>
                 <div>
                   <span>Pendente</span>
-                  <strong>{loadingInvoices ? '...' : formatCurrency(pendingTotal)}</strong>
+                  <strong>{invoiceMetric ?? formatCurrency(pendingTotal)}</strong>
                 </div>
                 <div>
                   <span>Planos ativos</span>
@@ -1125,7 +1127,7 @@ export default function AcademyDashboardPage() {
               ) : recentInvoices.length ? (
                 <div className="academy-ops-feed">
                   {recentInvoices.map((invoice) => (
-                    <div key={invoice.id} className="academy-ops-feed-row">
+                    <div key={invoice.paymentPath || invoice.id} className="academy-ops-feed-row">
                       <div>
                         <strong>{invoice.planName || invoice.descricao || 'Cobranca'}</strong>
                         <span>

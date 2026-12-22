@@ -6,6 +6,7 @@ import './student-dark-surfaces.css';
 import './personal-portal-dark-theme.css';
 import './app-refresh.css';
 import './personal-reference.css';
+import './student-desktop.css';
 
 export const metadata: Metadata = {
   robots: {

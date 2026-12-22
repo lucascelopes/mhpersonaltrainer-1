@@ -1,7 +1,9 @@
 'use client';
 
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import AiInsightsPanel from '@/components/AiInsightsPanel';
@@ -12,34 +14,46 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from '@/lib/firebaseClient';
 import { getStorageErrorMessage } from '@/lib/services/firebaseErrors';
 import { firestoreService } from '@/lib/services/firestoreService';
+import styles from './page.module.css';
 
 interface StudentDoc {
   id: string;
   display_name?: string;
+  displayName?: string;
   email?: string;
   photo_url?: string;
+  photoUrl?: string;
   personal_photo_url?: string;
+  personalPhotoUrl?: string;
   phone_number?: string;
+  phoneNumber?: string;
   cidade?: string;
+  cidadeAtual?: string;
+  city?: string;
   estado?: string;
+  uf?: string;
+  state?: string;
   objetivoNoApp?: string;
   alunoDesde?: any;
   created_time?: any;
+  createdTime?: any;
   last_active_time?: any;
-  acessoSuspenso?: boolean;
+  lastActiveTime?: any;
+  acessoSuspenso?: boolean | string | number;
   codigoPersonal?: string | number;
 }
 
 export default function StudentDetailPage({ params }: { params: { id: string } }) {
-  const { user, role } = useAuth();
+  const { user } = useAuth();
   const pathname = usePathname();
+  const studentId = exportedRouteId(pathname, '/students', params.id);
+  return <StudentProfile key={JSON.stringify([user?.uid, studentId])} studentId={studentId} />;
+}
+
+function StudentProfile({ studentId }: { studentId: string }) {
+  const { user, role } = useAuth();
   const router = useRouter();
-  const studentId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'students' ? last : params.id;
-  }, [pathname, params.id]);
-  const { data, loading } = useDocumentData<StudentDoc>(['users', studentId]);
+  const { data, loading, error, online, refresh } = useDocumentData<StudentDoc>(['users', studentId]);
   const isPersonal = role === 'personal' || role === 'professor';
   const [personalPhotoFile, setPersonalPhotoFile] = useState<File | null>(null);
   const [personalPhotoPreview, setPersonalPhotoPreview] = useState<string | null>(null);
@@ -50,13 +64,25 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
   const [actionLoading, setActionLoading] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
+  const actionsId = useId();
+  const actionsButton = useRef<HTMLButtonElement>(null);
+  const photoInputId = useId();
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoUpload = useRef<{ file: File; path: string; url?: string } | null>(null);
+  const photoUpdating = useRef(false);
 
-  const name = data?.display_name || data?.email?.split('@')[0] || 'Aluno';
-  const status = data?.acessoSuspenso ? 'inativo' : 'ativo';
-  const createdAt = data?.alunoDesde ?? data?.created_time;
-  const lastActive = data?.last_active_time;
-  const personalPhotoUrl = data?.personal_photo_url;
-  const personalPhotoDisplay = personalPhotoPreview || personalPhotoUrl || '';
+  const name = data?.display_name?.trim() || data?.displayName?.trim() || data?.email?.split('@')[0] || 'Aluno';
+  const suspended = data?.acessoSuspenso;
+  const status = suspended === true || suspended === 'true' || suspended === 1 ? 'inativo' : 'ativo';
+  const createdAt = data?.alunoDesde ?? data?.created_time ?? data?.createdTime;
+  const lastActive = data?.last_active_time ?? data?.lastActiveTime;
+  const personalPhotoUrl = data?.personal_photo_url || data?.personalPhotoUrl;
+  const originalPhoto = data?.photo_url || data?.photoUrl;
+  const profilePhoto = personalPhotoUrl || originalPhoto;
+  const photoPreviewSrc = personalPhotoPreview || profilePhoto;
+  const location = [data?.cidade || data?.cidadeAtual || data?.city, data?.estado || data?.uf || data?.state].filter(Boolean).join(' / ');
+  const studentQuery = `studentId=${encodeURIComponent(studentId)}`;
+  const statusLabel = status === 'ativo' ? 'Ativo' : 'Inativo';
 
   const handleOpenChat = async () => {
     if (!user?.uid || !data) return;
@@ -66,7 +92,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
           detail: {
             userId: studentId,
             name,
-            photoUrl: data.photo_url,
+            photoUrl: originalPhoto,
           },
         })
       );
@@ -77,7 +103,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
     if (!isPersonal || !user?.uid || !data) return;
     const isInactive = status === 'inativo';
     if (!isInactive) {
-      const confirmed = window.confirm('Deseja desativar este aluno? Ele nao acessara o app.');
+      const confirmed = window.confirm('Desativar o acesso deste aluno ao MHPersonal?');
       if (!confirmed) return;
     }
     setActionLoading(true);
@@ -104,9 +130,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
 
   const handleRemoveStudent = async () => {
     if (!isPersonal || !user?.uid || !data) return;
-    const confirmed = window.confirm(
-      'Deseja excluir este aluno da sua lista? A conta dele continuara ativa.'
-    );
+    const confirmed = window.confirm('Remover este aluno da sua lista? A conta dele continuará ativa.');
     if (!confirmed) return;
     setActionLoading(true);
     setActionError('');
@@ -135,228 +159,199 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
     };
   }, [personalPhotoFile]);
 
+  const clearPhotoSelection = () => {
+    setPersonalPhotoFile(null);
+    photoUpload.current = null;
+    if (photoInput.current) photoInput.current.value = '';
+  };
+
   const handleSavePersonalPhoto = async () => {
-    if (!isPersonal || !user?.uid || !personalPhotoFile) return;
+    if (!isPersonal || !user?.uid || !data || !personalPhotoFile || !online || photoUpdating.current) return;
+    photoUpdating.current = true;
     setPersonalPhotoSaving(true);
     setPersonalPhotoError('');
     setPersonalPhotoSuccess('');
     try {
-      const safeName = name.replace(/[^a-z0-9-]/gi, '').toLowerCase() || 'aluno';
-      const storageRef = ref(
-        storage,
-        `users/${studentId}/personal-photo/${user.uid}/${safeName}-${Date.now()}-${personalPhotoFile.name}`
-      );
-      const upload = await uploadBytes(storageRef, personalPhotoFile);
-      const url = await getDownloadURL(upload.ref);
+      let target = photoUpload.current;
+      if (target?.file !== personalPhotoFile) {
+        const fileName = personalPhotoFile.name.replace(/[^a-z0-9._-]/gi, '_');
+        target = { file: personalPhotoFile, path: `users/${studentId}/personal-photo/${user.uid}/${Date.now()}-${fileName}` };
+        photoUpload.current = target;
+      }
+      if (!target.url) {
+        const upload = await uploadBytes(ref(storage, target.path), personalPhotoFile);
+        target.url = await getDownloadURL(upload.ref);
+      }
       await updateDoc(doc(db, 'users', studentId), {
-        personal_photo_url: url,
+        personal_photo_url: target.url,
+        personalPhotoUrl: deleteField(),
         personal_photo_updated_at: serverTimestamp(),
         personal_photo_updated_by: user.uid,
       });
       setPersonalPhotoSuccess('Foto personalizada salva.');
-      setPersonalPhotoFile(null);
-    } catch (err: any) {
-      setPersonalPhotoError(getStorageErrorMessage(err, 'Erro ao enviar foto.'));
+      clearPhotoSelection();
+    } catch (err) {
+      setPersonalPhotoError(photoUpload.current?.url
+        ? 'A foto foi enviada, mas a ficha não foi atualizada. Tente salvar novamente.'
+        : getStorageErrorMessage(err, 'Não foi possível enviar a foto. Tente novamente.'));
     } finally {
+      photoUpdating.current = false;
       setPersonalPhotoSaving(false);
     }
   };
 
   const handleRemovePersonalPhoto = async () => {
-    if (!isPersonal || !user?.uid || !personalPhotoUrl) return;
+    if (!isPersonal || !user?.uid || !data || !personalPhotoUrl || !online || photoUpdating.current) return;
+    photoUpdating.current = true;
     setPersonalPhotoSaving(true);
     setPersonalPhotoError('');
     setPersonalPhotoSuccess('');
     try {
       await updateDoc(doc(db, 'users', studentId), {
         personal_photo_url: deleteField(),
+        personalPhotoUrl: deleteField(),
         personal_photo_updated_at: serverTimestamp(),
         personal_photo_updated_by: user.uid,
       });
       setPersonalPhotoSuccess('Foto personalizada removida.');
-    } catch (err: any) {
-      setPersonalPhotoError(err.message || 'Erro ao remover foto.');
+    } catch {
+      setPersonalPhotoError('Não foi possível remover a foto. Tente novamente.');
     } finally {
+      photoUpdating.current = false;
       setPersonalPhotoSaving(false);
     }
   };
 
   return (
-    <PageShell
-      title={name}
-      description="Informacoes do aluno e atalhos rapidos."
-      breadcrumbs={[{ label: 'Alunos', href: '/students' }]}
-    >
-      {loading && (
-        <div className="card">
-          <p className="subtle">Carregando...</p>
-        </div>
-      )}
+    <PageShell title="Ficha do aluno" breadcrumbs={[{ label: 'Alunos', href: '/students' }]}>
+      {loading && <p className="subtle" role="status">Abrindo ficha…</p>}
       {!loading && !data && (
         <div className="card">
-          <p className="subtle">Aluno nao encontrado.</p>
+          <p className="subtle" role={error ? 'alert' : 'status'}>
+            {!online ? 'Conecte-se à internet para abrir esta ficha.' : error ? 'Não foi possível abrir a ficha.' : 'Aluno não encontrado.'}
+          </p>
+          {error && online && <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>}
         </div>
       )}
       {!loading && data && (
-        <div className="student-profile">
-          <div className="portal-card portal-card--highlight student-profile-hero">
-            <div className="student-profile-hero-main">
-              <div className="student-profile-avatar-stack">
-                <div className="student-profile-avatar is-student">
-                  {data.photo_url ? (
-                    <img src={data.photo_url} alt={name} />
-                  ) : (
-                    <span>{name.charAt(0).toUpperCase()}</span>
-                  )}
-                </div>
-                <div className="student-profile-avatar is-personal">
-                  {personalPhotoDisplay ? (
-                    <img src={personalPhotoDisplay} alt={`${name} personalizado`} />
-                  ) : (
-                    <span>{name.charAt(0).toUpperCase()}</span>
-                  )}
-                </div>
+        <div className={`student-profile ${styles.profile}`}>
+          <section className={`portal-card ${styles.overview}`} aria-labelledby="student-name">
+            <div className={styles.identity}>
+              <div className={styles.avatar} aria-hidden="true">
+                {profilePhoto ? <img src={profilePhoto} alt="" /> : name.charAt(0).toUpperCase()}
               </div>
-              <div className="student-profile-identity">
-                <div className="student-profile-title-row">
-                  <p className="pill">Aluno</p>
-                  <span className={`students-status is-${status}`}>{status}</span>
-                  {data.codigoPersonal && (
-                    <span className="portal-tag">Personal {String(data.codigoPersonal)}</span>
-                  )}
+              <div className={styles.identityText}>
+                <h2 id="student-name">{name}</h2>
+                <div className={styles.status}>
+                  <span className={`students-status is-${status}`}>{statusLabel}</span>
+                  {data.codigoPersonal && <span className="subtle">Personal {String(data.codigoPersonal)}</span>}
                 </div>
-                <h2>{name}</h2>
-                <p className="subtle">{data.email || 'Email nao informado'}</p>
-                <div className="student-profile-avatar-legend">
-                  <span className="student-profile-avatar-dot is-personal">Personal</span>
-                  <span className="student-profile-avatar-dot is-student">Aluno real</span>
-                </div>
+                {data.email && <p className="subtle">{data.email}</p>}
               </div>
-              <div className="student-profile-hero-actions">
-                <Link
-                  href={`/workout/create?studentId=${studentId}`}
-                  className="button"
-                >
-                  Adicionar treino
-                </Link>
-                <Link href="/evaluations/create" className="button secondary">
-                  Nova avaliacao
-                </Link>
-                {isPersonal && (
-                  <button type="button" className="button secondary" onClick={handleOpenChat}>
-                    Abrir chat
-                  </button>
-                )}
-                {isPersonal && (
-                  <div className="student-profile-actions-menu">
+            </div>
+            <div className={styles.actions}>
+              <Link href={`/workout/create?${studentQuery}`} className="button">Criar treino</Link>
+              <Link href={`/evaluations/create?${studentQuery}`} className="button secondary">Nova avaliação</Link>
+              {isPersonal && (
+                <>
+                  <button type="button" className="button secondary" onClick={handleOpenChat}>Conversar</button>
+                  <div className="student-profile-actions-menu" onKeyDown={(event) => {
+                    if (event.key === 'Escape' && actionMenuOpen) {
+                      setActionMenuOpen(false);
+                      actionsButton.current?.focus();
+                    }
+                  }}>
                     <button
+                      ref={actionsButton}
                       type="button"
                       className="button ghost"
+                      aria-controls={actionsId}
+                      aria-expanded={actionMenuOpen}
+                      disabled={actionLoading}
                       onClick={() => setActionMenuOpen((prev) => !prev)}
                     >
-                      Acoes
+                      Mais ações
                     </button>
-                    {actionMenuOpen && (
-                      <div className="student-profile-actions-popover">
-                        <button
-                          type="button"
-                          className={`button ghost sm ${
-                            status === 'inativo' ? 'is-success' : 'is-warning'
-                          }`}
-                          onClick={() => {
-                            setActionMenuOpen(false);
-                            handleToggleStatus();
-                          }}
-                          disabled={actionLoading}
-                        >
-                          {actionLoading ? 'Salvando...' : status === 'inativo' ? 'Ativar' : 'Desativar'}
-                        </button>
-                        <button
-                          type="button"
-                          className="button ghost sm is-danger"
-                          onClick={() => {
-                            setActionMenuOpen(false);
-                            handleRemoveStudent();
-                          }}
-                          disabled={actionLoading}
-                        >
-                          Excluir
-                        </button>
-                      </div>
-                    )}
+                    <div id={actionsId} className={`student-profile-actions-popover ${styles.popover}`} hidden={!actionMenuOpen}>
+                      <button
+                        type="button"
+                        className={`button ghost sm ${status === 'inativo' ? 'is-success' : 'is-warning'}`}
+                        onClick={() => {
+                          setActionMenuOpen(false);
+                          actionsButton.current?.focus();
+                          void handleToggleStatus();
+                        }}
+                      >
+                        {status === 'inativo' ? 'Reativar aluno' : 'Desativar acesso'}
+                      </button>
+                      <button
+                        type="button"
+                        className="button ghost sm is-danger"
+                        onClick={() => {
+                          setActionMenuOpen(false);
+                          actionsButton.current?.focus();
+                          void handleRemoveStudent();
+                        }}
+                      >
+                        Remover da lista
+                      </button>
+                    </div>
                   </div>
-                )}
-                {(actionMessage || actionError) && (
-                  <span className={`student-profile-action-feedback ${actionError ? 'is-error' : ''}`}>
-                    {actionError || actionMessage}
-                  </span>
-                )}
-              </div>
+                </>
+              )}
             </div>
-            <div className="student-profile-hero-metrics">
-              <div className="student-profile-metric">
-                <span>Telefone</span>
-                <strong>{data.phone_number || '-'}</strong>
-              </div>
-              <div className="student-profile-metric">
-                <span>Cidade</span>
-                <strong>
-                  {[data.cidade, data.estado].filter(Boolean).join(' / ') || '-'}
-                </strong>
-              </div>
-              <div className="student-profile-metric">
-                <span>Objetivo</span>
-                <strong>{data.objetivoNoApp || '-'}</strong>
-              </div>
-              <div className="student-profile-metric">
-                <span>Aluno desde</span>
-                <strong>{formatDate(createdAt)}</strong>
-              </div>
-              <div className="student-profile-metric">
-                <span>Ultimo acesso</span>
-                <strong>{formatDate(lastActive)}</strong>
-              </div>
-              <div className="student-profile-metric">
-                <span>UID do aluno</span>
-                <strong>{studentId}</strong>
-              </div>
-            </div>
-          </div>
+            {actionLoading && <p className="subtle" role="status">Atualizando a ficha…</p>}
+            {(actionMessage || actionError) && (
+              <p className={`student-profile-action-feedback ${actionError ? 'is-error' : ''}`} role={actionError ? 'alert' : 'status'}>
+                {actionError || actionMessage}
+              </p>
+            )}
+            <dl className={styles.metrics}>
+              <div><dt>Telefone</dt><dd>{data.phone_number || data.phoneNumber || '—'}</dd></div>
+              <div><dt>Cidade</dt><dd>{location || '—'}</dd></div>
+              <div><dt>Objetivo</dt><dd>{data.objetivoNoApp || '—'}</dd></div>
+              <div><dt>Aluno desde</dt><dd>{formatDate(createdAt)}</dd></div>
+              <div><dt>Último acesso</dt><dd>{formatDate(lastActive)}</dd></div>
+            </dl>
+          </section>
 
           <div className="student-profile-grid">
             <div className="student-profile-main">
               <div className="portal-card student-profile-card student-profile-actions-card">
                 <div className="student-profile-section-header">
                   <div>
-                    <h3>Operacoes do aluno</h3>
-                    <p className="subtle">
-                      Treinos, avaliacoes, documentos e insights para evoluir o aluno.
-                    </p>
+                    <h3>Acompanhamento</h3>
                   </div>
                 </div>
                 <div className="student-profile-actions-grid">
                   <Link
-                    href={`/workouts?studentId=${studentId}`}
+                    href={`/workouts?${studentQuery}`}
                     className="student-profile-action"
                   >
                     Treinos do aluno
-                    <span>Veja rotina ativa e historico.</span>
+                    <span>Rotinas ativas e histórico.</span>
                   </Link>
-                  <Link href="/evaluations" className="student-profile-action">
-                    Avaliacoes
-                    <span>Acesse o historico e status.</span>
+                  <Link href={`/evaluations?${studentQuery}`} className="student-profile-action">
+                    Avaliações
+                    <span>Histórico e situação das avaliações.</span>
                   </Link>
-                  <Link href="/documents/aluno" className="student-profile-action">
+                  <Link href={`/documents?${studentQuery}`} className="student-profile-action">
                     Documentos
                     <span>Arquivos, laudos e anexos.</span>
                   </Link>
-                  <Link href="/progress" className="student-profile-action">
+                  <Link href={`/progress?${studentQuery}`} className="student-profile-action">
                     Progresso
-                    <span>Graficos de evolucao do aluno.</span>
+                    <span>Treinos praticados, avaliações e medidas.</span>
                   </Link>
+                  {isPersonal && (
+                    <Link href={`/financeiro/personal?${studentQuery}`} className="student-profile-action">
+                      Financeiro do aluno
+                      <span>Consulte as cobranças ou envie uma fatura.</span>
+                    </Link>
+                  )}
                   <Link
                     href={`/ai/assistant?prompt=${encodeURIComponent(
-                      `Resumo rapido da evolucao do aluno ${name}.`
+                      `Resumo rápido da evolução do aluno ${name}.`
                     )}`}
                     className="student-profile-action"
                   >
@@ -384,48 +379,42 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
                     </p>
                   </div>
                 </div>
-                <div className="student-profile-photo-preview">
-                  <div className="student-profile-avatar-stack is-compact">
-                    <div className="student-profile-avatar is-student">
-                      {data.photo_url ? (
-                        <img src={data.photo_url} alt={name} />
-                      ) : (
-                        <span>{name.charAt(0).toUpperCase()}</span>
-                      )}
-                    </div>
-                    <div className="student-profile-avatar is-personal">
-                      {personalPhotoDisplay ? (
-                        <img src={personalPhotoDisplay} alt={`${name} personalizado`} />
-                      ) : (
-                        <span>{name.charAt(0).toUpperCase()}</span>
-                      )}
-                    </div>
+                <div className={styles.photoPreview}>
+                  <div className={styles.avatar} aria-hidden="true">
+                    {photoPreviewSrc ? (
+                      <img src={photoPreviewSrc} alt="" />
+                    ) : (
+                      <span>{name.charAt(0).toUpperCase()}</span>
+                    )}
                   </div>
                   <div className="student-profile-photo-info">
                     <strong>
-                      {personalPhotoDisplay ? 'Foto personalizada ativa' : 'Sem foto personalizada'}
+                      {personalPhotoFile ? 'Prévia da nova foto' : personalPhotoUrl ? 'Foto personalizada ativa' : 'Sem foto personalizada'}
                     </strong>
-                    <span className="subtle">
-                      {personalPhotoFile
-                        ? `${personalPhotoFile.name} - ${(personalPhotoFile.size / 1024 / 1024).toFixed(2)} MB`
-                        : 'Envie uma imagem para destacar este aluno.'}
-                    </span>
-                    <div className="student-profile-avatar-legend">
-                      <span className="student-profile-avatar-dot is-personal">Personal</span>
-                      <span className="student-profile-avatar-dot is-student">Aluno real</span>
-                    </div>
+                    {personalPhotoFile && <span className="subtle">{personalPhotoFile.name}</span>}
                   </div>
                 </div>
                 {isPersonal ? (
                   <>
+                    <label htmlFor={photoInputId}>Escolher imagem</label>
                     <input
+                      id={photoInputId}
+                      ref={photoInput}
                       className="student-profile-file"
                       type="file"
                       accept="image/*"
                       onChange={(event) => {
-                        setPersonalPhotoFile(event.target.files?.[0] || null);
+                        const file = event.target.files?.[0];
+                        if (!file) return;
                         setPersonalPhotoError('');
                         setPersonalPhotoSuccess('');
+                        if (file.type && !file.type.startsWith('image/')) {
+                          clearPhotoSelection();
+                          setPersonalPhotoError('Escolha um arquivo de imagem.');
+                          return;
+                        }
+                        photoUpload.current = null;
+                        setPersonalPhotoFile(file);
                       }}
                       disabled={personalPhotoSaving}
                     />
@@ -434,55 +423,39 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
                         className="button"
                         type="button"
                         onClick={handleSavePersonalPhoto}
-                        disabled={!personalPhotoFile || personalPhotoSaving}
+                        disabled={!personalPhotoFile || personalPhotoSaving || !online}
                       >
                         {personalPhotoSaving ? 'Salvando...' : 'Salvar foto'}
                       </button>
-                      {personalPhotoUrl && (
+                      {personalPhotoFile ? (
+                        <button className="button secondary" type="button" disabled={personalPhotoSaving} onClick={() => {
+                          clearPhotoSelection();
+                          setPersonalPhotoError('');
+                        }}>Descartar prévia</button>
+                      ) : personalPhotoUrl && (
                         <button
                           className="button secondary"
                           type="button"
                           onClick={handleRemovePersonalPhoto}
-                          disabled={personalPhotoSaving}
+                          disabled={personalPhotoSaving || !online}
                         >
                           Remover foto
                         </button>
                       )}
                     </div>
+                    {!online && <p className="subtle" role="status">Reconecte-se para alterar a foto.</p>}
                   </>
                 ) : (
                   <p className="subtle">Somente o personal pode enviar uma foto personalizada.</p>
                 )}
-                {personalPhotoError && <p className="student-profile-error">{personalPhotoError}</p>}
-                {personalPhotoSuccess && <p className="student-profile-success">{personalPhotoSuccess}</p>}
+                {personalPhotoError && <p className="student-profile-error" role="alert">{personalPhotoError}</p>}
+                {personalPhotoSuccess && <p className="student-profile-success" role="status">{personalPhotoSuccess}</p>}
               </div>
 
-              <div className="portal-card student-profile-card student-profile-summary-card">
-                <div className="student-profile-section-header">
-                  <div>
-                    <h3>Resumo rapido</h3>
-                    <p className="subtle">Informacoes chave para acompanhar o aluno.</p>
-                  </div>
-                </div>
-                <div className="student-profile-summary-grid">
-                  <div>
-                    <span>Status</span>
-                    <strong className={`students-status is-${status}`}>{status}</strong>
-                  </div>
-                  <div>
-                    <span>Aluno desde</span>
-                    <strong>{formatDate(createdAt)}</strong>
-                  </div>
-                  <div>
-                    <span>Ultimo acesso</span>
-                    <strong>{formatDate(lastActive)}</strong>
-                  </div>
-                  <div>
-                    <span>Objetivo</span>
-                    <strong>{data.objetivoNoApp || '-'}</strong>
-                  </div>
-                </div>
-              </div>
+              <details className={`portal-card ${styles.technical}`}>
+                <summary>Identificador do aluno</summary>
+                <p><code>{studentId}</code></p>
+              </details>
             </div>
           </div>
         </div>

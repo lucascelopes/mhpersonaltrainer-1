@@ -1,23 +1,22 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import DataTable from '@/components/data/DataTable';
 import AdminUserSheet, { type AdminUserSheetSeed } from '@/components/admin/AdminUserSheet';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
-import { firestoreService } from '@/lib/services/firestoreService';
+import { useAdminAccountStatus } from '@/components/admin/useAdminAccountStatus';
+import { getAdminDirectoryRole, normalizeDirectorySearch, type AdminDirectoryRole, type DirectoryAccount } from '@/lib/adminDirectoryRole';
 import styles from './page.module.css';
 
-interface RawUserRow {
+interface RawUserRow extends DirectoryAccount {
   id: string;
   display_name?: string;
   displayName?: string;
   email?: string;
-  admin?: boolean | string | number;
-  professorAccount?: boolean | string | number;
-  academyAccount?: boolean | string | number;
   created_time?: any;
   createdTime?: any;
   last_active_time?: any;
@@ -29,7 +28,7 @@ interface UserRow {
   id: string;
   displayName: string;
   email: string;
-  role: 'admin' | 'academy' | 'personal' | 'aluno';
+  role: AdminDirectoryRole;
   status: 'ativo' | 'suspenso';
   createdTime?: any;
   lastActiveTime?: any;
@@ -44,11 +43,25 @@ const roleLabel = (role: UserRow['role']) => {
 };
 
 export default function AdminUsersPage() {
-  const { data } = useCollectionData<RawUserRow>(['users']);
+  return (
+    <AdminGate>
+      <Suspense fallback={<p className="card" role="status">Buscando usuários…</p>}>
+        <AdminUsersContent />
+      </Suspense>
+    </AdminGate>
+  );
+}
+
+function AdminUsersContent() {
+  const { data, loading, error } = useCollectionData<RawUserRow>(['users']);
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'all' | UserRow['role']>('all');
-  const [savingId, setSavingId] = useState('');
-  const [actionError, setActionError] = useState('');
+  const requestedRole = useSearchParams().get('role');
+  const initialRole = requestedRole === 'personal' || requestedRole === 'admin' ||
+    requestedRole === 'academy' || requestedRole === 'aluno' ? requestedRole : 'all';
+  const [roleFilter, setRoleFilter] = useState<'all' | UserRow['role']>(initialRole);
+  useEffect(() => { setRoleFilter(initialRole); }, [initialRole]);
+  const [accessFilter, setAccessFilter] = useState<'all' | UserRow['status']>('all');
+  const { savingId, feedback, canChangeStatus, changeStatus } = useAdminAccountStatus();
   const [sheetUser, setSheetUser] = useState<AdminUserSheetSeed | null>(null);
 
   const rows = useMemo<UserRow[]>(() => {
@@ -56,13 +69,7 @@ export default function AdminUsersPage() {
       const email = item.email || '';
       const displayName =
         item.displayName || item.display_name || (email ? email.split('@')[0] : 'Usuário');
-      const role = toBool(item.admin)
-        ? 'admin'
-        : toBool(item.academyAccount)
-          ? 'academy'
-          : toBool(item.professorAccount)
-            ? 'personal'
-            : 'aluno';
+      const role = getAdminDirectoryRole(item);
       const status = toBool(item.acessoSuspenso) ? 'suspenso' : 'ativo';
       return {
         id: item.id,
@@ -77,17 +84,18 @@ export default function AdminUsersPage() {
   }, [data]);
 
   const filteredRows = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const term = normalizeDirectorySearch(search);
     return rows.filter((row) => {
       if (roleFilter !== 'all' && row.role !== roleFilter) return false;
+      if (accessFilter !== 'all' && row.status !== accessFilter) return false;
       if (!term) return true;
       return (
-        row.displayName.toLowerCase().includes(term) ||
-        row.email.toLowerCase().includes(term) ||
-        row.id.toLowerCase().includes(term)
+        normalizeDirectorySearch(row.displayName).includes(term) ||
+        normalizeDirectorySearch(row.email).includes(term) ||
+        normalizeDirectorySearch(row.id).includes(term)
       );
     });
-  }, [rows, search, roleFilter]);
+  }, [rows, search, roleFilter, accessFilter]);
 
   const counts = useMemo(() => {
     const base = { total: rows.length, admins: 0, academias: 0, personals: 0, alunos: 0, suspensos: 0 };
@@ -101,22 +109,8 @@ export default function AdminUsersPage() {
     return base;
   }, [rows]);
 
-  const handleToggleStatus = async (row: UserRow) => {
-    const willActivate = row.status === 'suspenso';
-    if (!willActivate) {
-      const confirmed = window.confirm('Deseja bloquear este usuário?');
-      if (!confirmed) return;
-    }
-    setSavingId(row.id);
-    setActionError('');
-    try {
-      await firestoreService.updateStudentStatus(row.id, willActivate);
-    } catch (error: any) {
-      setActionError(error?.message || 'Erro ao atualizar o status do usuário.');
-    } finally {
-      setSavingId('');
-    }
-  };
+  const handleToggleStatus = (row: UserRow) =>
+    changeStatus({ id: row.id, name: row.displayName, suspended: row.status === 'suspenso' });
 
   const openUserSheet = (row: UserRow) => {
     setSheetUser({
@@ -134,7 +128,13 @@ export default function AdminUsersPage() {
       description="Visão completa de cadastros, perfis e status."
       breadcrumbs={[{ label: 'Admin', href: '/admin' }]}
     >
-      <AdminGate>
+      {loading ? (
+        <p className="card" role="status">Buscando usuários…</p>
+      ) : error && rows.length === 0 ? (
+        <p className="card" role="alert">Não foi possível carregar os usuários. Atualize a página para tentar novamente.</p>
+      ) : (
+      <>
+        {error && <p className="card" role="alert">Não foi possível atualizar a lista. Os dados exibidos podem estar desatualizados.</p>}
         <div className={`grid admin-users-summary ${styles.summary}`}>
           <div className="card">
             <h3>Total</h3>
@@ -177,14 +177,12 @@ export default function AdminUsersPage() {
                 onChange={(event) => setSearch(event.target.value)}
                 aria-label="Buscar usuário por nome, e-mail ou UID"
                 placeholder="Buscar usuário"
-                style={{ padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
               />
               <select
                 className={styles.roleSelect}
                 aria-label="Filtrar por perfil"
                 value={roleFilter}
                 onChange={(event) => setRoleFilter(event.target.value as typeof roleFilter)}
-                style={{ padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
               >
                 <option value="all">Todos os perfis</option>
                 <option value="admin">Admin</option>
@@ -192,13 +190,23 @@ export default function AdminUsersPage() {
                 <option value="personal">Personal</option>
                 <option value="aluno">Aluno</option>
               </select>
+              <select
+                className={styles.roleSelect}
+                aria-label="Filtrar por acesso"
+                value={accessFilter}
+                onChange={(event) => setAccessFilter(event.target.value as typeof accessFilter)}
+              >
+                <option value="all">Todos os acessos</option>
+                <option value="ativo">Ativos</option>
+                <option value="suspenso">Suspensos</option>
+              </select>
             </div>
           </div>
           <p className="subtle" style={{ marginTop: 12 }}>
-            Mostrando {filteredRows.length} de {rows.length} usuários.
+            Mostrando {filteredRows.length} de {rows.length} {rows.length === 1 ? 'usuário' : 'usuários'}.
           </p>
-          {actionError && (
-            <p style={{ marginTop: 12, color: '#c0392b' }}>{actionError}</p>
+          {feedback && (
+            <p className="subtle" role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>
           )}
           <div className={`admin-users-desktop ${styles.desktop}`}>
             <DataTable
@@ -215,14 +223,20 @@ export default function AdminUsersPage() {
                   ),
                 },
                 { key: 'role', label: 'Perfil', render: (row) => roleLabel(row.role) },
-                { key: 'status', label: 'Status' },
+                { key: 'status', label: 'Acesso', render: (row) => row.status === 'suspenso' ? 'Suspenso' : 'Ativo' },
                 { key: 'createdTime', label: 'Criado em', render: (row) => formatDate(row.createdTime) },
-                { key: 'lastActiveTime', label: 'Ultimo acesso', render: (row) => formatDate(row.lastActiveTime) },
+                { key: 'lastActiveTime', label: 'Último acesso', render: (row) => formatDate(row.lastActiveTime) },
                 {
                   key: 'actions',
                   label: 'Ações',
                   render: (row) => (
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" className="button secondary sm" onClick={(event) => {
+                        event.stopPropagation();
+                        openUserSheet(row);
+                      }}>
+                        Ver perfil
+                      </button>
                       <Link
                         href={`/notifications/admin?userId=${row.id}`}
                         className="button secondary sm"
@@ -230,17 +244,17 @@ export default function AdminUsersPage() {
                       >
                         Mensagem
                       </Link>
-                      <button
+                      {canChangeStatus(row.id) && <button
                         type="button"
                         className={`button ${row.status === 'suspenso' ? 'secondary' : 'danger'} sm`}
                         onClick={(event) => {
                           event.stopPropagation();
                           handleToggleStatus(row);
                         }}
-                        disabled={savingId === row.id}
+                        disabled={Boolean(savingId)}
                       >
-                        {savingId === row.id ? 'Salvando...' : row.status === 'suspenso' ? 'Ativar' : 'Bloquear'}
-                      </button>
+                        {savingId === row.id ? 'Salvando…' : row.status === 'suspenso' ? 'Reativar' : 'Suspender'}
+                      </button>}
                     </div>
                   ),
                 },
@@ -284,14 +298,14 @@ export default function AdminUsersPage() {
                       <Link href={`/notifications/admin?userId=${row.id}`} className="button secondary sm">
                         Mensagem
                       </Link>
-                      <button
+                      {canChangeStatus(row.id) && <button
                         type="button"
                         className={`button ${row.status === 'suspenso' ? 'secondary' : 'danger'} sm`}
                         onClick={() => handleToggleStatus(row)}
-                        disabled={savingId === row.id}
+                        disabled={Boolean(savingId)}
                       >
-                        {savingId === row.id ? 'Salvando...' : row.status === 'suspenso' ? 'Ativar' : 'Bloquear'}
-                      </button>
+                        {savingId === row.id ? 'Salvando…' : row.status === 'suspenso' ? 'Reativar' : 'Suspender'}
+                      </button>}
                     </div>
                   </article>
                 </li>
@@ -308,7 +322,8 @@ export default function AdminUsersPage() {
           onClose={() => setSheetUser(null)}
           onSelectUser={(userId) => setSheetUser({ id: userId })}
         />
-      </AdminGate>
+      </>
+      )}
     </PageShell>
   );
 }

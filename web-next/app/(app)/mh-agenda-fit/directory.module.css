@@ -1,0 +1,9 @@
+.discovery { min-width: 0; }
+.discovery h3, .discovery p { margin: 0; }
+.profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.profile { display: flex; align-items: center; gap: 12px; min-width: 0; height: 100%; color: inherit; text-decoration: none; }
+.profile:hover { border-color: var(--portal-accent-strong); }
+.profile > :first-child { flex-shrink: 0; }
+.info { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.info span, .info small { color: var(--portal-muted); }
+.state { display: grid; gap: 10px; justify-items: start; }

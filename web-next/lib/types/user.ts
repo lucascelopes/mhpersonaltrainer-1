@@ -82,5 +82,6 @@ export interface AuthState {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  hasProfileError: boolean;
   role: UserRole | null;
 }

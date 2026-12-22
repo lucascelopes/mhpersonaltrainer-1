@@ -2,7 +2,9 @@ import {
   collection,
   doc,
   getDocs,
+  getDocsFromServer,
   getDoc,
+  onSnapshot,
   addDoc,
   updateDoc,
   deleteDoc,
@@ -12,9 +14,13 @@ import {
   limit,
   Timestamp,
   writeBatch,
+  runTransaction,
+  setDoc,
+  type DocumentData,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { auth } from '@/lib/firebaseClient';
+import { readAssignedWorkoutSets, readWorkoutSets, serializeNativeWorkoutExercises, serializeWorkoutSets } from '@/lib/workoutSets';
 import { clearExerciseCatalog, getCachedExerciseCatalog, rememberExerciseCatalog, shouldRefreshExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, rememberAerobicWorkouts, rememberUserWorkouts, shouldRefreshUserWorkouts } from '@/lib/userWorkoutsCache';
 import {
@@ -100,6 +106,14 @@ export type TreinorExercisePayload = {
   Adicionados?: number;
 };
 
+const mapWorkout = (id: string, data: DocumentData): Workout => ({
+  ...data,
+  id,
+  seriesValues: readWorkoutSets(data.seriesValues),
+  createdAt: coerceDate(data.createdAt),
+  updatedAt: coerceDate(data.updatedAt),
+} as Workout);
+
 export async function fetchWorkouts(userId: string): Promise<QueryResult<Workout[]>> {
   try {
     const workoutsRef = collection(db, 'treinos');
@@ -110,12 +124,7 @@ export async function fetchWorkouts(userId: string): Promise<QueryResult<Workout
     );
     const snapshot = await getDocs(q);
     
-    const workouts: Workout[] = snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-      createdAt: doc.data().createdAt?.toDate(),
-      updatedAt: doc.data().updatedAt?.toDate(),
-    })) as Workout[];
+    const workouts: Workout[] = snapshot.docs.map((item) => mapWorkout(item.id, item.data()));
     
     return { data: workouts, error: null };
   } catch (error: any) {
@@ -123,12 +132,7 @@ export async function fetchWorkouts(userId: string): Promise<QueryResult<Workout
       const workoutsRef = collection(db, 'treinos');
       const q = query(workoutsRef, where('uid', '==', userId));
       const snapshot = await getDocs(q);
-      const workouts: Workout[] = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        createdAt: doc.data().createdAt?.toDate(),
-        updatedAt: doc.data().updatedAt?.toDate(),
-      })) as Workout[];
+      const workouts: Workout[] = snapshot.docs.map((item) => mapWorkout(item.id, item.data()));
       workouts.sort((a, b) => {
         const aTime = a.createdAt?.getTime?.() || 0;
         const bTime = b.createdAt?.getTime?.() || 0;
@@ -150,13 +154,8 @@ export async function fetchWorkoutById(workoutId: string): Promise<QueryResult<W
       return { data: null, error: 'Workout not found' };
     }
     
-    const workout: Workout = {
-      id: snapshot.id,
-      ...snapshot.data(),
-      createdAt: snapshot.data().createdAt?.toDate(),
-      updatedAt: snapshot.data().updatedAt?.toDate(),
-    } as Workout;
-    
+    const workout = mapWorkout(snapshot.id, snapshot.data());
+
     return { data: workout, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
@@ -168,8 +167,10 @@ export async function createWorkout(
 ): Promise<QueryResult<Workout>> {
   try {
     const workoutsRef = collection(db, 'treinos');
+    const { seriesValues, ...fields } = workout;
     const docRef = await addDoc(workoutsRef, {
-      ...workout,
+      ...fields,
+      ...(seriesValues && { seriesValues: serializeWorkoutSets(seriesValues) }),
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
@@ -193,8 +194,10 @@ export async function updateWorkout(
 ): Promise<QueryResult<void>> {
   try {
     const docRef = doc(db, 'treinos', workoutId);
+    const { seriesValues, ...fields } = updates;
     await updateDoc(docRef, {
-      ...updates,
+      ...fields,
+      ...(seriesValues && { seriesValues: serializeWorkoutSets(seriesValues) }),
       updatedAt: Timestamp.now(),
     });
     
@@ -248,12 +251,15 @@ export async function addExerciseToWorkout(
   }
 }
 
+export const newExerciseId = () => doc(collection(db, 'treinors')).id;
+
 export async function createExercise(
-  exercise: TreinorExercisePayload
+  exercise: TreinorExercisePayload,
+  exerciseId: string = newExerciseId()
 ): Promise<QueryResult<{ id: string }>> {
   try {
-    const exercisesRef = collection(db, 'treinors');
-    const docRef = await addDoc(exercisesRef, {
+    const docRef = doc(db, 'treinors', exerciseId);
+    await setDoc(docRef, {
       ...exercise,
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
@@ -454,7 +460,7 @@ export async function fetchWorkoutProgress(
   }
 }
 
-const refreshAvailableExercises = (): Promise<QueryResult<Exercise[]>> => {
+export const refreshAvailableExercises = (): Promise<QueryResult<Exercise[]>> => {
   if (catalogRefresh) return catalogRefresh;
   const generation = catalogGeneration;
   const ownerUid = auth.currentUser?.uid;
@@ -504,31 +510,61 @@ export async function fetchAvailableExercises(category?: string): Promise<QueryR
   return { data: result.data.filter((exercise) => exercise.colecao === category), error: result.error };
 }
 
-export async function fetchExerciseById(exerciseId: string): Promise<QueryResult<Exercise>> {
+type ExerciseDetail = Exercise & { nomeOriginal?: string; treinosNoLIst?: string };
+
+export function mapExerciseDetail(id: string, data: DocumentData): ExerciseDetail {
+  return {
+    id,
+    nomeOriginal: typeof data.nomeDoTreino === 'string' ? data.nomeDoTreino : undefined,
+    treinosNoLIst: typeof data.treinosNoLIst === 'string' ? data.treinosNoLIst : undefined,
+    nomeDoTreino: data.treinosNoLIst || data.nomeDoTreino || 'Exercício',
+    colecao: data.colecao || 'geral',
+    videoUrl: data.videoUrl,
+    videoUrl1080: data.videoUrl1080,
+    videoUrl720: data.videoUrl720,
+    fotoDoTreino: data.fotoDoTreino,
+    seriesRep: data.seriesRep,
+    carga: data.carga,
+    intervalo: data.intervalo,
+    adicionados: data.Adicionados,
+  };
+}
+
+export async function fetchExerciseById(exerciseId: string): Promise<QueryResult<ExerciseDetail>> {
   try {
     const ref = doc(db, 'treinors', exerciseId);
     const snapshot = await getDoc(ref);
     if (!snapshot.exists()) {
       return { data: null, error: 'Exercício não encontrado' };
     }
-    const data = snapshot.data();
-    const exercise: Exercise = {
-      id: snapshot.id,
-      nomeDoTreino: data.treinosNoLIst || data.nomeDoTreino || 'Exercício',
-      colecao: data.colecao || 'geral',
-      videoUrl: data.videoUrl,
-      videoUrl1080: data.videoUrl1080,
-      videoUrl720: data.videoUrl720,
-      fotoDoTreino: data.fotoDoTreino,
-      seriesRep: data.seriesRep,
-      carga: data.carga,
-      intervalo: data.intervalo,
-      adicionados: data.Adicionados,
-    };
-    return { data: exercise, error: null };
+    return { data: mapExerciseDetail(snapshot.id, snapshot.data()), error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }
+}
+
+export function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout {
+  const workout: UserWorkout = {
+    id,
+    nomeDoTreino: data.nomeDoTreino || 'Treino',
+    obsInstrucao: data.obsInstrucao,
+    duracao: data.duracao,
+    treino: normalizeWorkoutExerciseNames(data.treino),
+    seriesRep: data.seriesRep || [],
+    repeticoes: data.repeticoes || [],
+    carga: data.carga || [],
+    intervalo: data.intervalo || [],
+    videoUrls: data.videoUrls || [],
+    fotoUrls: data.fotoUrls || [],
+    arquivos: data.arquivos === true || data.arquivos === 'true',
+    diasDaSemana: data.diasDaSemana || [],
+    data: coerceDate(data.data),
+    lastCompletedAt: coerceDate(data.lastCompletedAt),
+    createdAt: coerceDate(data.createdAt),
+    updatedAt: coerceDate(data.updatedAt),
+  };
+  workout.seriesValues = readAssignedWorkoutSets(workout, data.seriesValues, data.exerciseConfigs);
+  return workout;
 }
 
 async function fetchUserWorkoutsFromServer(
@@ -538,26 +574,8 @@ async function fetchUserWorkoutsFromServer(
   try {
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
     const q = query(workoutsRef, orderBy('nomeDoTreino', 'desc'));
-    const snapshot = await getDocs(q);
-    const workouts: UserWorkout[] = snapshot.docs.map(doc => ({
-      id: doc.id,
-      nomeDoTreino: doc.data().nomeDoTreino || 'Treino',
-      obsInstrucao: doc.data().obsInstrucao,
-      duracao: doc.data().duracao,
-      treino: normalizeWorkoutExerciseNames(doc.data().treino),
-      seriesRep: doc.data().seriesRep || [],
-      repeticoes: doc.data().repeticoes || [],
-      carga: doc.data().carga || [],
-      intervalo: doc.data().intervalo || [],
-      videoUrls: doc.data().videoUrls || [],
-      fotoUrls: doc.data().fotoUrls || [],
-      arquivos: doc.data().arquivos === true || doc.data().arquivos === 'true',
-      diasDaSemana: doc.data().diasDaSemana || [],
-      data: coerceDate(doc.data().data),
-      lastCompletedAt: doc.data().lastCompletedAt?.toDate?.() || (doc.data().lastCompletedAt ? new Date(doc.data().lastCompletedAt) : undefined),
-      createdAt: doc.data().createdAt?.toDate(),
-      updatedAt: doc.data().updatedAt?.toDate(),
-    }));
+    const snapshot = await getDocsFromServer(q);
+    const workouts: UserWorkout[] = snapshot.docs.map((item) => mapAssignedWorkout(item.id, item.data()));
     const filtered = workouts.filter((workout) =>
       archived ? workout.arquivos === true : workout.arquivos !== true
     );
@@ -566,26 +584,8 @@ async function fetchUserWorkoutsFromServer(
     try {
       const workoutsRef = collection(db, 'users', userId, 'createTreinos');
       const q = query(workoutsRef);
-      const snapshot = await getDocs(q);
-      const workouts: UserWorkout[] = snapshot.docs.map(doc => ({
-        id: doc.id,
-        nomeDoTreino: doc.data().nomeDoTreino || 'Treino',
-        obsInstrucao: doc.data().obsInstrucao,
-        duracao: doc.data().duracao,
-        treino: normalizeWorkoutExerciseNames(doc.data().treino),
-        seriesRep: doc.data().seriesRep || [],
-        repeticoes: doc.data().repeticoes || [],
-        carga: doc.data().carga || [],
-        intervalo: doc.data().intervalo || [],
-        videoUrls: doc.data().videoUrls || [],
-        fotoUrls: doc.data().fotoUrls || [],
-        arquivos: doc.data().arquivos === true || doc.data().arquivos === 'true',
-        diasDaSemana: doc.data().diasDaSemana || [],
-        data: coerceDate(doc.data().data),
-        lastCompletedAt: doc.data().lastCompletedAt?.toDate?.() || (doc.data().lastCompletedAt ? new Date(doc.data().lastCompletedAt) : undefined),
-        createdAt: doc.data().createdAt?.toDate(),
-        updatedAt: doc.data().updatedAt?.toDate(),
-      }));
+      const snapshot = await getDocsFromServer(q);
+      const workouts: UserWorkout[] = snapshot.docs.map((item) => mapAssignedWorkout(item.id, item.data()));
       const filtered = workouts.filter((workout) =>
         archived ? workout.arquivos === true : workout.arquivos !== true
       );
@@ -630,6 +630,15 @@ export async function fetchUserWorkouts(userId: string, archived = false): Promi
   return refreshUserWorkouts(ownerUid, userId, archived);
 }
 
+// Pages that show another person's records can render the local list immediately,
+// then use this request to recheck current access and reconcile online changes.
+export function refreshUserWorkoutsNow(userId: string, archived = false): Promise<QueryResult<UserWorkout[]>> {
+  const ownerUid = auth.currentUser?.uid;
+  return ownerUid
+    ? refreshUserWorkouts(ownerUid, userId, archived)
+    : fetchUserWorkoutsFromServer(userId, archived);
+}
+
 export async function fetchUserWorkoutById(
   userId: string,
   workoutId: string
@@ -640,26 +649,7 @@ export async function fetchUserWorkoutById(
     if (!snapshot.exists()) {
       return { data: null, error: 'Treino não encontrado' };
     }
-    const data = snapshot.data();
-    const workout: UserWorkout = {
-      id: snapshot.id,
-      nomeDoTreino: data.nomeDoTreino || 'Treino',
-      obsInstrucao: data.obsInstrucao,
-      duracao: data.duracao,
-      treino: normalizeWorkoutExerciseNames(data.treino),
-      seriesRep: data.seriesRep || [],
-      repeticoes: data.repeticoes || [],
-      carga: data.carga || [],
-      intervalo: data.intervalo || [],
-      videoUrls: data.videoUrls || [],
-      fotoUrls: data.fotoUrls || [],
-      arquivos: data.arquivos === true || data.arquivos === 'true',
-      diasDaSemana: data.diasDaSemana || [],
-      data: coerceDate(data.data),
-      lastCompletedAt: data.lastCompletedAt?.toDate?.() || (data.lastCompletedAt ? new Date(data.lastCompletedAt) : undefined),
-      createdAt: data.createdAt?.toDate(),
-      updatedAt: data.updatedAt?.toDate(),
-    };
+    const workout = mapAssignedWorkout(snapshot.id, snapshot.data());
     return { data: workout, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
@@ -672,8 +662,14 @@ export async function createUserWorkout(
 ): Promise<QueryResult<UserWorkout>> {
   try {
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
-    const docRef = await addDoc(workoutsRef, {
-      ...workout,
+    const { seriesValues, ...fields } = workout;
+    const docRef = doc(workoutsRef);
+    await setDoc(docRef, {
+      ...fields,
+      ...(seriesValues && {
+        seriesValues: serializeWorkoutSets(seriesValues),
+        exerciseConfigs: serializeNativeWorkoutExercises(docRef.id, workout, seriesValues),
+      }),
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
@@ -695,10 +691,23 @@ export async function updateUserWorkout(
 ): Promise<QueryResult<void>> {
   try {
     const ref = doc(db, 'users', userId, 'createTreinos', workoutId);
-    await updateDoc(ref, {
-      ...updates,
-      updatedAt: Timestamp.now(),
-    });
+    const { seriesValues, ...fields } = updates;
+    const payload = { ...fields, updatedAt: Timestamp.now() };
+    if (seriesValues) {
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        const data = snapshot.data();
+        if (!data) throw new Error('Treino não encontrado.');
+        const current = mapAssignedWorkout(snapshot.id, data);
+        transaction.update(ref, {
+          ...payload,
+          seriesValues: serializeWorkoutSets(seriesValues),
+          exerciseConfigs: serializeNativeWorkoutExercises(workoutId, { ...current, ...fields }, seriesValues, data.exerciseConfigs),
+        });
+      });
+    } else {
+      await updateDoc(ref, payload);
+    }
     invalidateWorkoutLists(userId);
     return { data: undefined, error: null };
   } catch (error: any) {
@@ -796,14 +805,18 @@ export async function archiveUserWorkout(
 const normalizeAerobicItems = (data: any): AerobicWorkoutItem[] => {
   const items = Array.isArray(data?.items) ? data.items : null;
   if (items) {
-    return items
-      .map((item: any) => ({
-        nome: String(item?.nome || item?.treino || '').trim(),
-        series: item?.series !== undefined ? Number(item.series) : undefined,
-        repeticoes: item?.repeticoes !== undefined ? Number(item.repeticoes) : undefined,
-        carga: item?.carga !== undefined ? Number(item.carga) : undefined,
-      }))
+    const normalized = items
+      .map((item: any) => {
+        const activity: AerobicWorkoutItem = { nome: String(item?.nome || item?.treino || '').trim() };
+        for (const key of ['duracaoMin', 'series', 'repeticoes', 'carga'] as const) {
+          const value = item?.[key];
+          if (value !== '' && value != null && Number.isFinite(Number(value))) activity[key] = Number(value);
+        }
+        if (typeof item?.intensidade === 'string' && item.intensidade.trim()) activity.intensidade = item.intensidade.trim();
+        return activity;
+      })
       .filter((item: AerobicWorkoutItem) => item.nome);
+    if (normalized.length) return normalized;
   }
   const treinos = Array.isArray(data?.treinos)
     ? data.treinos
@@ -815,9 +828,23 @@ const normalizeAerobicItems = (data: any): AerobicWorkoutItem[] => {
         .map((item: string) => item.trim())
         .filter(Boolean)
     : [];
-  return treinos.map((nome: string) => ({ nome }));
+  return treinos.map((item: unknown) => String(item ?? '').trim()).filter(Boolean).map((nome: string) => ({ nome }));
 };
 
+function mapAerobicWorkout(id: string, data: Record<string, any>): AerobicWorkout {
+  const items = normalizeAerobicItems(data);
+  return {
+    id,
+    items,
+    treinos: items.map((item) => item.nome),
+    treino: typeof data.treino === 'string' ? data.treino : items[0]?.nome,
+    aquecimento: data.aquecimento,
+    voltaacalma: data.voltaacalma,
+    observacoes: data.observacoes,
+    createdAt: data.createdAt?.toDate?.(),
+    updatedAt: data.updatedAt?.toDate?.(),
+  };
+}
 
 async function fetchAerobicWorkoutsFromServer(
   userId: string
@@ -825,25 +852,27 @@ async function fetchAerobicWorkoutsFromServer(
   try {
     const ref = collection(db, 'users', userId, 'treinoaerobico');
     const snapshot = await getDocs(ref);
-    const workouts: AerobicWorkout[] = snapshot.docs.map(doc => {
-      const data = doc.data();
-      const items = normalizeAerobicItems(data);
-      return {
-        id: doc.id,
-        items,
-        treinos: items.map((item) => item.nome),
-        treino: data.treino || items[0]?.nome || undefined,
-        aquecimento: data.aquecimento,
-        voltaacalma: data.voltaacalma,
-        observacoes: data.observacoes,
-        createdAt: data.createdAt?.toDate?.(),
-        updatedAt: data.updatedAt?.toDate?.(),
-      };
-    });
+    const workouts = snapshot.docs.map((item) => mapAerobicWorkout(item.id, item.data()));
     return { data: workouts, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }
+}
+
+export function listenToAerobicWorkouts(
+  ownerUid: string,
+  targetUid: string,
+  onError: (code: string) => void,
+) {
+  return onSnapshot(
+    collection(db, 'users', targetUid, 'treinoaerobico'),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (auth.currentUser?.uid !== ownerUid || snapshot.metadata.fromCache) return;
+      rememberAerobicWorkouts(ownerUid, targetUid, snapshot.docs.map((item) => mapAerobicWorkout(item.id, item.data())));
+    },
+    (error) => onError(error.code),
+  );
 }
 
 const refreshAerobicWorkouts = (ownerUid: string, targetUid: string): Promise<QueryResult<AerobicWorkout[]>> => {
@@ -862,6 +891,11 @@ const refreshAerobicWorkouts = (ownerUid: string, targetUid: string): Promise<Qu
   aerobicRefreshes.set(key, request);
   return request;
 };
+
+export function refreshAerobicWorkoutsNow(userId: string): Promise<QueryResult<AerobicWorkout[]>> {
+  const ownerUid = auth.currentUser?.uid;
+  return ownerUid ? refreshAerobicWorkouts(ownerUid, userId) : fetchAerobicWorkoutsFromServer(userId);
+}
 
 export async function fetchAerobicWorkouts(userId: string): Promise<QueryResult<AerobicWorkout[]>> {
   const ownerUid = auth.currentUser?.uid;
@@ -921,21 +955,8 @@ export async function fetchAerobicWorkoutById(
     if (!snapshot.exists()) {
       return { data: null, error: 'Treino aer?bico n?o encontrado.' };
     }
-    const data = snapshot.data();
-    const items = normalizeAerobicItems(data);
-    const treinos = items.map((item) => item.nome);
     return {
-      data: {
-        id: snapshot.id,
-        items,
-        treinos,
-        treino: typeof data.treino === 'string' ? data.treino : treinos[0] || '',
-        aquecimento: data.aquecimento,
-        voltaacalma: data.voltaacalma,
-        observacoes: data.observacoes,
-        createdAt: data.createdAt?.toDate?.(),
-        updatedAt: data.updatedAt?.toDate?.(),
-      },
+      data: mapAerobicWorkout(snapshot.id, snapshot.data()),
       error: null,
     };
   } catch (error: any) {

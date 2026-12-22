@@ -52,7 +52,7 @@
 }
 
 .page :global(.finance-summary-grid--hero) {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0;
   border: 1px solid var(--portal-border);
   border-radius: 14px;
@@ -79,8 +79,7 @@
 }
 
 .page :global(.finance-personal-side) {
-  order: -1;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 16px;
 }
@@ -172,9 +171,6 @@
     border-right: 0;
   }
 
-  .page :global(.finance-summary-card:nth-child(-n + 2)) {
-    border-bottom: 1px solid var(--portal-border);
-  }
 }
 
 @media (max-width: 640px) {
@@ -291,4 +287,12 @@
   .page :global(.finance-summary-card strong) {
     font-size: 1.05rem;
   }
+}
+
+.page :global(.finance-student-card) {
+  margin-bottom: 16px;
+}
+
+.page :global(.finance-student-mini p) {
+  overflow-wrap: anywhere;
 }
