@@ -18,6 +18,12 @@ As seis rotas públicas consultadas foram Login, Criar horário, Treinos, Avalia
 
 O inventário remoto contém funções que não pertencem a esta origem. A conferência de publicação foi de leitura. A implantação integral deve preservar as funções, as regras e os caminhos de autenticação já utilizados pelos clientes publicados.
 
+### Acesso autenticado ao portal publicado
+
+No Edge desktop, uma sessão de aluno que já estava autenticada no domínio oficial abriu `/app` e recebeu **Acesso do aluno apenas no celular**, com instrução para usar uma largura abaixo de 1000 px. A mesma rota na prévia redirecionou para a entrada porque a sessão disponível era do domínio oficial. A verificação mostrou a limitação real do site publicado. As operações autenticadas de personal e administrador continuam verificadas com contas fictícias no Firebase local.
+
+A consulta de configuração do Identity Platform confirmou o domínio oficial na lista de domínios autorizados, a ausência do domínio da prévia e os provedores Google e Apple habilitados no projeto. Validar esses provedores na prévia depende de autorizar seu endereço e entrar com uma conta de teste existente. [Consulta de configuração do Identity Platform](https://docs.cloud.google.com/identity-platform/docs/reference/rest/v2/projects/getConfig)
+
 ## Situação da revisão em 21/12/2026
 
 Código do portal verificado nesta rodada a partir de [`8cb13d20`](https://github.com/lucascelopes/mhpersonaltrainer-1/commit/8cb13d20bf506548d9ac902993111aaef9af4d24), na branch [`codex/web-portal-improvements-20261221`](https://github.com/lucascelopes/mhpersonaltrainer-1/tree/codex/web-portal-improvements-20261221). O build de Hosting compilou e gerou 110 entradas estáticas, incluindo os nove destinos das reescritas do Firebase e as telas de login, treinos, avaliações, usuários e assinatura.
