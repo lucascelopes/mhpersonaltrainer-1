@@ -2,6 +2,7 @@ const functions = require("firebase-functions/v1");
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
 const { createBillingClient } = require("./billing_client");
+const { classifyPersonalProfile } = require("./profile_role");
 
 const SOURCE = "mh_web_subscription";
 const RETURN_URL = "https://mhpersonaltrainer.com.br/profile/subscription";
@@ -19,13 +20,11 @@ const failure = (code, message) => new functions.https.HttpsError(code, message)
 function allowedPlan(profile, plan, token) {
   const accountType = String(profile.accountType || "").trim().toLowerCase();
   const role = String(profile.role || "").trim().toLowerCase();
-  if (enabled(profile.admin) || token.admin === true || role === "admin" ||
+  if (enabled(profile.admin) || token.admin === true || accountType === "admin" || role === "admin" ||
       enabled(profile.academyAccount) || ["academy", "academia"].includes(accountType) ||
       enabled(profile.acessoSuspenso)) return false;
 
-  const isStudent = accountType === "aluno" || profile.personalAccountId ||
-    profile.personalAccount || profile.nameDoSeuPersonal;
-  const isProfessional = !isStudent && (accountType === "personal" || enabled(profile.professorAccount));
+  const isProfessional = classifyPersonalProfile(profile) === "personal";
   return isProfessional ? plan !== "aluno-mensal" : plan === "aluno-mensal";
 }
 
