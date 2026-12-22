@@ -20,13 +20,8 @@ export type PersonalStudentRow = {
 type PersonalStudentsDashboardProps = {
   students: PersonalStudentRow[];
   ownerUid: string;
-  total: number;
-  active: number;
-  inactive: number;
-  pending: number;
   personalCode: string;
   inviteLink: string;
-  inviteCount: number;
   loading: boolean;
   initialQuery: string | null;
   onCopyLink: () => void;
@@ -50,20 +45,25 @@ function getInitials(value?: string | null) {
 
 function statusFor(student: PersonalStudentRow) {
   if (student.status === 'inativo') return { label: 'Inativo', tone: 'attention' };
-  if (student.status === 'pendente') return { label: 'Pendente', tone: 'new' };
+  if (needsLinkConfirmation(student)) return { label: 'Vínculo a confirmar', tone: 'new' };
   return { label: 'Ativo', tone: 'good' };
 }
+
+const needsLinkConfirmation = (student: PersonalStudentRow) =>
+  student.vinculoDireto === false || student.status === 'pendente';
+
+const matchesStatus = {
+  todos: () => true,
+  ativos: (student: PersonalStudentRow) => student.status === 'ativo' && !needsLinkConfirmation(student),
+  atencao: (student: PersonalStudentRow) => student.status === 'inativo',
+  novos: needsLinkConfirmation,
+};
 
 export default function PersonalStudentsDashboard({
   students,
   ownerUid,
-  total,
-  active,
-  inactive,
-  pending,
   personalCode,
   inviteLink,
-  inviteCount,
   loading,
   initialQuery,
   onCopyLink,
@@ -83,8 +83,7 @@ export default function PersonalStudentsDashboard({
 
   const visibleStudents = useMemo(() => {
     const term = normalizeSearch(query);
-    const status = { ativos: 'ativo', atencao: 'inativo', novos: 'pendente' } as const;
-    return students.filter((student) => (filter === 'todos' || student.status === status[filter]) && (
+    return students.filter((student) => matchesStatus[filter](student) && (
       !term || normalizeSearch(student.name).includes(term) || normalizeSearch(student.email || '').includes(term)
     ));
   }, [filter, query, students]);
@@ -92,9 +91,11 @@ export default function PersonalStudentsDashboard({
   const listIsLoading = loading && !students.length;
   const canShowTotals = !listIsLoading && (!loadError || students.length > 0);
   const clearFilters = () => { setQuery(''); setFilter('todos'); };
-  const totalSafe = Math.max(total, students.length);
-  const activeSafe = Math.max(active, students.filter((student) => student.status === 'ativo').length);
-  const attentionSafe = Math.max(inactive, students.filter((student) => student.status === 'inativo').length);
+  const total = students.length;
+  const active = students.filter(matchesStatus.ativos).length;
+  const inactive = students.filter(matchesStatus.atencao).length;
+  const pending = students.filter(matchesStatus.novos).length;
+  const confirmed = total - pending;
   const weekStart = new Date();
   weekStart.setHours(0, 0, 0, 0);
   weekStart.setDate(weekStart.getDate() - ((weekStart.getDay() + 6) % 7));
@@ -107,9 +108,9 @@ export default function PersonalStudentsDashboard({
   const maxActivity = Math.max(0, ...activityByDay.map((day) => day.count));
 
   const filters: Array<{ key: StudentListStatus; label: string; total: number }> = [
-    { key: 'todos', label: 'Todos', total: totalSafe },
-    { key: 'ativos', label: 'Ativos', total: activeSafe },
-    { key: 'atencao', label: 'Inativos', total: attentionSafe },
+    { key: 'todos', label: 'Todos', total },
+    { key: 'ativos', label: 'Ativos', total: active },
+    { key: 'atencao', label: 'Inativos', total: inactive },
     { key: 'novos', label: 'Pendentes', total: pending },
   ];
 
@@ -124,8 +125,8 @@ export default function PersonalStudentsDashboard({
           </div>
           <div className="personal-students-heading-side">
             <div className="personal-students-metrics">
-              <div><strong>{canShowTotals ? activeSafe : '—'}</strong><span>Alunos ativos</span></div>
-              <div><strong>{canShowTotals ? attentionSafe : '—'}</strong><span>Inativos</span></div>
+              <div><strong>{canShowTotals ? active : '—'}</strong><span>Alunos ativos</span></div>
+              <div><strong>{canShowTotals ? inactive : '—'}</strong><span>Inativos</span></div>
               <div><strong>{canShowTotals ? pending : '—'}</strong><span>Pendentes</span></div>
             </div>
             <a href="#convite" className="personal-students-invite-top">Convidar aluno</a>
@@ -135,7 +136,7 @@ export default function PersonalStudentsDashboard({
         <section className="personal-students-main-grid">
           <article className="personal-students-roster">
             <div className="personal-students-section-head">
-              <div><h2>Lista de alunos</h2>{canShowTotals && <p>{totalSafe} {totalSafe === 1 ? 'aluno cadastrado' : 'alunos cadastrados'} na sua equipe.</p>}</div>
+              <div><h2>Lista de alunos</h2>{canShowTotals && <p>{total} {total === 1 ? 'aluno cadastrado' : 'alunos cadastrados'} na sua equipe.</p>}</div>
               <label className="personal-students-list-search"><span className="sr-only">Filtrar alunos</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nome ou e-mail" /></label>
             </div>
             <div className="personal-students-filters" role="group" aria-label="Filtros de alunos">
@@ -181,7 +182,7 @@ export default function PersonalStudentsDashboard({
                   return (
                     <div key={student.id} className="personal-students-row" role="row">
                       <div role="cell">
-                        {student.vinculoDireto === false ? (
+                        {needsLinkConfirmation(student) ? (
                           <div className="personal-students-person">
                             {identity}
                           </div>
@@ -197,8 +198,11 @@ export default function PersonalStudentsDashboard({
                       </span>
                       <div className="personal-students-row-actions" role="cell">
                         <span className={`personal-students-status is-${status.tone}`}>{status.label}</span>
-                        {student.vinculoDireto === false && (
-                          <a href="#convite" className="button secondary sm">Como confirmar vínculo</a>
+                        {needsLinkConfirmation(student) && (
+                          <>
+                            {student.status === 'inativo' && <span className="personal-students-status is-new">Vínculo a confirmar</span>}
+                            <a href="#convite" className="button secondary sm">Como confirmar vínculo</a>
+                          </>
                         )}
                         {student.status !== 'pendente' && (
                           <button
@@ -217,19 +221,29 @@ export default function PersonalStudentsDashboard({
                 })}
               </div>
             ) : !loadError && (
-              <div className="personal-students-empty"><strong>Nenhum aluno encontrado.</strong><span>{totalSafe ? 'Ajuste a busca ou o filtro para ver os alunos da sua equipe.' : 'Use o convite ao lado para trazer o primeiro aluno para a sua equipe.'}</span></div>
+              <div className="personal-students-empty">
+                <strong>{filter === 'novos' && !query.trim() ? 'Nenhum vínculo pendente.' : 'Nenhum aluno encontrado.'}</strong>
+                {filter !== 'novos' || query.trim() ? (
+                  <span>{total ? 'Ajuste a busca ou o filtro para ver sua equipe.' : 'Use o convite para adicionar seu primeiro aluno.'}</span>
+                ) : null}
+              </div>
             )}
           </article>
 
           <aside id="convite" className="personal-students-invite">
             <h2>Convidar ou confirmar vínculo</h2>
             <p>Compartilhe o link com o aluno. Quem já tem cadastro deve entrar com a própria conta e escolher “Vincular convite à minha conta”.</p>
-            <div className="personal-students-code"><span>Seu código</span><strong>{personalCode || '--'}</strong>{canShowTotals && <small>{inviteCount} {inviteCount === 1 ? 'aluno vinculado' : 'alunos vinculados'} à sua equipe</small>}</div>
+            <div className="personal-students-code"><span>Seu código</span><strong>{personalCode || '--'}</strong>{canShowTotals && <small>{confirmed} {confirmed === 1 ? 'vínculo confirmado' : 'vínculos confirmados'}</small>}</div>
             <label><span>Link de convite</span><input readOnly value={inviteLink || 'Link do app indisponível'} /></label>
             <button type="button" className="personal-students-copy primary" disabled={!inviteLink} onClick={onCopyLink}>Copiar link</button>
             <button type="button" className="personal-students-copy secondary" disabled={!inviteLink} onClick={onCopyMessage}>Copiar mensagem</button>
             {feedback ? <p className="personal-students-feedback" role="status">{feedback}</p> : null}
-            <div className="personal-students-tip"><strong>Dica</strong><span>Compartilhe o convite nas redes ou envie diretamente para a pessoa começar com você.</span></div>
+            {pending > 0 && (
+              <div className="personal-students-tip">
+                <strong>Alunos com cadastro antigo</strong>
+                <span>O vínculo é confirmado quando o aluno abre o convite e aceita na própria conta.</span>
+              </div>
+            )}
           </aside>
         </section>
 
@@ -238,7 +252,7 @@ export default function PersonalStudentsDashboard({
           <div className="personal-students-chart" role="img" aria-label="Últimos acessos por dia nesta semana">
             {maxActivity ? activityByDay.map((day) => <div key={day.label}><i style={{ height: `${day.count ? Math.max(12, (day.count / maxActivity) * 92) : 0}%` }} /><span>{day.label}</span><small>{day.count || ''}</small></div>) : <div className="personal-students-chart-empty">Sem acessos registrados nesta semana.</div>}
           </div>
-          <div className="personal-students-observations"><h2>Principais observações</h2><p>{activeSafe ? `${activeSafe} ${activeSafe === 1 ? 'aluno segue' : 'alunos seguem'} em acompanhamento ativo.` : 'Convide seu primeiro aluno para iniciar a carteira.'}</p><p>{attentionSafe ? `${attentionSafe} ${attentionSafe === 1 ? 'aluno precisa' : 'alunos precisam'} de uma ação sua.` : 'Nenhuma pendência de retorno no momento.'}</p></div>
+          <div className="personal-students-observations"><h2>Principais observações</h2><p>{active ? `${active} ${active === 1 ? 'aluno segue' : 'alunos seguem'} em acompanhamento ativo.` : 'Nenhum aluno ativo com vínculo confirmado.'}</p><p>{inactive ? `${inactive} ${inactive === 1 ? 'aluno está inativo' : 'alunos estão inativos'}.` : 'Nenhum aluno inativo.'}</p></div>
         </section>}
       </div>
     </div>
