@@ -693,32 +693,52 @@ export async function fetchUserWorkoutById(
   }
 }
 
+function sameWorkoutField(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left)) {
+    return Array.isArray(right) && left.length === right.length &&
+      left.every((item, index) => sameWorkoutField(item, right[index]));
+  }
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object' || Array.isArray(right)) return false;
+  const expected = left as Record<string, unknown>;
+  const saved = right as Record<string, unknown>;
+  const keys = Object.keys(expected);
+  return keys.length === Object.keys(saved).length && keys.every((key) =>
+    Object.hasOwn(saved, key) && sameWorkoutField(expected[key], saved[key])
+  );
+}
+
 export async function createUserWorkout(
   userId: string,
   workout: Omit<UserWorkout, 'id'>,
   workoutId?: string
-): Promise<QueryResult<UserWorkout>> {
+): Promise<QueryResult<UserWorkout> & { differentSavedWorkout?: boolean }> {
   try {
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
     const { seriesValues, ...fields } = workout;
     const docRef = workoutId ? doc(workoutsRef, workoutId) : doc(workoutsRef);
     const timestamp = Timestamp.now();
-    const payload = {
+    const content = {
       ...fields,
       ...(seriesValues && {
         seriesValues: serializeWorkoutSets(seriesValues),
         exerciseConfigs: serializeNativeWorkoutExercises(docRef.id, workout, seriesValues),
       }),
-      createdAt: timestamp,
-      updatedAt: timestamp,
     };
+    const payload = { ...content, createdAt: timestamp, updatedAt: timestamp };
     const newWorkout: UserWorkout = { id: docRef.id, ...workout, createdAt: timestamp.toDate(), updatedAt: timestamp.toDate() };
-    let savedWorkout = newWorkout;
+    let savedWorkout: UserWorkout | null = newWorkout;
     if (workoutId) {
       // A previous attempt may have committed before its confirmation reached the form.
       savedWorkout = await runTransaction(db, async (transaction) => {
         const existing = await transaction.get(docRef);
-        if (existing.exists()) return mapAssignedWorkout(existing.id, existing.data());
+        if (existing.exists()) {
+          const saved = existing.data();
+          if (!Object.entries(content).every(([key, value]) => sameWorkoutField(value, saved[key]))) {
+            return null;
+          }
+          return mapAssignedWorkout(existing.id, saved);
+        }
         transaction.set(docRef, payload);
         return newWorkout;
       });
@@ -727,6 +747,9 @@ export async function createUserWorkout(
     }
     invalidateWorkoutLists(userId);
 
+    if (!savedWorkout) {
+      return { data: null, error: 'Já existe uma versão salva deste treino. Suas alterações seguem no rascunho.', differentSavedWorkout: true };
+    }
     return { data: savedWorkout, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
