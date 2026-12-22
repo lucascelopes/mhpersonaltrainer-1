@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '@/lib/auth';
 import { calculateBodyCompositionFromSkinfolds, createPhysicalTestEvaluation, getSkinfoldProtocolDobras, getSkinfoldProtocolLabel, SKINFOLD_PROTOCOL_OPTIONS } from '@/lib/services/evaluations';
-import { physicalCompositionMetrics, skinfoldLabels } from '@/lib/physicalEvaluationDisplay';
+import { circumferenceFields, circumferenceLabels, physicalCompositionMetrics, skinfoldLabels } from '@/lib/physicalEvaluationDisplay';
 import type { BodyComposition, Circumferences, SkinFolds, SkinfoldEtnia, SkinfoldMaturacao, SkinfoldProtocolId } from '@/lib/types/evaluation';
 import styles from './PhysicalEvaluationEditor.module.css';
 
@@ -21,8 +21,7 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
   const [sex, setSex] = useState<'masculino' | 'feminino' | ''>('');
   const [protocol, setProtocol] = useState<SkinfoldProtocolId>('pollock_1984_7');
   const [values, setValues] = useState<Partial<Record<keyof SkinFolds, string>>>({});
-  const [waist, setWaist] = useState('');
-  const [wrist, setWrist] = useState('');
+  const [circumferenceValues, setCircumferenceValues] = useState<Partial<Record<keyof Circumferences, string>>>({});
   const [maturation, setMaturation] = useState<SkinfoldMaturacao | ''>('');
   const [ethnicity, setEthnicity] = useState<SkinfoldEtnia | ''>('');
   const [result, setResult] = useState<BodyComposition | null>(null);
@@ -39,10 +38,19 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
   const needsMaturation = protocol === 'guedes_2_criancas' && sex === 'masculino' && foldSum <= 35;
 
   const hasPositiveMeasure = (value: number) => Number.isFinite(value) && value > 0;
-  const requiredMeasurements: { key: keyof SkinFolds | 'waist' | 'wrist'; label: string; value: number }[] =
+  const requiredMeasurements: { key: string; label: string; value: number }[] =
     foldKeys.map((key) => ({ key, label: skinfoldLabels[key], value: decimal(values[key] || '') }));
-  if (needsWaist) requiredMeasurements.push({ key: 'waist', label: 'Cintura', value: decimal(waist) });
-  if (needsWrist) requiredMeasurements.push({ key: 'wrist', label: 'Punho', value: decimal(wrist) });
+  const circumferenceName = (key: keyof Circumferences) => `circumference-${key}`;
+  const requiredCircumferences = circumferenceFields.filter((key) =>
+    (needsWaist && key === 'cintura') || (needsWrist && key === 'punhoDireito'));
+  const optionalCircumferences = circumferenceFields.filter((key) => !requiredCircumferences.includes(key));
+  for (const key of requiredCircumferences) {
+    requiredMeasurements.push({
+      key: circumferenceName(key),
+      label: circumferenceLabels[key],
+      value: decimal(circumferenceValues[key] || ''),
+    });
+  }
   const incompleteMeasures = requiredMeasurements.filter(({ value }) => !hasPositiveMeasure(value));
   const field = (name: string) => ({
     name,
@@ -79,24 +87,35 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
       return;
     }
     problems.push(...incompleteMeasures);
+    for (const key of optionalCircumferences) {
+      const value = circumferenceValues[key]?.trim();
+      if (value && !hasPositiveMeasure(decimal(value))) {
+        problems.push({ key: circumferenceName(key), label: circumferenceLabels[key] });
+      }
+    }
     if (needsMaturation && !maturation) problems.push({ key: 'maturation', label: 'Maturação' });
     if (needsMaturation && !ethnicity) problems.push({ key: 'ethnicity', label: 'Categoria do protocolo' });
     if (problems.length) {
       setError(`Preencha ou corrija ${problems.map(({ label }) => label).join(', ')}.`);
       setInvalidFields(problems.map(({ key }) => key));
       const first = event.currentTarget.elements.namedItem(problems[0].key);
-      if (first instanceof HTMLElement) first.focus();
+      if (first instanceof HTMLElement) {
+        const details = first.closest('details');
+        if (details) details.open = true;
+        first.focus();
+      }
       return;
     }
     if (!sex) return;
     const folds: SkinFolds = {};
     for (const key of foldKeys) folds[key] = decimal(values[key] || '');
-    const circumference: Circumferences = {};
-    if (needsWaist) circumference.cintura = decimal(waist);
-    if (needsWrist) circumference.punhoDireito = decimal(wrist);
+    const circumference: Circumferences = Object.fromEntries(circumferenceFields.flatMap((key) => {
+      const value = decimal(circumferenceValues[key] || '');
+      return hasPositiveMeasure(value) ? [[key, value]] : [];
+    }));
     const measured = calculateBodyCompositionFromSkinfolds(peso, altura, idade, sex, folds, {
       protocolo: protocol,
-      ...(needsWaist ? { circunferencias: circumference } : {}),
+      ...(Object.keys(circumference).length ? { circunferencias: circumference } : {}),
       ...(needsMaturation && maturation && ethnicity ? { maturacao: maturation, etnia: ethnicity } : {}),
     });
     if (!measured || !Number.isFinite(measured.percentualGordura) || !Number.isFinite(measured.imc)) {
@@ -130,6 +149,16 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
     }
   }
 
+  const circumferenceField = (key: keyof Circumferences, required = false) => (
+    <label key={key}>{circumferenceLabels[key]} (cm)
+      <input required={required} inputMode="decimal" {...field(circumferenceName(key))}
+        value={circumferenceValues[key] || ''} onChange={(event) =>
+          update(() => setCircumferenceValues((current) => ({ ...current, [key]: event.target.value })))
+        }
+      />
+    </label>
+  );
+
   return (
     <form className={`card ${styles.form}`} onSubmit={calculate} noValidate>
       <h2>Calcular composição corporal</h2>
@@ -156,8 +185,13 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
             />
           </label>
         ))}
-        {needsWaist && <label>Cintura (cm)<input required inputMode="decimal" {...field('waist')} value={waist} onChange={(event) => update(() => setWaist(event.target.value))} /></label>}
-        {needsWrist && <label>Punho (cm)<input required inputMode="decimal" {...field('wrist')} value={wrist} onChange={(event) => update(() => setWrist(event.target.value))} /></label>}
+        {requiredCircumferences.map((key) => circumferenceField(key, true))}
+        <details className={`${styles.full} ${styles.additionalMeasurements}`}>
+          <summary>Circunferências adicionais</summary>
+          <div className={styles.fields}>
+            {optionalCircumferences.map((key) => circumferenceField(key))}
+          </div>
+        </details>
         {needsMaturation && <>
           <label>Maturação<select required {...field('maturation')} value={maturation} onChange={(event) => update(() => setMaturation(event.target.value as typeof maturation))}>
             <option value="">Selecione</option><option value="prepuber">Pré-púbere</option><option value="puber">Púbere</option><option value="pospuber">Pós-púbere</option>
@@ -172,7 +206,7 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
       {result && (
         <section className={styles.result} aria-label="Resultado do cálculo">
           <h3>{getSkinfoldProtocolLabel(result.protocoloDobras)}</h3>
-          <dl>{physicalCompositionMetrics(result).map(({ label, text }) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>
+          <dl>{physicalCompositionMetrics(result, true).map(({ label, text }) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}</dl>
           {savedId ? (
             <>
               <p role="status">Avaliação salva.</p>
@@ -182,8 +216,7 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
                   setSavedId('');
                   setResult(null);
                   setValues({});
-                  setWaist('');
-                  setWrist('');
+                  setCircumferenceValues({});
                 }}>Nova avaliação</button>
               </div>
             </>

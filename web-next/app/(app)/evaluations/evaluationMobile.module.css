@@ -178,3 +178,20 @@
   color: var(--text-secondary);
   font-size: 0.875rem;
 }
+
+.physicalTests {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.physicalTests li {
+  display: grid;
+  gap: 3px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
