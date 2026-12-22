@@ -44,8 +44,21 @@ interface StudentDoc {
 }
 
 export default function StudentDetailPage({ params }: { params: { id: string } }) {
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const pathname = usePathname();
+  if (role !== 'personal' && role !== 'professor' && role !== 'admin') {
+    const academy = role === 'academy';
+    return (
+      <PageShell title="Ficha do aluno">
+        <div className="card">
+          <p>Esta ficha é usada pelo personal e pela administração.</p>
+          <Link className="button secondary" href={academy ? '/academy/students' : '/profile'}>
+            {academy ? 'Ver alunos da academia' : 'Abrir meu perfil'}
+          </Link>
+        </div>
+      </PageShell>
+    );
+  }
   const studentId = exportedRouteId(pathname, '/students', params.id);
   return <StudentProfile key={JSON.stringify([user?.uid, studentId])} studentId={studentId} />;
 }
@@ -100,7 +113,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
   };
 
   const handleToggleStatus = async () => {
-    if (!isPersonal || !user?.uid || !data) return;
+    if (!isPersonal || !user?.uid || !data || !online) return;
     const isInactive = status === 'inativo';
     if (!isInactive) {
       const confirmed = window.confirm('Desativar o acesso deste aluno ao MHPersonal?');
@@ -129,7 +142,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
   };
 
   const handleRemoveStudent = async () => {
-    if (!isPersonal || !user?.uid || !data) return;
+    if (!isPersonal || !user?.uid || !data || !online) return;
     const confirmed = window.confirm('Remover este aluno da sua lista? A conta dele continuará ativa.');
     if (!confirmed) return;
     setActionLoading(true);
@@ -235,6 +248,14 @@ function StudentProfile({ studentId }: { studentId: string }) {
       )}
       {!loading && data && (
         <div className={`student-profile ${styles.profile}`}>
+          {(!online || error) && (
+            <div className={`card ${styles.notice}`}>
+              <p role={online ? 'alert' : 'status'}>{online
+                ? 'Não foi possível atualizar a ficha. Você está vendo os últimos dados disponíveis.'
+                : 'Sem conexão. Você está vendo os últimos dados disponíveis.'}</p>
+              {online && <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>}
+            </div>
+          )}
           <section className={`portal-card ${styles.overview}`} aria-labelledby="student-name">
             <div className={styles.identity}>
               <div className={styles.avatar} aria-hidden="true">
@@ -255,19 +276,25 @@ function StudentProfile({ studentId }: { studentId: string }) {
               {isPersonal && (
                 <>
                   <button type="button" className="button secondary" onClick={handleOpenChat}>Conversar</button>
-                  <div className="student-profile-actions-menu" onKeyDown={(event) => {
-                    if (event.key === 'Escape' && actionMenuOpen) {
-                      setActionMenuOpen(false);
-                      actionsButton.current?.focus();
-                    }
-                  }}>
+                  <div
+                    className="student-profile-actions-menu"
+                    onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget)) setActionMenuOpen(false);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape' && actionMenuOpen) {
+                        setActionMenuOpen(false);
+                        actionsButton.current?.focus();
+                      }
+                    }}
+                  >
                     <button
                       ref={actionsButton}
                       type="button"
                       className="button ghost"
                       aria-controls={actionsId}
                       aria-expanded={actionMenuOpen}
-                      disabled={actionLoading}
+                      disabled={actionLoading || !online}
                       onClick={() => setActionMenuOpen((prev) => !prev)}
                     >
                       Mais ações
@@ -315,7 +342,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
             </dl>
           </section>
 
-          <div className="student-profile-grid">
+          <div className={styles.content}>
             <div className="student-profile-main">
               <div className="portal-card student-profile-card student-profile-actions-card">
                 <div className="student-profile-section-header">
@@ -323,12 +350,12 @@ function StudentProfile({ studentId }: { studentId: string }) {
                     <h3>Acompanhamento</h3>
                   </div>
                 </div>
-                <div className="student-profile-actions-grid">
+                <div className={styles.shortcuts}>
                   <Link
                     href={`/workouts?${studentQuery}`}
                     className="student-profile-action"
                   >
-                    Treinos do aluno
+                    Treinos
                     <span>Rotinas ativas e histórico.</span>
                   </Link>
                   <Link href={`/evaluations?${studentQuery}`} className="student-profile-action">
@@ -345,18 +372,16 @@ function StudentProfile({ studentId }: { studentId: string }) {
                   </Link>
                   {isPersonal && (
                     <Link href={`/financeiro/personal?${studentQuery}`} className="student-profile-action">
-                      Financeiro do aluno
-                      <span>Consulte as cobranças ou envie uma fatura.</span>
+                      Financeiro
+                      <span>Cobranças e faturas.</span>
                     </Link>
                   )}
                   <Link
-                    href={`/ai/assistant?prompt=${encodeURIComponent(
-                      `Resumo rápido da evolução do aluno ${name}.`
-                    )}`}
+                    href="/ai/assistant"
                     className="student-profile-action"
                   >
                     Assistente IA
-                    <span>Gere resumos e planos inteligentes.</span>
+                    <span>Abra uma conversa sobre treino ou avaliação.</span>
                   </Link>
                 </div>
               </div>
