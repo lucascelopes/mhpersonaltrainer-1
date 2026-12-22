@@ -1,5 +1,8 @@
 import type { EvaluationStatus, EvaluationType } from './types/evaluation';
 
+export const isEvaluationType = (value: string | null): value is EvaluationType =>
+  value === 'online' || value === 'postural' || value === 'personalizada' || value === 'fisica';
+
 const statuses = new Set<EvaluationStatus>([
   'pendente', 'agendada', 'em_andamento', 'concluida', 'cancelada', 'nao_realizada',
 ]);

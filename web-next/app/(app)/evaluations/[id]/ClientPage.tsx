@@ -1,9 +1,11 @@
 'use client';
 
+import Link from 'next/link';
+import { isEvaluationType } from '@/lib/evaluationStatus';
 import { exportedRouteId } from '@/lib/exportedRouteId';
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import mobileStyles from '../evaluationMobile.module.css';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
@@ -41,9 +43,6 @@ type EvaluationResult = {
   error: string;
   refreshing: boolean;
 };
-
-const isEvaluationType = (value: string | null): value is EvaluationType =>
-  value === 'online' || value === 'postural' || value === 'personalizada' || value === 'fisica';
 
 const formatMetric = (value?: number, suffix?: string) =>
   typeof value === 'number' && Number.isFinite(value)
@@ -224,7 +223,6 @@ const IconArrowLeft = () => (
 
 export default function EvaluationDetailPage({ params }: { params: { id: string } }) {
   const pathname = usePathname();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { user, role, isLoading: authLoading } = useAuth();
   const { userId } = useUserScope();
@@ -243,6 +241,14 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
     ? JSON.stringify(['evaluation-detail', user?.uid, scopedUserId, requestedType, evaluationId])
     : '';
   const ownerUid = user?.uid || '';
+  const sourceType = searchParams.get('origem');
+  const historyType = isEvaluationType(sourceType) ? sourceType : null;
+  const historyFilter = searchParams.get('tipo');
+  const returnQuery = new URLSearchParams();
+  if (validScope && !isStudent) returnQuery.set('studentId', scopedUserId);
+  if (!historyType && isEvaluationType(historyFilter)) returnQuery.set('tipo', historyFilter);
+  const backUrl = `/evaluations${historyType ? `/${historyType}` : ''}${returnQuery.size ? `?${returnQuery}` : ''}`;
+
   const [result, setResult] = useState<EvaluationResult | null>(null);
   const [attempt, setAttempt] = useState(0);
   const retry = () => setAttempt((current) => current + 1);
@@ -377,14 +383,6 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   const photoCount = posturalData
     ? Object.values(posturalData.fotosPostura || {}).filter(Boolean).length
     : 0;
-
-  const handleBack = () => {
-    if (window.history.length > 1) {
-      router.back();
-      return;
-    }
-    router.push('/evaluations');
-  };
 
   const body = (
     <div className="student-eval-detail-content">
@@ -628,14 +626,9 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
     return (
       <section className={`student-evaluation-detail ${mobileStyles.evaluationContent}`}>
         <header className="student-eval-detail-header">
-          <button
-            type="button"
-            className="student-workout-back"
-            onClick={handleBack}
-            aria-label="Voltar às avaliações"
-          >
+          <Link href={backUrl} className="student-workout-back" aria-label="Voltar às avaliações">
             <IconArrowLeft />
-          </button>
+          </Link>
           <div className="student-eval-detail-title">
             <p>Avaliações</p>
             <h1>{evaluation ? `Avaliação ${typeLabel}` : 'Avaliação'}</h1>
@@ -651,9 +644,9 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
           </div>
         ) : !evaluation ? (
           <div className="student-empty-state">
-            <button type="button" className="student-inline-button" onClick={handleBack}>
+            <Link href={backUrl} className="student-inline-button">
               Voltar às avaliações
-            </button>
+            </Link>
           </div>
         ) : (
           body
@@ -666,7 +659,7 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
     <PageShell
       title={loading ? 'Avaliação' : evaluation ? `Avaliação ${typeLabel}` : 'Avaliação'}
       description="Detalhes da avaliação e indicadores do aluno."
-      breadcrumbs={[{ label: 'Avaliações', href: '/evaluations' }]}
+      breadcrumbs={[{ label: 'Avaliações', href: backUrl }]}
     >
       {updateNotice}
       {loading ? (
