@@ -13458,7 +13458,7 @@
     gap: 10px;
   }
 
-  .workout-create-flow span {
+  .workout-create-flow a {
     display: flex;
     align-items: center;
     gap: 9px;
@@ -13470,6 +13470,15 @@
     color: var(--portal-ink);
     font-size: 0.85rem;
     font-weight: 650;
+    text-decoration: none;
+  }
+
+  .workout-create-flow a:hover {
+    border-color: var(--portal-accent-strong);
+  }
+
+  .workout-create [id][tabindex="-1"] {
+    scroll-margin-block-start: 90px;
   }
 
   .workout-create-flow b {
@@ -13805,7 +13814,7 @@
       gap: 5px;
     }
 
-    .workout-create-flow span {
+    .workout-create-flow a {
       display: grid;
       justify-items: center;
       padding: 9px 5px;

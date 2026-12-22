@@ -115,7 +115,9 @@ export default function WorkoutComposer({
 
   useEffect(() => {
     if (!recentlyAddedId || !selectedExercises.some((exercise) => exercise.id === recentlyAddedId)) return;
-    selectedCardRefs.current.get(recentlyAddedId)?.scrollIntoView({
+    const card = selectedCardRefs.current.get(recentlyAddedId);
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView({
       block: 'center',
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
     });
@@ -151,7 +153,11 @@ export default function WorkoutComposer({
   }, [catalogAttempt]);
 
   useEffect(() => {
-    if (pendingTemplate && !templateDialog.current?.open) templateDialog.current?.showModal();
+    const dialog = templateDialog.current;
+    if (pendingTemplate && dialog && !dialog.open) {
+      dialog.returnValue = '';
+      dialog.showModal();
+    }
   }, [pendingTemplate]);
 
   const reloadCatalog = () => {
@@ -189,7 +195,7 @@ export default function WorkoutComposer({
 
   const closeTemplateDialog = () => {
     setPendingTemplate(null);
-    templateTrigger.current?.focus();
+    if (templateDialog.current?.returnValue !== 'apply') templateTrigger.current?.focus();
   };
 
   const addCatalogExercise = (exercise: Exercise) => {
@@ -244,16 +250,6 @@ export default function WorkoutComposer({
 
   return (
     <section className={styles.composer} aria-labelledby="workout-composer-title">
-      <header className={styles.header}>
-        <div>
-          <h3 id="workout-composer-title">Monte o treino completo</h3>
-          <p>Comece pela biblioteca ou use um modelo como ponto de partida.</p>
-        </div>
-        <span className={styles.count}>
-          {selectedExercises.length} {selectedExercises.length === 1 ? 'selecionado' : 'selecionados'}
-        </span>
-      </header>
-
       {selectedExercises.length > 0 && (
         <div className={styles.selectedSection}>
           <div className={styles.selectedHeading}>
@@ -264,6 +260,8 @@ export default function WorkoutComposer({
               <article
                 className={styles.selectedExercise}
                 key={exercise.id}
+                tabIndex={-1}
+                aria-label={exercise.name}
                 ref={(node) => { if (node) selectedCardRefs.current.set(exercise.id, node); else selectedCardRefs.current.delete(exercise.id); }}
               >
                 <div className={styles.selectedExerciseHeader}>
@@ -290,42 +288,41 @@ export default function WorkoutComposer({
         </div>
       )}
 
-      <div className={styles.templateHeader}>
-        <h4>Comece com um modelo (opcional)</h4>
-        <p>Use uma base pronta e ajuste os exercícios, séries e dias da rotina.</p>
-      </div>
-      <div className={styles.templateGrid}>
-        {workoutTemplates.map((template) => (
-          <button
-            key={template.id}
-            type="button"
-            className={`${styles.template} ${activeTemplateId === template.id ? styles.templateActive : ''}`}
-            onClick={(event) => {
-              if (!hasWorkoutDraft) {
-                applyTemplate(template);
-                return;
-              }
-              templateTrigger.current = event.currentTarget;
-              setPendingTemplate(template);
-            }}
-            aria-pressed={activeTemplateId === template.id}
-          >
-            <img
-              src={template.foto}
-              alt=""
-              loading="lazy"
-              onError={(event) => useFallbackPhoto(event, template.nome)}
-            />
-            <span className={styles.templateContent}>
-              <strong className={styles.templateTitle}>{template.title}</strong>
-              <span className={styles.templateDescription}>{template.description}</span>
-              <span className={styles.templateMeta}>
-                {template.dias.join(' · ')} · {template.exercises.length} exercícios
+      <details className={styles.templates}>
+        <summary>Usar um modelo de treino</summary>
+        <div className={styles.templateGrid}>
+          {workoutTemplates.map((template) => (
+            <button
+              key={template.id}
+              type="button"
+              className={`${styles.template} ${activeTemplateId === template.id ? styles.templateActive : ''}`}
+              onClick={(event) => {
+                if (!hasWorkoutDraft) {
+                  applyTemplate(template);
+                  return;
+                }
+                templateTrigger.current = event.currentTarget;
+                setPendingTemplate(template);
+              }}
+              aria-pressed={activeTemplateId === template.id}
+            >
+              <img
+                src={template.foto}
+                alt=""
+                loading="lazy"
+                onError={(event) => useFallbackPhoto(event, template.nome)}
+              />
+              <span className={styles.templateContent}>
+                <strong className={styles.templateTitle}>{template.title}</strong>
+                <span className={styles.templateDescription}>{template.description}</span>
+                <span className={styles.templateMeta}>
+                  {template.dias.join(' · ')} · {template.exercises.length} exercícios
+                </span>
               </span>
-            </span>
-          </button>
-        ))}
-      </div>
+            </button>
+          ))}
+        </div>
+      </details>
 
       <dialog ref={templateDialog} className={styles.templateDialog} onClose={closeTemplateDialog} aria-labelledby="workout-template-title">
         <h4 id="workout-template-title">Aplicar {pendingTemplate?.title}?</h4>
@@ -334,15 +331,15 @@ export default function WorkoutComposer({
           <button type="button" className="button secondary" autoFocus onClick={() => templateDialog.current?.close()}>Manter treino</button>
           <button type="button" className="button primary" onClick={() => {
             if (!pendingTemplate) return;
-            templateDialog.current?.close();
+            templateDialog.current?.close('apply');
             applyTemplate(pendingTemplate);
           }}>Aplicar modelo</button>
         </div>
       </dialog>
 
-      <div className={styles.libraryHeader}>
+      <div id="biblioteca-do-treino" tabIndex={-1} className={styles.libraryHeader}>
         <div>
-          <h4>Ou escolha na biblioteca</h4>
+          <h4>Biblioteca de exercícios</h4>
           <p>Busque e adicione exercícios um por um.</p>
         </div>
         {(!loading && !loadError || availableExercises.length > 0) && <span>{availableExercises.length} no catálogo</span>}
