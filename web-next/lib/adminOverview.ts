@@ -72,6 +72,7 @@ export function summarizeAdminDirectory(rows: readonly AdminDirectoryRow[], now 
     totalAcademies: totals.academy,
     totalAlunos: totals.aluno,
     recentUsers: recentUsers.slice(0, 10),
+    recentStudents: recentUsers.filter((entry) => entry.role === 'aluno').slice(0, 6),
     signupSeries: Array.from(signupsByDay.values()),
     signupCounts: { count7, count30 },
     monthSignups: {
