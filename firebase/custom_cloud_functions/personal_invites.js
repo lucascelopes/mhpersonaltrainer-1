@@ -76,13 +76,24 @@ async function findPersonal(db, code) {
 }
 
 async function linkedStudentCount(read, db, code, personalId, excludeStudentId) {
-  const query = db.collection('users').where('codigoPersonal', 'in', code.variants);
-  const snapshot = await read(query);
-  return snapshot.docs.filter((snap) => {
-    if (snap.id === personalId || snap.id === excludeStudentId) return false;
-    const data = snap.data() || {};
-    return isRosterStudent(data) && matchesRosterLink(data, personalId);
-  }).length;
+  const users = db.collection('users');
+  const owner = users.doc(personalId);
+  const snapshots = await Promise.all([
+    read(users.where('codigoPersonal', 'in', code.variants)),
+    read(users.where('personalAccountId', '==', personalId)),
+    read(users.where('personalAccount', '==', owner)),
+    read(users.where('personalAccount.id', '==', personalId)),
+    read(users.where('personalAccount.path', '==', owner.path)),
+  ]);
+  const students = new Set();
+  for (const { docs } of snapshots) {
+    for (const snap of docs) {
+      if (snap.id === personalId || snap.id === excludeStudentId) continue;
+      const data = snap.data() || {};
+      if (isRosterStudent(data) && matchesRosterLink(data, personalId)) students.add(snap.id);
+    }
+  }
+  return students.size;
 }
 
 function requireInviteAvailable(personal) {
@@ -219,8 +230,9 @@ async function claimPersonalInvite(data, context) {
 
     const previousPersonalPath = student.personalAccountId ? `users/${student.personalAccountId}`
       : reference?.path || (reference?.id ? `users/${reference.id}` : null);
-    const samePersonal = previousPersonalPath ? previousPersonalPath === personal.userRef.path : codeMatches;
-    if ((!samePersonal || !codeMatches) && !isPremium(personalData)) {
+    const samePersonal = matchesRosterLink(student, personal.userRef.id) &&
+      (previousPersonalPath ? previousPersonalPath === personal.userRef.path : codeMatches);
+    if (!samePersonal && !isPremium(personalData)) {
       const current = await linkedStudentCount((query) => transaction.get(query), db, code, personal.userRef.id, uid);
       if (current >= FREE_STUDENT_LIMIT) {
         throw new functions.https.HttpsError('resource-exhausted', 'Este personal atingiu o limite de alunos do plano gratuito.');
