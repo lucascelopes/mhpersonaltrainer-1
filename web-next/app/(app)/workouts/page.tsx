@@ -8,7 +8,8 @@ import { firestoreHelpers, formatDate, useCollectionData, useUserScope } from '@
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
-import { listenToAerobicWorkouts, listenToUserWorkouts, refreshUserWorkoutsNow } from '@/lib/services/workouts';
+import { useAssignedWorkoutList } from '@/lib/hooks/useAssignedWorkoutList';
+import { listenToAerobicWorkouts, listenToUserWorkouts } from '@/lib/services/workouts';
 import { getCachedAerobicWorkouts, getCachedUserWorkouts, subscribeAerobicWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { AerobicWorkout, UserWorkout } from '@/lib/types/workout';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -91,10 +92,6 @@ export default function WorkoutsPage() {
   const { data: userWorkouts, loading: loadingUserWorkouts, error: userWorkoutsError } = useCollectionData<WorkoutRow>(userWorkoutsPath, userWorkoutsConstraints);
   const dashboard = useDashboardData(isPersonal);
   const [studentWorkouts, setStudentWorkouts] = useState<UserWorkout[]>(() => user?.uid && role === 'aluno' ? getCachedUserWorkouts(user.uid, user.uid, false)?.items || [] : []);
-  const [personalWorkouts, setPersonalWorkouts] = useState<UserWorkout[]>([]);
-  const [loadingWorkouts, setLoadingWorkouts] = useState(false);
-  const [loadedWorkoutsStudentId, setLoadedWorkoutsStudentId] = useState('');
-  const [workoutsError, setWorkoutsError] = useState('');
   const [studentAerobicWorkouts, setStudentAerobicWorkouts] = useState<AerobicWorkout[]>(() => user?.uid && role === 'aluno' ? getCachedAerobicWorkouts(user.uid, user.uid)?.items || [] : []);
   const [studentLoading, setStudentLoading] = useState(() => !(user?.uid && role === 'aluno' && getCachedUserWorkouts(user.uid, user.uid, false) && getCachedAerobicWorkouts(user.uid, user.uid)));
   const [studentOffline, setStudentOffline] = useState(false);
@@ -109,16 +106,10 @@ export default function WorkoutsPage() {
     ? dashboard.alunos.find((student) => student.id === paramStudentId) || null
     : activeStudents[0] || null;
   const effectiveStudentId = selectedStudent?.id || '';
+  const personalList = useAssignedWorkoutList(isPersonal ? user?.uid || '' : '', effectiveStudentId);
   const visibleStudents = selectedStudent?.status === 'inativo' ? [selectedStudent, ...activeStudents] : activeStudents;
   const loadingStudents = !dashboard.hasLoadedOnce && !selectedStudent;
   const unavailableSelection = Boolean(paramStudentId && !selectedStudent && !loadingStudents && !dashboard.error);
-
-  useEffect(() => {
-    if (!isPersonal) return;
-    const reconnect = () => setWorkoutsAttempt((value) => value + 1);
-    window.addEventListener('online', reconnect);
-    return () => window.removeEventListener('online', reconnect);
-  }, [isPersonal]);
 
   useEffect(() => {
     if (!isStudent) return;
@@ -131,58 +122,6 @@ export default function WorkoutsPage() {
       window.removeEventListener('offline', updateConnection);
     };
   }, [isStudent]);
-
-  useEffect(() => {
-    if (!isPersonal) return;
-    if (!effectiveStudentId) {
-      setPersonalWorkouts([]);
-      setLoadedWorkoutsStudentId('');
-      setWorkoutsError('');
-      setLoadingWorkouts(false);
-      return;
-    }
-    let active = true;
-    const cached = user?.uid ? getCachedUserWorkouts(user.uid, effectiveStudentId, false) : null;
-    if (cached) {
-      setPersonalWorkouts(cached.items);
-      setLoadedWorkoutsStudentId(effectiveStudentId);
-      setLoadingWorkouts(false);
-    }
-    const unsubscribe = user?.uid
-      ? subscribeUserWorkouts(user.uid, effectiveStudentId, false, (items, accessDenied) => {
-          if (!active) return;
-          setPersonalWorkouts(items);
-          if (accessDenied) setWorkoutsError('Seu acesso aos treinos deste aluno foi alterado.');
-        })
-      : () => {};
-    const load = async () => {
-      setLoadingWorkouts(!cached);
-      setWorkoutsError('');
-      try {
-        const result = await refreshUserWorkoutsNow(effectiveStudentId, false);
-        if (!active) return;
-        const lastConfirmed = user?.uid && !result.accessDenied
-          ? getCachedUserWorkouts(user.uid, effectiveStudentId, false)?.items : undefined;
-        setPersonalWorkouts(result.data || lastConfirmed || []);
-        setWorkoutsError(result.accessDenied ? 'Seu acesso aos treinos deste aluno foi alterado.'
-          : result.error ? 'Não foi possível atualizar os treinos deste aluno.' : '');
-      } catch {
-        if (!active) return;
-        setPersonalWorkouts(user?.uid ? getCachedUserWorkouts(user.uid, effectiveStudentId, false)?.items || [] : []);
-        setWorkoutsError('Não foi possível carregar os treinos. Tente novamente.');
-      } finally {
-        if (active) {
-          setLoadedWorkoutsStudentId(effectiveStudentId);
-          setLoadingWorkouts(false);
-        }
-      }
-    };
-    load();
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [isPersonal, effectiveStudentId, user?.uid, workoutsAttempt]);
 
   useEffect(() => {
     if (!isStudent) return;
@@ -232,10 +171,6 @@ export default function WorkoutsPage() {
       unsubscribeAerobic();
     };
   }, [isStudent, user?.uid, workoutsAttempt]);
-
-  const cachedSelectedWorkouts = user?.uid && effectiveStudentId ? getCachedUserWorkouts(user.uid, effectiveStudentId, false) : null;
-  const visiblePersonalWorkouts = loadedWorkoutsStudentId === effectiveStudentId ? personalWorkouts : cachedSelectedWorkouts?.items || [];
-  const workoutsPending = Boolean(effectiveStudentId) && !cachedSelectedWorkouts && (loadingWorkouts || loadedWorkoutsStudentId !== effectiveStudentId);
 
   const { feedbacks, loading: feedbacksPending, error: feedbacksError } = useStudentFeedback(
     isPersonal ? selectedStudent?.uid : undefined
@@ -416,12 +351,14 @@ export default function WorkoutsPage() {
         archivedHref={archivedStudentId ? `/workout/archived?studentId=${encodeURIComponent(archivedStudentId)}` : '/workout/archived'}
         onSelectStudent={(id) => router.replace(`/workouts?studentId=${encodeURIComponent(id)}`, { scroll: false })}
         unavailableSelection={unavailableSelection}
-        workouts={workoutsPending ? [] : visiblePersonalWorkouts}
+        workouts={personalList.workouts}
         loadingStudents={loadingStudents}
         studentsError={dashboard.error}
-        loadingWorkouts={workoutsPending}
-        workoutsError={loadedWorkoutsStudentId === effectiveStudentId ? workoutsError : ''}
-        onRetryWorkouts={() => setWorkoutsAttempt((attempt) => attempt + 1)}
+        loadingWorkouts={personalList.loading}
+        workoutsOffline={personalList.offline}
+        workoutsError={personalList.error === 'access' ? 'Seu acesso aos treinos deste aluno foi alterado.'
+          : personalList.error === 'unavailable' ? 'Não foi possível atualizar os treinos deste aluno.' : ''}
+        onRetryWorkouts={personalList.retry}
         feedbacks={recentFeedbacks}
         loadingFeedbacks={feedbacksPending}
         feedbacksError={Boolean(feedbacksError)}
