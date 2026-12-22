@@ -149,7 +149,7 @@ export default function StudentDetailScreen() {
           
           <TouchableOpacity
             style={[styles.actionBtn, { backgroundColor: colors.accent1 || colors.tertiary }]}
-            onPress={() => router.push({ pathname: '/chat/[id]', params: { id: student.uid } })}
+            onPress={() => router.push({ pathname: '/chat/[id]', params: { id: student.uid, target: 'contact', name: student.displayName || 'Aluno' } })}
           >
             <Ionicons name="chatbubbles" size={22} color="#fff" />
             <Text style={styles.actionBtnText}>Mensagem</Text>

@@ -668,3 +668,11 @@ No Expo para navegador a 390 px, com Firebase local, um treino atribuído pelo p
 Os cartões de treinos ficam acima do aviso de atualização quando já há dados disponíveis. A ficha do personal reaproveita em memória o cadastro retornado pelo Firebase na lista de alunos vinculados. A consulta individual atualiza o cadastro e confirma a liberação de alterações de acesso, vínculo e foto.
 
 Em WebKit com viewport de iPhone 13, um personal fictício consultou os treinos recentes e abriu a ficha pelo cartão da lista. Em Chromium, a ficha continuou visível durante uma queda de conexão, e a cidade atualizada no Firebase local apareceu após reconectar. A exportação gerou 110 páginas. A prévia `a31cded441bd3157` serviu os mesmos HTMLs de Início, Alunos e Ficha do aluno e os mesmos 35 arquivos JavaScript e CSS. O Hosting oficial servia a versão `1bc5249e478c81f8`. A sessão da conta exibida nos prints ainda precisa ser confirmada no aparelho.
+
+#### Conversas diretas no aplicativo
+
+A lista abre uma conversa existente pelo identificador da conversa e um novo contato pelo identificador da pessoa. A busca usa a consulta por participante do Firebase e reaproveita conversas diretas legadas. A ficha administrativa abre a conversa entre o administrador conectado e o aluno. A tela apresenta nova tentativa quando a consulta falha ou demora, e libera a caixa de mensagem após carregar o histórico.
+
+No Expo para navegador a 390 px, com contas fictícias e Firebase local, o aluno abriu a primeira conversa e enviou uma mensagem. O personal abriu a mesma conversa pela lista, respondeu e a resposta apareceu ao vivo para o aluno. A administração usou o botão Mensagem na ficha e gravou em uma conversa separada. A checagem de tipos passou sem diagnósticos.
+
+Com a consulta do histórico retida, uma conversa legada ofereceu nova tentativa e recuperou a mensagem após liberar a consulta, sem criar outra conversa. Os mapas Hermes de Android e iOS incluíram as rotas e a lógica de recuperação verificadas. A instalação em aparelhos permanece pendente.
