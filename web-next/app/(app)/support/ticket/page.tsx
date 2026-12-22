@@ -11,7 +11,7 @@ import { firestoreHelpers, formatDate, useCollectionData, useUserScope } from '@
 import { getSupportDraft, rememberSupportDraft } from '@/lib/supportDraft';
 import {
   normalizeSupportText, supportDate, supportPriority, supportProtocol, supportQueue, supportStatus,
-  SUPPORT_PRIORITY_LABELS, SUPPORT_QUEUE_LABELS, SUPPORT_STATUS_LABELS,
+  SUPPORT_PRIORITY_LABELS, SUPPORT_QUEUE_LABELS, SUPPORT_STATUS_LABELS, SUPPORT_SYNC_TIMEOUT_MS,
   type SupportTicketRow, type TicketPriority, type TicketQueue,
 } from '@/lib/supportTickets';
 import styles from './page.module.css';
@@ -159,22 +159,38 @@ function TicketWorkspace({ ownerUid, userId }: { ownerUid: string; userId: strin
   );
 
   const legacyUidConstraints = useMemo(() => [firestoreHelpers.where('uid', '==', userId)], [userId]);
-  const byId = useCollectionData<SupportTicketRow>(ticketPath, userIdConstraints);
-  const byRef = useCollectionData<SupportTicketRow>(ticketPath, userRefConstraints);
-  const byLegacyId = useCollectionData<SupportTicketRow>(ticketPath, legacyUidConstraints);
+  const byId = useCollectionData<SupportTicketRow>(ticketPath, userIdConstraints, {
+    confirmationTimeoutMs: SUPPORT_SYNC_TIMEOUT_MS,
+    sessionCacheKey: ownerUid === userId ? 'supporte:own:userId' : undefined,
+  });
+  const byRef = useCollectionData<SupportTicketRow>(ticketPath, userRefConstraints, {
+    confirmationTimeoutMs: SUPPORT_SYNC_TIMEOUT_MS,
+    sessionCacheKey: ownerUid === userId ? 'supporte:own:userRef' : undefined,
+  });
+  const byLegacyId = useCollectionData<SupportTicketRow>(ticketPath, legacyUidConstraints, {
+    confirmationTimeoutMs: SUPPORT_SYNC_TIMEOUT_MS,
+    sessionCacheKey: ownerUid === userId ? 'supporte:own:uid' : undefined,
+  });
   const historyError = Boolean(byId.error || byRef.error || byLegacyId.error);
-  const historyLoading = byId.loading || byRef.loading || byLegacyId.loading;
+  const historyConfirmed = byId.serverConfirmed && byRef.serverConfirmed && byLegacyId.serverConfirmed;
+  const historyOnline = byId.online;
 
   const tickets = useMemo(() => {
     const map = new Map<string, SupportTicketRow>();
-    [...byRef.data, ...byLegacyId.data, ...byId.data].forEach((row) => {
-      map.set(row.id, row);
-    });
+    // A confirmed copy takes precedence when the same ticket is returned by more than one query.
+    const sources = [
+      { rows: byRef.data, confirmed: byRef.serverConfirmed },
+      { rows: byLegacyId.data, confirmed: byLegacyId.serverConfirmed },
+      { rows: byId.data, confirmed: byId.serverConfirmed },
+    ].sort((a, b) => Number(a.confirmed) - Number(b.confirmed));
+    for (const { rows } of sources) {
+      for (const row of rows) map.set(row.id, row);
+    }
     return Array.from(map.values()).sort((a, b) => {
       return (supportDate(b.data, b.d, b.createdAt)?.getTime() || 0) -
         (supportDate(a.data, a.d, a.createdAt)?.getTime() || 0);
     });
-  }, [byId.data, byLegacyId.data, byRef.data]);
+  }, [byId.data, byId.serverConfirmed, byLegacyId.data, byLegacyId.serverConfirmed, byRef.data, byRef.serverConfirmed]);
 
   useEffect(() => {
     if (requestedQueue && !initial) {
@@ -363,17 +379,19 @@ function TicketWorkspace({ ownerUid, userId }: { ownerUid: string; userId: strin
             </label>
           </div>
           {submitSuccess && <p className={styles.success} role="status">{submitSuccess}</p>}
-          {historyError && (
+          {(historyError || !historyOnline) && (
             <div className={styles.emptyState} role="status">
-              <p>Não foi possível carregar todo o histórico de chamados.</p>
-              <button type="button" className="button secondary" onClick={() => {
+              <p>{historyOnline ? 'Não foi possível atualizar todo o histórico de chamados.' : 'Sem conexão para atualizar os chamados.'}</p>
+              {historyOnline && <button type="button" className="button secondary" onClick={() => {
                 byId.refresh();
                 byRef.refresh();
                 byLegacyId.refresh();
-              }}>Tentar novamente</button>
+              }}>Tentar novamente</button>}
             </div>
           )}
-          {historyLoading && !tickets.length && !historyError && <p className="subtle" role="status">Buscando chamados…</p>}
+          {historyOnline && !historyConfirmed && !historyError && (
+            <p className="subtle" role="status">{tickets.length ? 'Atualizando chamados…' : 'Buscando chamados…'}</p>
+          )}
           {visibleTickets.length > 0 ? (
             <div className={styles.ticketList}>
               {visibleTickets.map((ticket) => {
@@ -407,7 +425,7 @@ function TicketWorkspace({ ownerUid, userId }: { ownerUid: string; userId: strin
                 );
               })}
             </div>
-          ) : !historyLoading && !historyError && (
+          ) : historyConfirmed && !historyError && (
             <div className={styles.emptyState}>
               <p>{term ? 'Nenhum chamado corresponde à busca.' : 'Nenhum chamado aberto por este cadastro.'}</p>
             </div>

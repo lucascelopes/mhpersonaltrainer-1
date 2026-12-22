@@ -21,6 +21,7 @@ export type FirestorePath = (string | undefined | null)[];
 const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
 const EMPTY_COLLECTION_ROWS: never[] = [];
 const USER_SCOPE_CHANGED_EVENT = 'mh-user-scope-changed';
+const COLLECTION_SYNC_TIMEOUT_ERROR = new Error('O Firebase ainda não confirmou a lista.');
 const DOCUMENT_SYNC_TIMEOUT_ERROR = new Error('O Firebase ainda não confirmou o documento.');
 export const STUDENT_PROFILE_SYNC_TIMEOUT_MS = 8000;
 const OFFLINE_ERROR = new Error('Sem conexão. Reconecte-se para carregar os dados.');
@@ -58,7 +59,8 @@ export const formatDate = (value?: any) => {
 
 export const useCollectionData = <T extends DocumentData>(
   path: FirestorePath,
-  constraints: QueryConstraint[] = EMPTY_QUERY_CONSTRAINTS
+  constraints: QueryConstraint[] = EMPTY_QUERY_CONSTRAINTS,
+  { confirmationTimeoutMs, sessionCacheKey }: { confirmationTimeoutMs?: number; sessionCacheKey?: string } = {},
 ) => {
   const { user } = useAuth();
   const [revision, setRevision] = useState(0);
@@ -69,7 +71,7 @@ export const useCollectionData = <T extends DocumentData>(
   const isUserDirectory = pathKey === 'users';
   const useDocumentId = usesCanonicalCollectionId(pathKey);
   const feedbackHistory = /^users\/[^/]+\/feedback$/.test(pathKey);
-  const persistedPath = isUserDirectory ? 'users:v2' : pathKey;
+  const persistedPath = sessionCacheKey || (constraints.length ? '' : isUserDirectory ? 'users:v2' : pathKey);
   const currentQuery = useMemo(() => {
     if (!ownerUid || !pathKey) return null;
     const ref = collection(db, ...(pathKey.split('/') as [string, ...string[]]));
@@ -86,7 +88,7 @@ export const useCollectionData = <T extends DocumentData>(
   };
   const [result, setResult] = useState<CollectionResult>(() => {
     const cached = currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
-      (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null : null;
+      (persistedPath ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null : null;
     return { ownerUid, query: currentQuery, data: cached, loading: currentQuery !== null && cached === null, error: null };
   });
 
@@ -98,10 +100,18 @@ export const useCollectionData = <T extends DocumentData>(
     }
 
     const cached = (getCachedCollection(ownerUid, currentQuery) ||
-      (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null;
+      (persistedPath ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null;
     setResult((current) => current.ownerUid === ownerUid && current.query && queryEqual(current.query, currentQuery)
       ? { ...current, loading: current.data === null, error: null, confirmedRevision: undefined }
       : { ownerUid, query: currentQuery, data: cached, loading: cached === null, error: null });
+
+    let needsRetry = false;
+    const reconnect = () => { if (needsRetry) refresh(); };
+    const timeout = confirmationTimeoutMs === undefined ? undefined : window.setTimeout(() => {
+      needsRetry = true;
+      setResult((current) => ({ ...current, loading: false, error: COLLECTION_SYNC_TIMEOUT_ERROR }));
+    }, confirmationTimeoutMs);
+    if (confirmationTimeoutMs !== undefined) window.addEventListener('online', reconnect);
 
     const unsubscribe = onSnapshot(
       currentQuery,
@@ -122,8 +132,10 @@ export const useCollectionData = <T extends DocumentData>(
           : { id: docSnap.id, ...docSnap.data() }
         ) as unknown as T[];
         if (!snapshot.metadata.hasPendingWrites) {
+          window.clearTimeout(timeout);
+          needsRetry = false;
           rememberCollection(ownerUid, currentQuery, items);
-          if (constraints.length === 0) rememberPersistedCollection(ownerUid, persistedPath, items);
+          if (persistedPath) rememberPersistedCollection(ownerUid, persistedPath, items);
         }
         setResult({
           ownerUid, query: currentQuery, data: items, loading: false, error: null,
@@ -134,9 +146,11 @@ export const useCollectionData = <T extends DocumentData>(
       (err) => {
         if (!active) return;
         const denied = err.code === 'permission-denied' || err.code === 'unauthenticated';
+        window.clearTimeout(timeout);
+        needsRetry = !denied;
         if (denied) {
           forgetCollection(ownerUid, currentQuery);
-          if (constraints.length === 0) forgetPersistedCollection(ownerUid, persistedPath);
+          if (persistedPath) forgetPersistedCollection(ownerUid, persistedPath);
         }
         setResult((current) => ({
           ownerUid,
@@ -150,15 +164,17 @@ export const useCollectionData = <T extends DocumentData>(
 
     return () => {
       active = false;
+      window.clearTimeout(timeout);
+      window.removeEventListener('online', reconnect);
       unsubscribe();
     };
-  }, [ownerUid, currentQuery, useDocumentId, feedbackHistory, persistedPath, constraints.length, revision]);
+  }, [ownerUid, currentQuery, useDocumentId, feedbackHistory, persistedPath, revision, confirmationTimeoutMs, refresh]);
 
   const isCurrentPath = result.ownerUid === ownerUid && (
     currentQuery === null ? result.query === null : result.query !== null && queryEqual(result.query, currentQuery)
   );
   const currentCache = !isCurrentPath && currentQuery ? (getCachedCollection(ownerUid, currentQuery) ||
-    (constraints.length === 0 ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null : null;
+    (persistedPath ? getPersistedCollection(ownerUid, persistedPath) : null)) as T[] | null : null;
   const waiting = isCurrentPath ? result.loading : currentQuery !== null && currentCache === null;
   const data = isCurrentPath ? result.data : currentCache;
   return {

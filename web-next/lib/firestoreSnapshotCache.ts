@@ -1,5 +1,7 @@
 import { Timestamp, queryEqual, type DocumentData, type Query } from 'firebase/firestore';
 
+import { supportStatus } from './supportTickets';
+
 const MAX_COLLECTIONS = 60;
 const MAX_DOCUMENTS = 100;
 const STORAGE_KEY = 'mhpersonal:firestore-lists:v1';
@@ -16,12 +18,13 @@ const documents: DocumentEntry[] = [];
 type StoredCollection = { ownerUid: string; path: string; savedAt: number; data: DocumentData[] };
 
 const paymentLedgerPath = /^users\/[^/]+\/pagamentos$/;
+const ownSupportHistoryPath = /^supporte:own:(userId|userRef|uid)$/;
 const documentLibraryPath = /^users\/[^/]+\/arquivos$/;
 const versionedCanonicalId = /^users\/[^/]+\/(arquivos|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas|feedback)$/;
 export const usesCanonicalCollectionId = (path: string) =>
-  path === 'users' || versionedCanonicalId.test(path) || /^users\/[^/]+\/createTreinos$/.test(path);
+  path === 'users' || path === 'supporte' || versionedCanonicalId.test(path) || /^users\/[^/]+\/createTreinos$/.test(path);
 const storedPath = (path: string) => versionedCanonicalId.test(path) || paymentLedgerPath.test(path) ? `${path}:v2` : path;
-const canPersistPath = (path: string) =>
+const canPersistPath = (path: string) => ownSupportHistoryPath.test(path) ||
   /^users\/[^/]+\/(arquivos:v2|avaliacaoOnline:v2|avaliacaoPostural:v2|avaliacaoPersonalizada:v2|avaliacoesFisicas:v2|createTreinos|pagamentos:v2|feedback:v2)$/.test(path);
 
 const reviveFirestoreValue = (key: string, value: unknown) => {
@@ -87,6 +90,16 @@ export function rememberPersistedCollection(ownerUid: string, path: string, data
     }) => ({
       id, descricao, valorDaCombranca, valor, Pago, pago, stripeStatus, status,
       todoDiaDoMes, diaDoPagamento, datas, createdAt, data: date,
+    })) : ownSupportHistoryPath.test(path) ? data.map((row) => ({
+      id: row.id,
+      titulo: row.titulo,
+      priority: row.priority,
+      priorityLevel: row.priorityLevel,
+      status: supportStatus({ status: row.status, resposta: row.resposta }),
+      destino: row.destino,
+      data: row.data,
+      d: row.d,
+      createdAt: row.createdAt,
     })) : data;
   writeStoredCollections([...previous, { ownerUid, path: key, savedAt: Date.now(), data: rows }]);
 }
