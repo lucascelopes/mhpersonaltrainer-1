@@ -1,4 +1,5 @@
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import { getAuth } from 'firebase/auth';
 import { getFirebaseApp } from './firebase';
 import type { PersonalProfile } from './firestoreService';
 
@@ -93,11 +94,23 @@ export async function setPersonalStudentStatus(studentId: string, active: boolea
   if (!result.data?.updated) throw new Error('Não foi possível atualizar o status do aluno.');
 }
 
-export async function ensurePersonalIdentity(): Promise<{ code: number }> {
+const pendingPersonalIdentities = new Map<string, Promise<{ code: number }>>();
+
+export function ensurePersonalIdentity(): Promise<{ code: number }> {
+  const uid = getAuth(getFirebaseApp()).currentUser?.uid;
+  const pending = uid ? pendingPersonalIdentities.get(uid) : undefined;
+  if (pending) return pending;
+
   const call = httpsCallable<void, { isPersonal: boolean; code: number }>(inviteFunctions(), 'ensurePersonalIdentity');
-  const result = await call();
-  if (!result.data?.isPersonal || !result.data.code) throw new Error('Conta profissional não encontrada.');
-  return { code: result.data.code };
+  const request = call().then(({ data }) => {
+    const code = parsePersonalInviteCode(String(data?.code ?? ''));
+    if (!data?.isPersonal || code === null) throw new Error('Conta profissional não encontrada.');
+    return { code };
+  }).finally(() => {
+    if (uid) pendingPersonalIdentities.delete(uid);
+  });
+  if (uid) pendingPersonalIdentities.set(uid, request);
+  return request;
 }
 
 export async function listAgendaFitProfessionals(): Promise<PersonalProfile[]> {

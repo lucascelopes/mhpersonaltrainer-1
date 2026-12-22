@@ -106,3 +106,43 @@ test('keeps legacy students in the invite, roster, reactivation and enrollment f
     await deleteApp(app);
   }
 });
+
+test('prepares one usable invitation code for concurrent requests and keeps legacy codes', {
+  skip: !localEmulators && 'Requires local Firestore and Authentication emulators',
+}, async () => {
+  const app = initializeApp({ projectId: 'demo-mhportal-qa' });
+  const db = getFirestore(app);
+  const suffix = randomUUID().split('-')[0];
+  const personal = db.doc('users/invite-first-' + suffix);
+  const second = db.doc('users/invite-second-' + suffix);
+  const legacy = db.doc('users/invite-legacy-' + suffix);
+  const legacySource = db.doc('professorAccount/invite-legacy-' + suffix);
+  const legacyCode = 8621160;
+  const refs = [personal, second, legacy, legacySource];
+  const prepare = (owner) => invites.ensurePersonalIdentity.run({}, { auth: { uid: owner.id } });
+  try {
+    await Promise.all([
+      personal.set({ accountType: 'personal', display_name: 'Primeiro personal QA' }),
+      second.set({ accountType: 'personal', display_name: 'Segundo personal QA', codigoPersonal: '0' }),
+      legacy.set({ display_name: 'Personal legado QA' }),
+      legacySource.set({ uid: legacy.id, codigoPersonal: legacyCode }),
+    ]);
+    const [first, duplicate, other, existing] = await Promise.all([
+      prepare(personal), prepare(personal), prepare(second), prepare(legacy),
+    ]);
+    for (const code of new Set([first.code, duplicate.code, other.code])) {
+      refs.push(db.doc('personalCodes/' + code));
+    }
+    assert.equal(first.code, duplicate.code);
+    assert.notEqual(first.code, other.code);
+    assert.equal(existing.code, legacyCode);
+    assert.equal((await personal.get()).data().codigoPersonal, first.code);
+    assert.equal((await second.get()).data().codigoPersonal, other.code);
+    assert.equal((await legacy.get()).data().codigoPersonal, legacyCode);
+    assert.equal((await invites.previewPersonalInvite.run({ code: first.code }, {})).displayName, 'Primeiro personal QA');
+    assert.equal((await invites.previewPersonalInvite.run({ code: legacyCode }, {})).displayName, 'Personal legado QA');
+  } finally {
+    await Promise.all(refs.map((document) => document.delete()));
+    await deleteApp(app);
+  }
+});

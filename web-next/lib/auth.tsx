@@ -140,30 +140,6 @@ const normalizePersonalCodeValue = (value: any): number | null => {
   return Number.isNaN(numeric) ? null : numeric;
 };
 
-const findLegacyPersonalCode = async (uid: string): Promise<number | null> => {
-  const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
-  const personalSnapshot = await getDocs(personalAccountRef);
-  if (!personalSnapshot.empty) {
-    const code = normalizePersonalCodeValue(personalSnapshot.docs[0].data().codigoPersonal);
-    if (code !== null) {
-      return code;
-    }
-  }
-
-  const professorAccountRef = collection(db, 'professorAccount');
-  const professorSnapshot = await getDocs(
-    query(professorAccountRef, where('uid', '==', uid), limit(1))
-  );
-  if (!professorSnapshot.empty) {
-    const code = normalizePersonalCodeValue(professorSnapshot.docs[0].data().codigoPersonal);
-    if (code !== null) {
-      return code;
-    }
-  }
-
-  return null;
-};
-
 const generateNumericCode = (digits: number) => {
   const min = 10 ** (digits - 1);
   const max = 10 ** digits - 1;
@@ -322,7 +298,8 @@ const fetchUserDoc = async (uid: string, fromServer = false): Promise<User | nul
         if (isMissingCode(user.codigoPersonal) && !isMissingCode(legacyCode)) {
           user = { ...user, codigoPersonal: legacyCode };
         }
-        await ensurePersonalIdentity();
+        const { code } = await ensurePersonalIdentity();
+        user = { ...user, codigoPersonal: code };
       }
     } catch (error) {
       console.warn('Could not resolve legacy personal account:', error);
@@ -451,10 +428,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (codeField) {
             void (async () => {
               const code = codeField === 'codigoPersonal'
-                ? await findLegacyPersonalCode(firebaseUser.uid) ?? await generateUniqueCode('codigoPersonal', 4)
+                ? (await ensurePersonalIdentity()).code
                 : await generateUniqueCode('codigoAcademia', 5);
               if (!isCurrent()) return;
-              await updateDoc(userRef, { [codeField]: code });
+              if (codeField === 'codigoAcademia') await updateDoc(userRef, { [codeField]: code });
               if (!isCurrent()) return;
               setState((previous) => previous.user?.uid === firebaseUser.uid && isMissingCode(previous.user[codeField])
                 ? { ...previous, user: { ...previous.user, [codeField]: code } }
