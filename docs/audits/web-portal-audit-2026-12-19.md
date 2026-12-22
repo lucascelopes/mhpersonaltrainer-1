@@ -569,3 +569,9 @@ Na prévia `9fd9f405696043ee`, os HTMLs da lista de alunos, do convite e do Iní
 O primeiro código de convite do personal passou a ser preparado pela função `ensurePersonalIdentity`, com uma reserva gravada junto do perfil em uma transação. Duas solicitações simultâneas para o mesmo personal devolveram o mesmo código no Firestore local. Outro personal recebeu um código distinto e um cadastro legado preservou o seu. No Chromium a 390 px, a tela lidou com uma falha simulada e com a perda de conexão. A tentativa seguinte chamou a função local, apresentou um link que sobreviveu à recarga e abriu a página pública do convite. A geração de códigos novos no Firebase publicado depende da atualização da função. A listagem de produção confirmou que a função existe, sem verificar o código ativo.
 
 A interface foi publicada na prévia `8d7d0be3cf2c840d`. Os HTMLs de Alunos, Convite e Login e os 35 arquivos JavaScript e CSS dessas páginas coincidiram com a exportação local. A revisão da função ficou no GitHub e foi testada somente no emulador.
+
+Em Convite, o acesso para quem já tem conta passou para cima do formulário de cadastro. No Chromium a 390 px, um link com parâmetro de compartilhamento abriu o convite e o código foi preservado ao entrar por e-mail, voltar ao cadastro e navegar pela tela de recuperação de senha. A recuperação foi verificada pela navegação, sem solicitar o envio de e-mail.
+
+Em 1280 px, a sessão do personal que abriu o convite ofereceu a troca de conta. Depois de entrar como aluno, o navegador voltou ao mesmo convite e o vínculo foi gravado no Firebase local somente após a confirmação. As contas eram fictícias.
+
+Na prévia `53b4a6902b20da0b`, os HTMLs do Convite, Login do Aluno e Recuperação de senha coincidiram com a exportação local, assim como os 21 arquivos JavaScript e CSS referenciados por essas páginas.

@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { internalAuthRedirect, loginLinkWithRedirect } from '@/lib/authRedirect';
+import { parsePersonalInviteCode } from '@/lib/services/personalInvite';
 import styles from '../responsive-auth.module.css';
 
 const resolveRedirect = (redirectParam: string | null) => {
@@ -21,6 +22,9 @@ export default function LoginAlunoPage() {
   const searchParams = useSearchParams();
   const redirectParam = searchParams.get('redirect');
   const redirectTo = resolveRedirect(redirectParam);
+  const destination = new URL(redirectTo, 'https://mhpersonaltrainer.com.br');
+  const inviteCode = destination.pathname === '/invite' ? parsePersonalInviteCode(destination.searchParams.get('code')) : null;
+  const inviteHref = inviteCode !== null ? `/invite?code=${inviteCode}` : null;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -82,7 +86,9 @@ export default function LoginAlunoPage() {
       <div className="auth-card-header">
         <p className="auth-kicker">Aluno</p>
         <h1>Entrar no painel do aluno</h1>
-        <p className="subtle">Acesse seus treinos, progresso e mensagens no portal.</p>
+        <p className="subtle">{inviteHref
+          ? 'Entre com sua conta de aluno para voltar ao convite e confirmar o vínculo.'
+          : 'Acesse seus treinos, progresso e mensagens no portal.'}</p>
       </div>
       <form className="auth-form" onSubmit={handleSubmit}>
         <label className="auth-field">
@@ -102,6 +108,7 @@ export default function LoginAlunoPage() {
             <input
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
+              aria-label="Senha"
               placeholder="********"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -152,18 +159,18 @@ export default function LoginAlunoPage() {
         <Link href={loginLinkWithRedirect('/forgot-password?from=student', redirectParam)} className="auth-link">
           Esqueci a senha
         </Link>
-        <Link href="/register-aluno" className="auth-link">
-          Criar conta de aluno
+        <Link href={inviteHref || '/register-aluno'} className="auth-link">
+          {inviteHref ? 'Criar conta com o convite' : 'Criar conta de aluno'}
         </Link>
       </div>
-      <div className="auth-links">
+      {!inviteHref && <div className="auth-links">
         <Link href="/invite" className="auth-link">
           Tenho convite
         </Link>
         <Link href={loginLinkWithRedirect('/login', redirectParam)} className="auth-link">
           Entrar como personal
         </Link>
-      </div>
+      </div>}
     </div>
   );
 }
