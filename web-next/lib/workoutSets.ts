@@ -24,6 +24,25 @@ export function summarizeWorkoutSets(sets: WorkoutSet[], key: keyof WorkoutSet) 
     : sets.map((set) => set[key] || '-').join(' / ');
 }
 
+export function getEditableWorkoutSets(
+  saved: WorkoutSet[] | undefined,
+  count: string,
+  defaults: WorkoutSet,
+): WorkoutSet[] {
+  if (saved?.length) return saved;
+  const size = Math.min(30, Math.max(1, Number.parseInt(count, 10) || 1));
+  const expand = (value: string) => {
+    const entries = value.split(/\s+\/\s+/);
+    return entries.length === size && size > 1
+      ? entries.map((entry) => entry.trim() === '-' ? '' : entry.trim())
+      : Array<string>(size).fill(value);
+  };
+  const reps = expand(defaults.reps);
+  const loads = expand(defaults.load);
+  const intervals = expand(defaults.interval);
+  return reps.map((value, index) => ({ reps: value, load: loads[index], interval: intervals[index] }));
+}
+
 type CompatibilityFields = Pick<UserWorkout, 'treino' | 'seriesRep' | 'repeticoes' | 'carga' | 'intervalo' | 'videoUrls'>;
 type NativeExercise = Record<string, unknown> & { nome?: string; exerciseId?: string };
 export type WorkoutExerciseOrder = {
