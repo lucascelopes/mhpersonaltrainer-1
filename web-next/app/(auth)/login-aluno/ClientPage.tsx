@@ -16,7 +16,7 @@ const resolveRedirect = (redirectParam: string | null) => {
 };
 
 export default function LoginAlunoPage() {
-  const { login, loginWithGoogle, loginWithApple, isAuthenticated, role, logout } = useAuth();
+  const { login, loginWithGoogle, loginWithApple, redirectLoginError, isAuthenticated, role, logout } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectParam = searchParams.get('redirect');
@@ -26,7 +26,8 @@ export default function LoginAlunoPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [socialLoading, setSocialLoading] = useState(false);
+  const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
+  const [socialError, setSocialError] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -55,6 +56,7 @@ export default function LoginAlunoPage() {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!validate()) return;
+    setSocialError('');
     setLoading(true);
     const result = await login(email, password);
     setLoading(false);
@@ -63,21 +65,15 @@ export default function LoginAlunoPage() {
     }
   };
 
-  const handleGoogle = async () => {
-    setSocialLoading(true);
-    const result = await loginWithGoogle();
-    setSocialLoading(false);
-    if (!result.success) {
-      setError(result.error || 'Falha ao entrar com Google.');
-    }
-  };
-
-  const handleApple = async () => {
-    setSocialLoading(true);
-    const result = await loginWithApple();
-    setSocialLoading(false);
-    if (!result.success) {
-      setError(result.error || 'Falha ao entrar com Apple.');
+  const handleSocial = async (provider: 'google' | 'apple') => {
+    setError('');
+    setSocialError('');
+    setSocialLoading(provider);
+    try {
+      const result = await (provider === 'google' ? loginWithGoogle() : loginWithApple());
+      if (!result.success) setSocialError(result.error || 'Não foi possível entrar. Tente novamente.');
+    } finally {
+      setSocialLoading(null);
     }
   };
 
@@ -120,8 +116,8 @@ export default function LoginAlunoPage() {
             </button>
           </div>
         </label>
-        {error && <p className="auth-error">{error}</p>}
-        <button type="submit" className="auth-submit" disabled={loading || socialLoading}>
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        <button type="submit" className="auth-submit" disabled={loading || socialLoading !== null}>
           {loading ? 'Entrando...' : 'Entrar'}
         </button>
       </form>
@@ -134,19 +130,22 @@ export default function LoginAlunoPage() {
         <button
           type="button"
           className="auth-secondary"
-          onClick={handleGoogle}
-          disabled={loading || socialLoading}
+          onClick={() => handleSocial('google')}
+          disabled={loading || socialLoading !== null}
         >
-          {socialLoading ? 'Conectando...' : 'Entrar com Google'}
+          {socialLoading === 'google' ? 'Conectando ao Google…' : 'Entrar com Google'}
         </button>
         <button
           type="button"
           className="auth-secondary"
-          onClick={handleApple}
-          disabled={loading || socialLoading}
+          onClick={() => handleSocial('apple')}
+          disabled={loading || socialLoading !== null}
         >
-          {socialLoading ? 'Conectando...' : 'Entrar com Apple'}
+          {socialLoading === 'apple' ? 'Conectando à Apple…' : 'Entrar com Apple'}
         </button>
+        {(socialError || redirectLoginError) && (
+          <p className="auth-error" role="alert">{socialError || redirectLoginError}</p>
+        )}
       </div>
 
       <div className="auth-links">
