@@ -39,7 +39,7 @@ const mapNotification = (id: string, data: any): NotificationItem => ({
   para: data.para,
   paraTodos: data.paraTodos || false,
   tipo: typeof data.tipo === 'string' ? data.tipo : undefined,
-  publico: data.publico,
+  publico: typeof data.publico === 'string' ? data.publico : undefined,
   autoEvent: Boolean(data.autoEvent),
   eventType: data.eventType,
   meta: data.meta,
