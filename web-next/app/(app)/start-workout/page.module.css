@@ -7,6 +7,42 @@
   cursor: default;
 }
 
+.root :global(.student-current-info h2) {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.root :global(.student-current-number) {
+  flex: 0 0 48px;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.metrics > div {
+  padding: 8px;
+  border: 1px solid var(--portal-border);
+  border-radius: 10px;
+  background: var(--portal-surface-alt);
+}
+
+.metrics dt {
+  color: var(--portal-muted);
+  font-size: .8rem;
+}
+
+.metrics dd {
+  margin: 3px 0 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
 .completion {
   display: grid;
   gap: 12px;

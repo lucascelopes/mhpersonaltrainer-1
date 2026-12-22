@@ -24,6 +24,23 @@ export function summarizeWorkoutSets(sets: WorkoutSet[], key: keyof WorkoutSet) 
     : sets.map((set) => set[key] || '-').join(' / ');
 }
 
+function splitWorkoutSetMetric(value: string, count: number): string[] | undefined {
+  if (count <= 1) return undefined;
+  const entries = value.split(/\s+\/\s+/);
+  if (entries.length !== count) return undefined;
+  return entries.map((entry) => entry.trim() === '-' ? '' : entry.trim());
+}
+
+export function workoutSetMetric(value: number | string | undefined, count: number, index: number): string {
+  const text = String(value ?? '').trim();
+  return splitWorkoutSetMetric(text, count)?.[index] ?? text;
+}
+
+export function formatWorkoutMetric(value: number | string | undefined, unit: 'kg' | 's'): string {
+  const text = String(value ?? '').trim();
+  return /^\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+(?:[.,]\d+)?)?$/.test(text) ? `${text} ${unit}` : text;
+}
+
 export function getEditableWorkoutSets(
   saved: WorkoutSet[] | undefined,
   count: string,
@@ -31,12 +48,7 @@ export function getEditableWorkoutSets(
 ): WorkoutSet[] {
   if (saved?.length) return saved;
   const size = Math.min(30, Math.max(1, Number.parseInt(count, 10) || 1));
-  const expand = (value: string) => {
-    const entries = value.split(/\s+\/\s+/);
-    return entries.length === size && size > 1
-      ? entries.map((entry) => entry.trim() === '-' ? '' : entry.trim())
-      : Array<string>(size).fill(value);
-  };
+  const expand = (value: string) => splitWorkoutSetMetric(value, size) ?? Array<string>(size).fill(value);
   const reps = expand(defaults.reps);
   const loads = expand(defaults.load);
   const intervals = expand(defaults.interval);

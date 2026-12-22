@@ -1,4 +1,5 @@
 import type { WorkoutSet } from '@/lib/types/workout';
+import { formatWorkoutMetric } from '@/lib/workoutSets';
 
 export function WorkoutSetList({ sets }: { sets: WorkoutSet[] }) {
   return (
@@ -7,8 +8,8 @@ export function WorkoutSetList({ sets }: { sets: WorkoutSet[] }) {
         <li key={index}>
           <strong>Série {index + 1}</strong>
           <span>{set.reps || '—'} reps</span>
-          <span>{set.load ? `${set.load} kg` : 'Sem carga indicada'}</span>
-          <span>{set.interval ? `${set.interval} s de descanso` : 'Sem descanso indicado'}</span>
+          <span>{formatWorkoutMetric(set.load, 'kg') || 'Sem carga indicada'}</span>
+          <span>{set.interval.trim() ? `${formatWorkoutMetric(set.interval, 's')} de descanso` : 'Sem descanso indicado'}</span>
         </li>
       ))}
     </ol>
