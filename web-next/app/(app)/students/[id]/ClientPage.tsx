@@ -68,7 +68,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
 function StudentProfile({ studentId }: { studentId: string }) {
   const { user, role } = useAuth();
   const router = useRouter();
-  const { data, loading, error, online, refresh } = useDocumentData<StudentDoc>(['users', studentId], STUDENT_PROFILE_SYNC_TIMEOUT_MS);
+  const { data, loading, error, online, refresh, serverConfirmed } = useDocumentData<StudentDoc>(['users', studentId], STUDENT_PROFILE_SYNC_TIMEOUT_MS);
   const isPersonal = role === 'personal' || role === 'professor';
   const accessDenied = error && 'code' in error && error.code === 'permission-denied';
   const [personalPhotoFile, setPersonalPhotoFile] = useState<File | null>(null);
@@ -119,7 +119,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
   };
 
   const handleToggleStatus = async () => {
-    if (!isPersonal || !user?.uid || !data || !online || error || actionPending.current) return;
+    if (!isPersonal || !user?.uid || !data || !serverConfirmed || error || actionPending.current) return;
     const isInactive = status === 'inativo';
     if (!isInactive) {
       const confirmed = window.confirm('Desativar o acesso deste aluno ao MHPersonal?');
@@ -149,7 +149,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
   };
 
   const handleRemoveStudent = async () => {
-    if (!isPersonal || !user?.uid || !data || !online || error || actionPending.current) return;
+    if (!isPersonal || !user?.uid || !data || !serverConfirmed || error || actionPending.current) return;
     const confirmed = window.confirm('Desvincular este aluno? A conta e o histórico dele serão preservados.');
     if (!confirmed) return;
     actionPending.current = true;
@@ -188,7 +188,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
   };
 
   const handleSavePersonalPhoto = async () => {
-    if (!isPersonal || !user?.uid || !data || !personalPhotoFile || !online || photoUpdating.current) return;
+    if (!isPersonal || !user?.uid || !data || !personalPhotoFile || !serverConfirmed || error || photoUpdating.current) return;
     photoUpdating.current = true;
     setPersonalPhotoSaving(true);
     setPersonalPhotoError('');
@@ -223,7 +223,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
   };
 
   const handleRemovePersonalPhoto = async () => {
-    if (!isPersonal || !user?.uid || !data || !personalPhotoUrl || !online || photoUpdating.current) return;
+    if (!isPersonal || !user?.uid || !data || !personalPhotoUrl || !serverConfirmed || error || photoUpdating.current) return;
     photoUpdating.current = true;
     setPersonalPhotoSaving(true);
     setPersonalPhotoError('');
@@ -274,6 +274,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
       )}
       {!loading && data && (
         <div className={`student-profile ${styles.profile}`}>
+          {online && !serverConfirmed && !error && <p className="subtle" role="status">Atualizando ficha…</p>}
           {(!online || error) && (
             <div className={`card ${styles.notice}`}>
               <p role={online ? 'alert' : 'status'}>{online
@@ -299,7 +300,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
             <div className={styles.actions}>
               {isPersonal && status === 'inativo' && (
                 <button type="button" className="button primary" onClick={handleToggleStatus}
-                  disabled={actionLoading || !online || Boolean(error)}>
+                  disabled={actionLoading || !serverConfirmed || Boolean(error)}>
                   Reativar aluno
                 </button>
               )}
@@ -326,7 +327,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
                       className="button ghost"
                       aria-controls={actionsId}
                       aria-expanded={actionMenuOpen}
-                      disabled={actionLoading || !online || Boolean(error)}
+                      disabled={actionLoading || !serverConfirmed || Boolean(error)}
                       onClick={() => setActionMenuOpen((prev) => !prev)}
                     >
                       Mais ações
@@ -483,7 +484,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
                         className="button"
                         type="button"
                         onClick={handleSavePersonalPhoto}
-                        disabled={!personalPhotoFile || personalPhotoSaving || !online}
+                        disabled={!personalPhotoFile || personalPhotoSaving || !serverConfirmed || Boolean(error)}
                       >
                         {personalPhotoSaving ? 'Salvando...' : 'Salvar foto'}
                       </button>
@@ -497,7 +498,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
                           className="button secondary"
                           type="button"
                           onClick={handleRemovePersonalPhoto}
-                          disabled={personalPhotoSaving || !online}
+                          disabled={personalPhotoSaving || !serverConfirmed || Boolean(error)}
                         >
                           Remover foto
                         </button>

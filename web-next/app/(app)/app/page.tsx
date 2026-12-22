@@ -578,27 +578,6 @@ export default function DashboardPage() {
               <Link href="/students" className="personal-link">Ver vínculos em Alunos</Link>
             </p>
           )}
-          {(recentWorkoutsUnavailable || rosterUnavailable) && (
-            <div className="personal-workout-sync">
-              <p role="status">
-                {!online
-                  ? visibleRecentWorkouts.length
-                    ? 'Sem conexão. Exibindo os últimos treinos disponíveis.'
-                    : 'Reconecte-se para consultar os treinos recentes.'
-                  : rosterUnavailable
-                    ? 'Não foi possível atualizar a lista de alunos para consultar os treinos.'
-                  : visibleRecentWorkouts.length
-                    ? 'Não foi possível atualizar todos os treinos.'
-                    : 'Não foi possível consultar os treinos recentes.'}
-              </p>
-              {online && (
-                <button type="button" className="button secondary sm" onClick={() => {
-                  if (rosterUnavailable) void dashboard.refresh();
-                  else setRecentWorkoutsAttempt((attempt) => attempt + 1);
-                }}>Atualizar treinos</button>
-              )}
-            </div>
-          )}
           {visibleRecentWorkouts.length ? (
             <div className="personal-workout-grid">
               {visibleRecentWorkouts.map((workout) => (
@@ -628,6 +607,27 @@ export default function DashboardPage() {
               </Link>
             </div>
           ) : !recentWorkoutsUnavailable && !rosterUnavailable && <p className="subtle" role="status">Buscando treinos recentes…</p>}
+          {(recentWorkoutsUnavailable || rosterUnavailable) && (
+            <div className="personal-workout-sync">
+              <p role="status">
+                {!online
+                  ? visibleRecentWorkouts.length
+                    ? 'Sem conexão. Exibindo os últimos treinos disponíveis.'
+                    : 'Reconecte-se para consultar os treinos recentes.'
+                  : rosterUnavailable
+                    ? 'Não foi possível atualizar a lista de alunos para consultar os treinos.'
+                  : visibleRecentWorkouts.length
+                    ? 'Não foi possível atualizar todos os treinos.'
+                    : 'Não foi possível consultar os treinos recentes.'}
+              </p>
+              {online && (
+                <button type="button" className="button secondary sm" onClick={() => {
+                  if (rosterUnavailable) void dashboard.refresh();
+                  else setRecentWorkoutsAttempt((attempt) => attempt + 1);
+                }}>Atualizar treinos</button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="personal-section fade-in">

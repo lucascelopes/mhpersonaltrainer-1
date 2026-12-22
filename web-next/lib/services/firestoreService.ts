@@ -29,6 +29,7 @@ import type { OnlineEvaluation, PhysicalEvaluation, PhysicalTestEvaluation } fro
 import { isPremiumUserRecord } from './aiAccess';
 import { clearPersonalStudentsCache, getCachedPersonalStudents } from '../personalStudentsCache';
 import { clearDashboardCache } from '../dashboardCache';
+import { forgetDocument, rememberDocument } from '../firestoreSnapshotCache';
 import { getAdminDirectoryRole } from '../adminDirectoryRole';
 import { readDirectoryDate } from '../adminOverview';
 import { readFirestorePages } from './firestorePages';
@@ -539,8 +540,15 @@ async function listenToAlunosDoPersonal(
       query(usersRef, where('personalAccountId', '==', uid)),
       { includeMetadataChanges: true },
       (snapshot) => {
-        if (!active || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-        linkedStudents = snapshot.docs.filter((entry) => entry.id !== uid).map((entry) => mapRosterStudent(entry, uid));
+        if (!active || getFirebaseAuth().currentUser?.uid !== uid || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        const linkedIds = new Set(snapshot.docs.map((entry) => entry.id));
+        linkedStudents?.forEach((student) => {
+          if (!linkedIds.has(student.id)) forgetDocument(uid, `users/${student.id}`);
+        });
+        linkedStudents = snapshot.docs.filter((entry) => entry.id !== uid).map((entry) => {
+          rememberDocument(uid, `users/${entry.id}`, { ...entry.data(), id: entry.id });
+          return mapRosterStudent(entry, uid);
+        });
         onLinkedStudents?.(linkedStudents);
         triggerReload();
       },
