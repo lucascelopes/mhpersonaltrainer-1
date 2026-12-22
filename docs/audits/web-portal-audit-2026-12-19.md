@@ -575,3 +575,8 @@ Em Convite, o acesso para quem já tem conta passou para cima do formulário de 
 Em 1280 px, a sessão do personal que abriu o convite ofereceu a troca de conta. Depois de entrar como aluno, o navegador voltou ao mesmo convite e o vínculo foi gravado no Firebase local somente após a confirmação. As contas eram fictícias.
 
 Na prévia `53b4a6902b20da0b`, os HTMLs do Convite, Login do Aluno e Recuperação de senha coincidiram com a exportação local, assim como os 21 arquivos JavaScript e CSS referenciados por essas páginas.
+
+
+Em Assinatura, Cartão e faturas e Renovação automática têm controles próprios. A tela apresenta a data devolvida pelo cancelamento confirmado e mantém o último status durante uma indisponibilidade temporária. Em Chromium a 390 px, com conta fictícia no Firebase local e respostas de cobrança simuladas, voltar da confirmação não enviou o pedido de cancelamento. Após confirmar, a data mudou para a informada pela operação, mesmo com uma consulta anterior terminando depois. Uma falha 503 preservou o aviso e a data, a nova tentativa recuperou a consulta, e o botão do cartão abriu o endereço simulado. Nenhuma operação real de cobrança foi feita.
+
+A exportação estática gerou 110 páginas. O Hosting local conferiu cinco redirecionamentos, 38 respostas HTML e dez arquivos de navegação. A prévia `ee4dd468ae2bdd03` serviu os mesmos HTMLs de Assinatura, Perfil, Início e ficha do aluno e os mesmos 40 arquivos JavaScript e CSS. O Hosting oficial permaneceu na versão `1bc5249e478c81f8`.

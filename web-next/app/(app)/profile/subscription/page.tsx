@@ -6,6 +6,7 @@ import PageShell from '@/components/PageShell';
 import AiAccessStatus from '@/components/AiAccessStatus';
 import SubscriptionCheckoutButton from '@/components/SubscriptionCheckoutButton';
 import { useAuth } from '@/lib/auth';
+import { useBrowserConnection } from '@/lib/firestoreHooks';
 import { cancelSubscription, formatCurrency, getSubscriptionOffers, getSubscriptionStatus, openBillingPortal } from '@/lib/services/payments';
 import styles from './page.module.css';
 
@@ -31,22 +32,28 @@ function billingAmount(amount: unknown, currency: unknown) {
 
 export default function ProfileSubscriptionPage() {
   const { user, role, refreshUser } = useAuth();
+  return <SubscriptionDetails key={user?.uid || ''} user={user} role={role} refreshUser={refreshUser} />;
+}
+
+function SubscriptionDetails({ user, role, refreshUser }: Pick<ReturnType<typeof useAuth>, 'user' | 'role' | 'refreshUser'>) {
   const uid = user?.uid || '';
-  const [result, setResult] = useState<{ uid: string; data: Awaited<ReturnType<typeof getSubscriptionStatus>>['data']; error: string | null } | null>(null);
+  const [current, setResult] = useState<Awaited<ReturnType<typeof getSubscriptionStatus>> | null>(null);
   const [pending, setPending] = useState<'portal' | 'cancel' | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [checkoutReturn, setCheckoutReturn] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const request = useRef(0);
   const processing = useRef(false);
-  const current = result?.uid === uid ? result : null;
+  const active = useRef(false);
+  const online = useBrowserConnection();
   const subscription = current?.data;
   const status = String(subscription?.status || '').toLowerCase();
   const scheduled = renewing.has(status) && subscription?.cancelAtPeriodEnd === true;
   const periodEnds = billingDate(subscription?.cancelAt || subscription?.currentPeriodEnd);
   const amount = billingAmount(subscription?.planAmount ?? subscription?.price?.unit_amount, subscription?.planCurrency ?? subscription?.price?.currency);
   const canManage = Boolean(subscription?.canManageBilling || subscription?.subscriptionId);
-  const canCancel = Boolean(renewing.has(status) && subscription?.subscriptionId && !scheduled);
+  const canCancel = Boolean(renewing.has(status) && subscription?.subscriptionId && !scheduled && !current?.error);
+  const confirming = canCancel && confirmingId === subscription?.subscriptionId;
   const offers = getSubscriptionOffers(role);
   const offerTitle = role === 'aluno' ? 'Plano do aluno' : 'Planos Premium';
 
@@ -54,7 +61,9 @@ export default function ProfileSubscriptionPage() {
     if (!uid) return;
     const generation = ++request.current;
     const response = await getSubscriptionStatus(uid);
-    if (generation === request.current) setResult({ uid, ...response });
+    if (generation === request.current) {
+      setResult((previous) => response.retryable ? { ...response, data: previous?.data ?? null } : response);
+    }
   }, [uid]);
 
   useEffect(() => {
@@ -62,37 +71,51 @@ export default function ProfileSubscriptionPage() {
   }, []);
 
   useEffect(() => {
+    active.current = true;
     void refresh();
     const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', refresh);
     return () => {
+      active.current = false;
       request.current += 1;
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', refresh);
     };
   }, [refresh]);
 
   async function manage(action: 'portal' | 'cancel') {
-    if (processing.current) return;
+    if (!online || processing.current || (action === 'cancel' && !confirming)) return;
     processing.current = true;
     setPending(action);
     setFeedback(null);
     try {
       if (action === 'portal') {
-        window.location.assign(await openBillingPortal());
+        const url = await openBillingPortal();
+        if (active.current) window.location.assign(url);
         return;
       }
-      if (!canCancel) return;
-      const response = await cancelSubscription(subscription.subscriptionId);
+      const targetId = subscription.subscriptionId;
+      const response = await cancelSubscription(targetId);
+      if (!active.current) return;
       if (!response.success) throw new Error(response.error || 'Não foi possível desativar a renovação.');
-      setConfirming(false);
+      // Discard status reads started before the billing operation was confirmed.
+      request.current += 1;
+      setConfirmingId(null);
       setFeedback({ error: false, text: 'Renovação desativada. A assinatura termina no fim do período atual.' });
-      setResult((stored) => stored?.uid === uid ? { ...stored, data: { ...stored.data, cancelAtPeriodEnd: true } } : stored);
-      void refresh();
+      setResult((stored) => stored && stored.data?.subscriptionId === targetId ? {
+        error: null,
+        data: {
+          ...stored.data,
+          cancelAtPeriodEnd: true,
+          currentPeriodEnd: response.currentPeriodEnd ?? stored.data.currentPeriodEnd,
+        },
+      } : stored);
     } catch (error) {
-      setFeedback({ error: true, text: error instanceof Error ? error.message : 'Não foi possível gerenciar a cobrança.' });
+      if (active.current) setFeedback({ error: true, text: error instanceof Error ? error.message : 'Não foi possível gerenciar a cobrança.' });
     } finally {
       processing.current = false;
-      setPending(null);
+      if (active.current) setPending(null);
     }
   }
 
@@ -113,8 +136,8 @@ export default function ProfileSubscriptionPage() {
             </div>
           )}
           {!current && <p role="status">Consultando assinatura…</p>}
-          {current?.error && <p role="alert">{current.error}</p>}
-          {current && !current.error && (
+          {current?.error && <p role="alert">{subscription ? 'Exibindo o último status confirmado. ' : ''}{current.error}</p>}
+          {current && (!current.error || subscription) && (
             status === 'not_found' || !status
               ? <p>Nenhuma assinatura encontrada para esta conta.</p>
               : <dl className={styles.details}>
@@ -125,7 +148,7 @@ export default function ProfileSubscriptionPage() {
                 </dl>
           )}
           {current?.error && (
-            <div className={styles.actions}><button className="button secondary" type="button" onClick={() => void refresh()}>Tentar novamente</button></div>
+            <div className={styles.actions}><button className="button secondary" type="button" onClick={() => void refresh()} disabled={!online}>Tentar novamente</button></div>
           )}
           {(canManage || canCancel || scheduled) && (
             <div className={styles.management}>
@@ -134,10 +157,12 @@ export default function ProfileSubscriptionPage() {
                   <h3 id="billing-card-title">Cartão e faturas</h3>
                   <p>Veja as faturas e gerencie os cartões salvos no Stripe.</p>
                   {renewing.has(status) && (
-                    <p className={styles.note}>O Stripe exige uma forma de pagamento até a assinatura terminar.{scheduled && periodEnds ? ` Depois de ${periodEnds}, volte ao Stripe para remover o último cartão.` : ''}</p>
+                    <p className={styles.note}>{scheduled && periodEnds
+                      ? `Depois de ${periodEnds}, consulte no Stripe as opções para remover o último cartão.`
+                      : 'O portal do Stripe mostra as opções disponíveis para trocar ou remover um cartão.'}</p>
                   )}
                   <div className={styles.actions}>
-                    <button type="button" className="button primary" onClick={() => void manage('portal')} disabled={pending !== null}>{pending === 'portal' ? 'Abrindo portal…' : 'Abrir portal do Stripe'}</button>
+                    <button type="button" className="button primary" onClick={() => void manage('portal')} disabled={pending !== null || !online}>{pending === 'portal' ? 'Abrindo portal…' : 'Abrir portal do Stripe'}</button>
                   </div>
                 </section>
               )}
@@ -150,12 +175,12 @@ export default function ProfileSubscriptionPage() {
                     <>
                       <p>Desative a renovação para encerrar a assinatura no fim do período atual.</p>
                       <div className={styles.actions}>
-                        <button type="button" className="button secondary" onClick={() => { setFeedback(null); setConfirming(!confirming); }} aria-expanded={confirming} aria-controls="billing-renewal-confirmation" disabled={pending !== null}>{confirming ? 'Voltar' : 'Desativar renovação'}</button>
+                        <button type="button" className="button secondary" onClick={() => { setFeedback(null); setConfirmingId(confirming ? null : subscription.subscriptionId); }} aria-expanded={confirming} aria-controls="billing-renewal-confirmation" disabled={pending !== null || !online}>{confirming ? 'Voltar' : 'Desativar renovação'}</button>
                       </div>
                       <div id="billing-renewal-confirmation" className={styles.confirm} hidden={!confirming}>
                         <p>Seu acesso continua até {periodEnds || 'o fim do período atual'}.</p>
                         <div className={styles.actions}>
-                          <button type="button" className="button danger" disabled={pending !== null} onClick={() => void manage('cancel')}>{pending === 'cancel' ? 'Desativando…' : 'Confirmar cancelamento'}</button>
+                          <button type="button" className="button danger" disabled={pending !== null || !online} onClick={() => void manage('cancel')}>{pending === 'cancel' ? 'Desativando…' : 'Confirmar cancelamento'}</button>
                         </div>
                       </div>
                     </>

@@ -237,7 +237,7 @@ export async function createSetupIntent(
 
 export async function cancelSubscription(
   subscriptionId: string
-): Promise<{ success: boolean; error: string | null }> {
+): Promise<{ success: boolean; error: string | null; currentPeriodEnd?: number | string }> {
   try {
     if (!STRIPE_FUNCTIONS_BASE_URL && !API_BASE_URL) {
       throw new Error('API URL not configured');
@@ -259,7 +259,11 @@ export async function cancelSubscription(
       throw new Error(data.error || 'Não foi possível cancelar a assinatura.');
     }
 
-    return { success: true, error: null };
+    const period = data.currentPeriodEnd;
+    return {
+      success: true, error: null,
+      currentPeriodEnd: typeof period === 'number' || typeof period === 'string' ? period : undefined,
+    };
   } catch (error: any) {
     return { success: false, error: error.message };
   }
@@ -283,13 +287,13 @@ export async function openBillingPortal(): Promise<string> {
 
 export async function getSubscriptionStatus(
   userId: string
-): Promise<{ data: any | null; error: string | null }> {
+): Promise<{ data: any | null; error: string | null; retryable?: boolean }> {
   try {
     if (!STRIPE_FUNCTIONS_BASE_URL && !API_BASE_URL) {
-      throw new Error('API URL not configured');
+      throw new Error('A consulta de cobrança está indisponível.');
     }
     if (!STRIPE_FUNCTIONS_BASE_URL && API_BASE_URL.includes('api.stripe.com')) {
-      throw new Error('Stripe functions URL not configured');
+      throw new Error('A consulta de cobrança está indisponível.');
     }
 
     if (STRIPE_FUNCTIONS_BASE_URL) {
@@ -301,18 +305,28 @@ export async function getSubscriptionStatus(
         body: JSON.stringify({ userId }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Não foi possível consultar a assinatura.');
+      if (!response.ok) return {
+        data: null, error: data.error || 'Não foi possível consultar a assinatura.',
+        retryable: response.status >= 500 || response.status === 429,
+      };
       return { data, error: null };
     }
 
     const response = await fetch(`${API_BASE_URL}/api/payments/subscription/${userId}`);
 
-    if (!response.ok) throw new Error('Failed to get subscription status');
+    if (!response.ok) return {
+      data: null, error: 'Não foi possível consultar a assinatura.',
+      retryable: response.status >= 500 || response.status === 429,
+    };
 
     const data = await response.json();
     return { data, error: null };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    const unreachable = error instanceof TypeError;
+    return {
+      data: null, error: unreachable ? 'Não foi possível conectar ao serviço de cobrança.' : error.message,
+      retryable: unreachable,
+    };
   }
 }
 
