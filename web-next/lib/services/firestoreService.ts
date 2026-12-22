@@ -379,10 +379,10 @@ async function getAlunosDoPersonal(uid: string, options?: {
         ultimoAcesso: readDirectoryDate(data.last_active_time) || readDirectoryDate(data.lastActiveTime),
         status: toBool(data.acessoSuspenso) ? 'inativo' : 'ativo',
         treinosConcluidos: data.treinosConcluidos || 0,
-        alunoDesde: data.alunoDesde?.toDate?.(),
+        alunoDesde: readDirectoryDate(data.alunoDesde),
         codigoAcademia: data.codigoAcademia,
         vinculadoPorAcademia: toBool(data.vinculadoPorAcademia),
-        personalVinculadoEm: data.personalVinculadoEm?.toDate?.(),
+        personalVinculadoEm: readDirectoryDate(data.personalVinculadoEm),
         vinculoDireto: hasDirectPersonalLink(data, uid),
       });
     };

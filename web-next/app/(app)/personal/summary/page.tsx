@@ -59,14 +59,12 @@ function PersonalSummaryContent() {
   const acessosHoje = dashboard.alunos.filter((aluno) => daysSinceStudentAccess(aluno.ultimoAcesso) === 0).length;
   const semEmail = dashboard.alunos.filter((aluno) => !normalize(aluno.email).includes('@')).length;
 
-  const startOfMonth = useMemo(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
-  }, []);
-
-  const novosNoMes = dashboard.alunos.filter(
-    (aluno) => aluno.alunoDesde && aluno.alunoDesde >= startOfMonth
-  ).length;
+  const now = new Date();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const novosNoMes = dashboard.alunos.filter((aluno) => {
+    const since = aluno.personalVinculadoEm || aluno.alunoDesde;
+    return since && since >= startOfMonth && since <= now;
+  }).length;
 
   const alunosSemAcesso7 = dashboard.alunos.filter((aluno) => {
     const inactivityDays = daysSinceStudentAccess(aluno.ultimoAcesso);
