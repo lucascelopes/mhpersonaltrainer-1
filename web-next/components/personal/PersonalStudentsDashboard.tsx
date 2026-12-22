@@ -14,6 +14,7 @@ export type PersonalStudentRow = {
   status?: string;
   createdAt?: Date;
   lastActive?: Date;
+  vinculoDireto?: boolean;
 };
 
 type PersonalStudentsDashboardProps = {
@@ -171,13 +172,24 @@ export default function PersonalStudentsDashboard({
                 </div>
                 {visibleStudents.map((student) => {
                   const status = statusFor(student);
+                  const identity = (
+                    <>
+                      <i>{student.photoUrl ? <img src={student.photoUrl} alt="" /> : getInitials(student.name)}</i>
+                      <em><strong>{student.name}</strong><small>{student.email}</small></em>
+                    </>
+                  );
                   return (
                     <div key={student.id} className="personal-students-row" role="row">
                       <div role="cell">
-                        <Link href={`/students/${encodeURIComponent(student.id)}`} className="personal-students-person" aria-label={`Ver ficha de ${student.name}`}>
-                          <i>{student.photoUrl ? <img src={student.photoUrl} alt="" /> : getInitials(student.name)}</i>
-                          <em><strong>{student.name}</strong><small>{student.email}</small></em>
-                        </Link>
+                        {student.vinculoDireto === false ? (
+                          <div className="personal-students-person">
+                            {identity}
+                          </div>
+                        ) : (
+                          <Link href={`/students/${encodeURIComponent(student.id)}`} className="personal-students-person" aria-label={`Ver ficha de ${student.name}`}>
+                            {identity}
+                          </Link>
+                        )}
                       </div>
                       <span role="cell" className="personal-students-activity">
                         <span className="personal-students-row-label">Último acesso</span>
@@ -185,6 +197,9 @@ export default function PersonalStudentsDashboard({
                       </span>
                       <div className="personal-students-row-actions" role="cell">
                         <span className={`personal-students-status is-${status.tone}`}>{status.label}</span>
+                        {student.vinculoDireto === false && (
+                          <a href="#convite" className="button secondary sm">Como confirmar vínculo</a>
+                        )}
                         {student.status !== 'pendente' && (
                           <button
                             type="button"
@@ -207,8 +222,8 @@ export default function PersonalStudentsDashboard({
           </article>
 
           <aside id="convite" className="personal-students-invite">
-            <h2>Convide novos alunos</h2>
-            <p>Compartilhe seu link para que a pessoa crie a conta já vinculada a você.</p>
+            <h2>Convidar ou confirmar vínculo</h2>
+            <p>Compartilhe o link com o aluno. Quem já tem cadastro deve entrar com a própria conta e escolher “Vincular convite à minha conta”.</p>
             <div className="personal-students-code"><span>Seu código</span><strong>{personalCode || '--'}</strong>{canShowTotals && <small>{inviteCount} {inviteCount === 1 ? 'aluno vinculado' : 'alunos vinculados'} à sua equipe</small>}</div>
             <label><span>Link de convite</span><input readOnly value={inviteLink || 'Link do app indisponível'} /></label>
             <button type="button" className="personal-students-copy primary" disabled={!inviteLink} onClick={onCopyLink}>Copiar link</button>

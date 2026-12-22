@@ -28,6 +28,7 @@ interface StudentCard {
   status?: string;
   createdAt?: Date;
   lastActive?: Date;
+  vinculoDireto?: boolean;
 }
 
 type PromoThemeKey = 'oceano' | 'energia' | 'grafite';
@@ -1620,6 +1621,7 @@ function StudentsContent() {
     status: aluno.status,
     createdAt: aluno.alunoDesde,
     lastActive: aluno.ultimoAcesso,
+    vinculoDireto: aluno.vinculoDireto,
   })) : [], [dashboard.alunos, isPersonal]);
 
   const studentsSummary = useMemo(() => {
@@ -2237,6 +2239,7 @@ function StudentsContent() {
           status: student.status,
           createdAt: student.createdAt,
           lastActive: student.lastActive,
+          vinculoDireto: student.vinculoDireto,
         }))}
         total={studentsSummary.total}
         active={studentsSummary.ativos}

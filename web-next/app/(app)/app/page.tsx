@@ -149,6 +149,9 @@ export default function DashboardPage() {
   const initialPersonalDashboard = user?.uid && (role === 'personal' || role === 'professor')
     ? getCachedDashboard(user.uid, role) : null;
   const dashboard = useDashboardData();
+  const workoutStudents = useMemo(() => dashboard.alunos.filter((aluno) => aluno.vinculoDireto !== false),
+    [dashboard.alunos]);
+  const recentWorkoutStudents = useMemo(() => workoutStudents.slice(0, recentWorkoutStudentLimit), [workoutStudents]);
   const adminDashboard = useAdminDashboardData(role === 'admin');
   const [personalAccount, setPersonalAccount] = useState<PersonalAccount | null>(null);
   const [copyMessage, setCopyMessage] = useState('');
@@ -156,6 +159,7 @@ export default function DashboardPage() {
   const [recentWorkouts, setRecentWorkouts] = useState<RecentWorkoutSummary[]>(() => initialPersonalDashboard?.recentWorkouts || []);
   const [recentWorkoutsStatus, setRecentWorkoutsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [recentWorkoutsAttempt, setRecentWorkoutsAttempt] = useState(0);
+  const [workoutAccessIssue, setWorkoutAccessIssue] = useState(false);
   const [evolutionInsights, setEvolutionInsights] = useState<StudentEvolutionInsights | null>(null);
   const [evolutionLoading, setEvolutionLoading] = useState(false);
   const [evolutionError, setEvolutionError] = useState('');
@@ -164,6 +168,8 @@ export default function DashboardPage() {
   const generatingEvolution = useRef(false);
 
   useEffect(() => {
+    setWorkoutAccessIssue(false);
+    setRecentWorkoutsStatus('loading');
     if (!user?.uid || (role !== 'personal' && role !== 'professor')) {
       setUpcomingEvaluations([]);
       setRecentWorkouts([]);
@@ -272,7 +278,7 @@ export default function DashboardPage() {
     let active = true;
     const loadWorkouts = async () => {
       setRecentWorkoutsStatus('loading');
-      const candidates = dashboard.alunos.slice(0, recentWorkoutStudentLimit);
+      const candidates = recentWorkoutStudents;
       const results = await Promise.all(
         candidates.map((aluno) => refreshUserWorkoutsNow(aluno.id))
       );
@@ -294,7 +300,8 @@ export default function DashboardPage() {
 
       const recent = items.sort(byWorkoutDate).slice(0, 6);
       setRecentWorkouts(recent);
-      setRecentWorkoutsStatus(results.some((result) => !result.data) ? 'error' : 'ready');
+      setWorkoutAccessIssue(results.some((result) => result.accessDenied));
+      setRecentWorkoutsStatus(results.some((result) => !result.data && !result.accessDenied) ? 'error' : 'ready');
       if (current) rememberDashboard(uid, role, { ...current, recentWorkouts: recent });
     };
 
@@ -303,7 +310,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [role, user?.uid, dashboard.alunos, dashboard.hasLoadedOnce, recentWorkoutsAttempt]);
+  }, [role, user?.uid, recentWorkoutStudents, dashboard.hasLoadedOnce, recentWorkoutsAttempt]);
 
   useEffect(() => {
     return () => {
@@ -496,10 +503,11 @@ export default function DashboardPage() {
     const stripeActive = !!user?.stripeAtivo;
     const hasSubscription = !!user?.assinatura;
     const firstName = user?.displayName?.trim().split(/\s+/)[0] || 'Personal';
-    const previewStudentIds = new Set(dashboard.alunos.slice(0, recentWorkoutStudentLimit).map((aluno) => aluno.id));
+    const previewStudentIds = new Set(recentWorkoutStudents.map((aluno) => aluno.id));
     const visibleRecentWorkouts = recentWorkouts.filter((workout) => previewStudentIds.has(workout.alunoId));
-    const recentWorkoutsUnavailable = recentWorkoutsStatus === 'error' || Boolean(dashboard.error);
-    const hasMoreStudents = dashboard.alunos.length > recentWorkoutStudentLimit;
+    const recentWorkoutsUnavailable = recentWorkoutsStatus === 'error';
+    const hasMoreStudents = workoutStudents.length > recentWorkoutStudentLimit;
+    const hasPendingStudentLinks = workoutStudents.length < dashboard.alunos.length;
     const inviteMessage = `E ai, tudo certo? Quero te convidar a usar o MH Personal Trainer para treinar comigo. Use meu codigo ${personalCode} ao criar sua conta.`;
 
     return (
@@ -520,7 +528,7 @@ export default function DashboardPage() {
               <h2>Treinos dos alunos</h2>
               <p className="subtle">
                 {hasMoreStudents
-                  ? 'Prévia de quatro alunos. Veja os demais em Treinos.'
+                  ? 'Prévia de quatro alunos vinculados. Veja os demais em Treinos.'
                   : 'Treinos criados ou atualizados recentemente.'}
               </p>
             </div>
@@ -530,13 +538,18 @@ export default function DashboardPage() {
               </Link>
             </div>
           </div>
+          {(hasPendingStudentLinks || workoutAccessIssue) && (
+            <p className="subtle">
+              {hasPendingStudentLinks ? 'Há alunos com vínculo a confirmar.' : 'O acesso aos treinos de um aluno precisa ser verificado.'}{' '}
+              <Link href="/students" className="personal-link">Ver vínculos em Alunos</Link>
+            </p>
+          )}
           {recentWorkoutsUnavailable && (
             <div className="personal-empty">
               <p role="status">
                 {visibleRecentWorkouts.length ? 'Alguns treinos podem estar desatualizados.' : 'Não foi possível consultar os treinos recentes.'}
               </p>
               <button type="button" className="button secondary sm" onClick={() => {
-                if (dashboard.error) void dashboard.refresh();
                 setRecentWorkoutsAttempt((attempt) => attempt + 1);
               }}>Tentar novamente</button>
             </div>
@@ -559,7 +572,9 @@ export default function DashboardPage() {
             </div>
           ) : !recentWorkoutsUnavailable && recentWorkoutsStatus === 'ready' ? (
             <div className="personal-empty">
-              <p>{hasMoreStudents ? 'Nenhum treino na prévia.' : 'Nenhum treino recente encontrado.'}</p>
+              <p>{!workoutStudents.length && hasPendingStudentLinks
+                ? 'Os treinos aparecem depois que o aluno confirma o vínculo.'
+                : hasMoreStudents ? 'Nenhum treino na prévia.' : 'Nenhum treino recente encontrado.'}</p>
               <Link href="/workout/create" className="personal-link">
                 Criar treino
               </Link>
