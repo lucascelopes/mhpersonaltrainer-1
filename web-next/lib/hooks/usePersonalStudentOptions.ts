@@ -19,21 +19,35 @@ export function usePersonalStudentRoster(uid: string, requireDirectLink = false)
 
   useEffect(() => {
     if (!uid) return;
+    const refresh = () => setAttempt((value) => value + 1);
+    window.addEventListener('online', refresh);
+    return () => window.removeEventListener('online', refresh);
+  }, [uid]);
+
+  useEffect(() => {
+    if (!uid) return;
     let active = true;
+    setResult((current) => current?.uid === uid ? { ...current, error: '', complete: false } : null);
     firestoreService.getAlunosDoPersonal(uid, {
       throwOnError: true,
       onLinkedStudents: (rows) => {
         if (!active) return;
-        const merged = new Map((getCachedPersonalStudentOptions(uid) ?? []).map((student) => [student.id, student]));
-        for (const student of toPersonalStudentOptions(rows)) merged.set(student.id, student);
-        setResult({ uid, students: [...merged.values()], error: '', complete: false });
+        const incoming = toPersonalStudentOptions(rows);
+        setResult((current) => {
+          const previous = current?.uid === uid ? current.students : getCachedPersonalStudentOptions(uid) ?? [];
+          const merged = new Map(previous.map((student) => [student.id, student]));
+          for (const student of incoming) merged.set(student.id, student);
+          return { uid, students: [...merged.values()], error: '', complete: false };
+        });
       },
     }).then((rows) => {
       if (!active) return;
+      active = false;
       rememberPersonalStudents(uid, rows);
       setResult({ uid, students: toPersonalStudentOptions(rows), error: '', complete: true });
     }).catch((error) => {
       if (!active) return;
+      active = false;
       const denied = error?.code === 'permission-denied';
       if (denied) clearPersonalStudentsCache();
       setResult((current) => ({
@@ -54,9 +68,6 @@ export function usePersonalStudentRoster(uid: string, requireDirectLink = false)
     hasUnconfirmedLinks: requireDirectLink && roster.some((student) => student.vinculoDireto === false),
     loading: Boolean(uid && !current?.complete),
     error: current?.error ?? '',
-    retry: () => {
-      setResult(null);
-      setAttempt((value) => value + 1);
-    },
+    retry: () => setAttempt((value) => value + 1),
   };
 }
