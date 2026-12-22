@@ -97,6 +97,15 @@
 .dayItemCopy small { overflow: hidden; color: #687f9b; font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
 .dayItem > svg { flex: none; }
 .message, .unscheduledNote { color: #6c819c; font-size: .77rem; line-height: 1.5; }
+.syncNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 8px;
+}
+.syncNotice p { margin: 0; }
+.syncNotice button { min-height: 44px; }
 .error { color: #ad313a; font-size: .78rem; }
 .panelHint { display: flex; gap: 10px; margin-top: auto; padding: 14px 12px; border-radius: 11px; background: #fff8e9; color: #946112; }
 .panelHint svg { flex: none; }
