@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
@@ -16,6 +16,16 @@ import AdminProfileCompletionSheet from '@/components/admin/AdminProfileCompleti
 import styles from './AppShell.module.css';
 
 const contentId = 'portal-content';
+const textInputTypes = new Set(['text', 'search', 'tel', 'url', 'email', 'password', 'number']);
+
+function acceptsKeyboard(element: Element | null): boolean {
+  if (!(element instanceof HTMLElement) || element.inputMode === 'none') return false;
+  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    return !element.disabled && !element.readOnly &&
+      (element instanceof HTMLTextAreaElement || textInputTypes.has(element.type));
+  }
+  return element.isContentEditable;
+}
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const { role, user } = useAuth();
@@ -27,6 +37,45 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const personalInitials = personalName.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
   const personalPage = isPersonal ? getPersonalNavigation(pathname).title : '';
   const personalMenuRef = useRef<HTMLDialogElement>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const touchScreen = window.matchMedia('(pointer: coarse)');
+    let availableHeight = viewport.height;
+    let viewportWidth = window.innerWidth;
+    let frame = 0;
+    const syncKeyboard = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const editing = acceptsKeyboard(document.activeElement);
+        const unzoomed = Math.abs(viewport.scale - 1) < 0.02;
+        if (unzoomed) {
+          availableHeight = editing && viewportWidth === window.innerWidth
+            ? Math.max(availableHeight, viewport.height) : viewport.height;
+          viewportWidth = window.innerWidth;
+        }
+        // Some browsers shrink both viewports, and smaller changes can be the address bar.
+        const keyboardHeight = Math.max(window.innerHeight, availableHeight) - viewport.height;
+        setKeyboardOpen(touchScreen.matches && editing && unzoomed && keyboardHeight >= 120);
+      });
+    };
+    document.addEventListener('focusin', syncKeyboard);
+    document.addEventListener('focusout', syncKeyboard);
+    viewport.addEventListener('resize', syncKeyboard);
+    window.addEventListener('resize', syncKeyboard);
+    touchScreen.addEventListener('change', syncKeyboard);
+    syncKeyboard();
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('focusin', syncKeyboard);
+      document.removeEventListener('focusout', syncKeyboard);
+      viewport.removeEventListener('resize', syncKeyboard);
+      window.removeEventListener('resize', syncKeyboard);
+      touchScreen.removeEventListener('change', syncKeyboard);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isPersonal) return;
@@ -40,7 +89,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   if (isStudent) {
     return (
-      <div className="app-shell app-shell-student student-shell">
+      <div className={clsx('app-shell app-shell-student student-shell', keyboardOpen && styles.keyboardOpen)}>
         {skipLink}
         <AppSidebar />
         <main id={contentId} tabIndex={-1} className="app-content student-content">{children}</main>
@@ -51,7 +100,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className={clsx('app-shell', { 'app-shell-personal': isPersonal, 'app-shell-academy': role === 'academy', 'app-shell-admin': isAdmin })}>
+    <div className={clsx('app-shell', { 'app-shell-personal': isPersonal, 'app-shell-academy': role === 'academy', 'app-shell-admin': isAdmin }, keyboardOpen && styles.keyboardOpen)}>
       {skipLink}
       <AppSidebar personalMenuRef={isPersonal ? personalMenuRef : undefined} />
       {isPersonal ? (

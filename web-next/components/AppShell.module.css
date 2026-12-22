@@ -18,3 +18,16 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+@media (max-width: 999px) {
+  .keyboardOpen :global(.role-bottom-nav) {
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 900px) {
+  .keyboardOpen :global(.personal-bottom-nav),
+  .keyboardOpen :global(.chat-fab) {
+    visibility: hidden;
+  }
+}
