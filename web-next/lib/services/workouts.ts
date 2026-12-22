@@ -22,7 +22,7 @@ import { db } from './firebase';
 import { auth } from '@/lib/firebaseClient';
 import { readAssignedWorkoutSets, readWorkoutSets, serializeNativeWorkoutExercises, serializeWorkoutSets } from '@/lib/workoutSets';
 import { clearExerciseCatalog, getCachedExerciseCatalog, rememberExerciseCatalog, shouldRefreshExerciseCatalog } from '@/lib/exerciseCatalogCache';
-import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, rememberAerobicWorkouts, rememberUserWorkouts, shouldRefreshUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, rejectAerobicWorkoutAccess, rejectUserWorkoutAccess, rememberAerobicWorkouts, rememberUserWorkouts, shouldRefreshUserWorkouts } from '@/lib/userWorkoutsCache';
 import {
   AerobicWorkout,
   AerobicWorkoutItem,
@@ -37,6 +37,7 @@ import {
 interface QueryResult<T> {
   data: T | null;
   error: string | null;
+  accessDenied?: boolean;
 }
 
 let catalogRefresh: Promise<QueryResult<Exercise[]>> | null = null;
@@ -47,24 +48,29 @@ const aerobicRefreshes = new Map<string, Promise<QueryResult<AerobicWorkout[]>>>
 const aerobicVersions = new Map<string, number>();
 
 const workoutCacheKey = (ownerUid: string, targetUid: string, archived: boolean) => JSON.stringify([ownerUid, targetUid, archived]);
-const invalidateWorkoutLists = (targetUid: string) => {
+const invalidateWorkoutLists = (targetUid: string, accessDenied = false) => {
   const ownerUid = auth.currentUser?.uid;
   if (!ownerUid) return;
-  invalidateUserWorkouts(ownerUid, targetUid);
   for (const archived of [false, true]) {
     const key = workoutCacheKey(ownerUid, targetUid, archived);
     workoutVersions.set(key, (workoutVersions.get(key) || 0) + 1);
     workoutRefreshes.delete(key);
   }
+  if (accessDenied) rejectUserWorkoutAccess(ownerUid, targetUid);
+  else invalidateUserWorkouts(ownerUid, targetUid);
 };
-const invalidateAerobicLists = (targetUid: string) => {
+const invalidateAerobicLists = (targetUid: string, accessDenied = false) => {
   const ownerUid = auth.currentUser?.uid;
   if (!ownerUid) return;
-  invalidateAerobicWorkouts(ownerUid, targetUid);
   const key = workoutCacheKey(ownerUid, targetUid, false);
   aerobicVersions.set(key, (aerobicVersions.get(key) || 0) + 1);
   aerobicRefreshes.delete(key);
+  if (accessDenied) rejectAerobicWorkoutAccess(ownerUid, targetUid);
+  else invalidateAerobicWorkouts(ownerUid, targetUid);
 };
+
+const isWorkoutAccessDenied = (code: unknown) => code === 'permission-denied' || code === 'unauthenticated';
+const changedWorkoutSession = { data: null, error: 'Sua sessão mudou. Entre novamente para atualizar os treinos.', accessDenied: true };
 
 const invalidateExerciseCatalog = () => {
   catalogGeneration += 1;
@@ -581,6 +587,9 @@ async function fetchUserWorkoutsFromServer(
     );
     return { data: filtered, error: null };
   } catch (error: any) {
+    if (isWorkoutAccessDenied(error.code) || error.code === 'unavailable') {
+      return { data: null, error: error.message, accessDenied: isWorkoutAccessDenied(error.code) };
+    }
     try {
       const workoutsRef = collection(db, 'users', userId, 'createTreinos');
       const q = query(workoutsRef);
@@ -596,7 +605,7 @@ async function fetchUserWorkoutsFromServer(
       });
       return { data: filtered, error: null };
     } catch (fallbackError: any) {
-      return { data: null, error: fallbackError.message || error.message };
+      return { data: null, error: fallbackError.message || error.message, accessDenied: isWorkoutAccessDenied(fallbackError.code) };
     }
   }
 }
@@ -607,9 +616,10 @@ const refreshUserWorkouts = (ownerUid: string, targetUid: string, archived: bool
   if (pending) return pending;
   const version = workoutVersions.get(key) || 0;
   const request = fetchUserWorkoutsFromServer(targetUid, archived).then((result) => {
-    if (result.data && auth.currentUser?.uid === ownerUid && version === (workoutVersions.get(key) || 0)) {
-      rememberUserWorkouts(ownerUid, targetUid, archived, result.data);
-    }
+    if (auth.currentUser?.uid !== ownerUid) return changedWorkoutSession;
+    if (version !== (workoutVersions.get(key) || 0)) return refreshUserWorkouts(ownerUid, targetUid, archived);
+    if (result.accessDenied) invalidateWorkoutLists(targetUid, true);
+    else if (result.data) rememberUserWorkouts(ownerUid, targetUid, archived, result.data);
     return result;
   });
   workoutRefreshes.set(key, request);
@@ -851,11 +861,11 @@ async function fetchAerobicWorkoutsFromServer(
 ): Promise<QueryResult<AerobicWorkout[]>> {
   try {
     const ref = collection(db, 'users', userId, 'treinoaerobico');
-    const snapshot = await getDocs(ref);
+    const snapshot = await getDocsFromServer(ref);
     const workouts = snapshot.docs.map((item) => mapAerobicWorkout(item.id, item.data()));
     return { data: workouts, error: null };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    return { data: null, error: error.message, accessDenied: isWorkoutAccessDenied(error.code) };
   }
 }
 
@@ -868,10 +878,14 @@ export function listenToAerobicWorkouts(
     collection(db, 'users', targetUid, 'treinoaerobico'),
     { includeMetadataChanges: true },
     (snapshot) => {
-      if (auth.currentUser?.uid !== ownerUid || snapshot.metadata.fromCache) return;
+      if (auth.currentUser?.uid !== ownerUid || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
       rememberAerobicWorkouts(ownerUid, targetUid, snapshot.docs.map((item) => mapAerobicWorkout(item.id, item.data())));
     },
-    (error) => onError(error.code),
+    (error) => {
+      if (auth.currentUser?.uid !== ownerUid) return;
+      if (isWorkoutAccessDenied(error.code)) invalidateAerobicLists(targetUid, true);
+      onError(error.code);
+    },
   );
 }
 
@@ -881,9 +895,10 @@ const refreshAerobicWorkouts = (ownerUid: string, targetUid: string): Promise<Qu
   if (pending) return pending;
   const version = aerobicVersions.get(key) || 0;
   const request = fetchAerobicWorkoutsFromServer(targetUid).then((result) => {
-    if (result.data && auth.currentUser?.uid === ownerUid && (aerobicVersions.get(key) || 0) === version) {
-      rememberAerobicWorkouts(ownerUid, targetUid, result.data);
-    }
+    if (auth.currentUser?.uid !== ownerUid) return changedWorkoutSession;
+    if (version !== (aerobicVersions.get(key) || 0)) return refreshAerobicWorkouts(ownerUid, targetUid);
+    if (result.accessDenied) invalidateAerobicLists(targetUid, true);
+    else if (result.data) rememberAerobicWorkouts(ownerUid, targetUid, result.data);
     return result;
   }).finally(() => {
     if (aerobicRefreshes.get(key) === request) aerobicRefreshes.delete(key);

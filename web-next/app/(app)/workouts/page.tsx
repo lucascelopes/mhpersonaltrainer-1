@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { refreshAerobicWorkoutsNow, refreshUserWorkoutsNow } from '@/lib/services/workouts';
-import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, subscribeAerobicWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedAerobicWorkouts, getCachedUserWorkouts, subscribeAerobicWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { AerobicWorkout, UserWorkout } from '@/lib/types/workout';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useStudentFeedback } from '@/lib/hooks/useStudentFeedback';
@@ -23,8 +23,6 @@ interface WorkoutRow {
   updatedAt?: any;
   uid?: string;
 }
-
-const isAccessDenied = (error: string) => /permission|permissão|acesso negado/i.test(error);
 
 const IconBarbell = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="student-icon">
@@ -115,6 +113,13 @@ export default function WorkoutsPage() {
   const unavailableSelection = Boolean(paramStudentId && !selectedStudent && !loadingStudents && !dashboard.error);
 
   useEffect(() => {
+    if (!isPersonal && !isStudent) return;
+    const reconnect = () => setWorkoutsAttempt((value) => value + 1);
+    window.addEventListener('online', reconnect);
+    return () => window.removeEventListener('online', reconnect);
+  }, [isPersonal, isStudent]);
+
+  useEffect(() => {
     if (!isPersonal) return;
     if (!effectiveStudentId) {
       setStudentWorkouts([]);
@@ -131,8 +136,10 @@ export default function WorkoutsPage() {
       setLoadingWorkouts(false);
     }
     const unsubscribe = user?.uid
-      ? subscribeUserWorkouts(user.uid, effectiveStudentId, false, (items) => {
-          if (active) setStudentWorkouts(items);
+      ? subscribeUserWorkouts(user.uid, effectiveStudentId, false, (items, accessDenied) => {
+          if (!active) return;
+          setStudentWorkouts(items);
+          if (accessDenied) setWorkoutsError('Seu acesso aos treinos deste aluno foi alterado.');
         })
       : () => {};
     const load = async () => {
@@ -141,13 +148,14 @@ export default function WorkoutsPage() {
       try {
         const result = await refreshUserWorkoutsNow(effectiveStudentId, false);
         if (!active) return;
-        const denied = result.error && isAccessDenied(result.error);
-        if (denied && user?.uid) invalidateUserWorkouts(user.uid, effectiveStudentId);
-        setStudentWorkouts(result.data || (!denied ? cached?.items : undefined) || []);
-        setWorkoutsError(result.error ? 'Não foi possível atualizar os treinos deste aluno.' : '');
+        const lastConfirmed = user?.uid && !result.accessDenied
+          ? getCachedUserWorkouts(user.uid, effectiveStudentId, false)?.items : undefined;
+        setStudentWorkouts(result.data || lastConfirmed || []);
+        setWorkoutsError(result.accessDenied ? 'Seu acesso aos treinos deste aluno foi alterado.'
+          : result.error ? 'Não foi possível atualizar os treinos deste aluno.' : '');
       } catch {
         if (!active) return;
-        setStudentWorkouts(cached?.items || []);
+        setStudentWorkouts(user?.uid ? getCachedUserWorkouts(user.uid, effectiveStudentId, false)?.items || [] : []);
         setWorkoutsError('Não foi possível carregar os treinos. Tente novamente.');
       } finally {
         if (active) {
@@ -176,11 +184,19 @@ export default function WorkoutsPage() {
     const cachedAerobic = getCachedAerobicWorkouts(user.uid, user.uid);
     if (cached) setStudentWorkouts(cached.items);
     if (cachedAerobic) setStudentAerobicWorkouts(cachedAerobic.items);
-    const unsubscribe = subscribeUserWorkouts(user.uid, user.uid, false, (items) => {
-      if (active) setStudentWorkouts(items);
+    const reportAccess = (section: string, denied?: true) => setStudentWorkoutErrors((previous) => {
+      const otherSections = previous.filter((item) => item !== section);
+      return denied ? [...otherSections, section] : otherSections;
     });
-    const unsubscribeAerobic = subscribeAerobicWorkouts(user.uid, user.uid, (items) => {
-      if (active) setStudentAerobicWorkouts(items);
+    const unsubscribe = subscribeUserWorkouts(user.uid, user.uid, false, (items, denied) => {
+      if (!active) return;
+      setStudentWorkouts(items);
+      reportAccess('musculação', denied);
+    });
+    const unsubscribeAerobic = subscribeAerobicWorkouts(user.uid, user.uid, (items, denied) => {
+      if (!active) return;
+      setStudentAerobicWorkouts(items);
+      reportAccess('cárdio', denied);
     });
     setStudentLoading(!cached && !cachedAerobic);
     setStudentSyncing(true);
@@ -189,19 +205,13 @@ export default function WorkoutsPage() {
     const strength = refreshUserWorkoutsNow(uid).then((result) => {
       if (!active) return;
       if (result.data) setStudentWorkouts(result.data);
-      if (result.error && isAccessDenied(result.error)) {
-        invalidateUserWorkouts(uid, uid);
-        setStudentWorkouts([]);
-      }
+      if (result.accessDenied) setStudentWorkouts([]);
       return Boolean(result.error);
     });
     const aerobic = refreshAerobicWorkoutsNow(uid).then((result) => {
       if (!active) return;
       if (result.data) setStudentAerobicWorkouts(result.data);
-      if (result.error && isAccessDenied(result.error)) {
-        invalidateAerobicWorkouts(uid, uid);
-        setStudentAerobicWorkouts([]);
-      }
+      if (result.accessDenied) setStudentAerobicWorkouts([]);
       return Boolean(result.error);
     });
     void Promise.allSettled([strength, aerobic]).then(([weights, cardio]) => {

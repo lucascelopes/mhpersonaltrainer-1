@@ -229,8 +229,16 @@ export function useDashboardData(): DashboardData {
     let active = true;
     let latestUpdate = 0;
     const uid = user.uid;
-    const unsubscribe = subscribeUserWorkouts(uid, uid, false, async (items) => {
+    const unsubscribe = subscribeUserWorkouts(uid, uid, false, async (items, accessDenied) => {
       const update = ++latestUpdate;
+      if (!active) return;
+      if (accessDenied) {
+        setTreinos([]);
+        setStats(EMPTY_STATS);
+        updateStudentCache(uid, { treinos: [], stats: EMPTY_STATS });
+        setStudentSections((current) => ({ ...current, workouts: 'error' }));
+        return;
+      }
       if (workoutRequestRef.current !== null) return;
       const generation = requestIdRef.current;
       const isCurrent = () => active && generation === requestIdRef.current && update === latestUpdate;
