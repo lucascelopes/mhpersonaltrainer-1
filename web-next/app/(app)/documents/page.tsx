@@ -47,7 +47,8 @@ export default function DocumentsPage() {
     <PageShell
       title={isStudent ? 'Meus arquivos' : 'Documentos'}
       description={isStudent ? 'Consulte os arquivos compartilhados com você e os que adicionou.' : 'Consulte e envie arquivos para o aluno selecionado.'}
-      breadcrumbs={adminTarget ? [adminStudentBreadcrumb(adminTarget)] : undefined}
+      breadcrumbs={adminTarget ? [adminStudentBreadcrumb(adminTarget)]
+        : isPersonal && userId ? [{ label: 'Ficha do aluno', href: `/students/${encodeURIComponent(userId)}` }] : undefined}
     >
       <div className={styles.workspace}>
         {isAdmin && (hasAdminScope ? <Link href="/documents" className="button secondary" onClick={() => setAdminScope('')}>Trocar aluno</Link> : <UserScopePicker />)}

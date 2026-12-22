@@ -95,6 +95,13 @@ function measurement(evaluation: PhysicalEvaluation): number | null {
 const weightFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const weightChangeFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 
+function progressDetailHref(path: string, id: string, studentId: string, type?: PhysicalEvaluation['type']) {
+  const query = new URLSearchParams({ origem: 'progresso' });
+  if (studentId) query.set('studentId', studentId);
+  if (type) query.set('type', type);
+  return `${path}/${encodeURIComponent(id)}?${query}`;
+}
+
 function WeightHistory({
   evaluations,
   targetUid,
@@ -135,7 +142,7 @@ function WeightHistory({
               <Link
                 className={styles.listItem}
                 key={`${item.type}-${item.id}`}
-                href={`/evaluations/${encodeURIComponent(item.id)}?type=${item.type}${student ? '' : `&studentId=${encodeURIComponent(targetUid)}`}`}
+                href={progressDetailHref('/evaluations', item.id, student ? '' : targetUid, item.type)}
               >
                 <span><strong>{weightFormat.format(value)} kg</strong><small>{formatDate(item.date)}</small></span>
                 <span className={styles.listMeta}>Ver avaliação</span>
@@ -194,7 +201,7 @@ function EvaluationList({
       {visible.length > 0 ? (
         <div className={styles.list}>
           {visible.map((item) => (
-            <Link key={`${item.type}-${item.id}`} className={styles.listItem} href={`/evaluations/${encodeURIComponent(item.id)}?type=${item.type}${student ? '' : `&studentId=${encodeURIComponent(targetUid)}`}`}>
+            <Link key={`${item.type}-${item.id}`} className={styles.listItem} href={progressDetailHref('/evaluations', item.id, student ? '' : targetUid, item.type)}>
               <span><strong>{getEvaluationTypeLabel(item.type)}</strong><small>{formatDate(item.date)}</small></span>
               <span className={styles.status}>{getEvaluationStatusLabel(item.status)}</span>
             </Link>
@@ -226,7 +233,7 @@ function WorkoutRows({
   return (
     <div className={styles.list}>
       {items.map((item) => (
-        <Link className={styles.listItem} key={item.id} href={`/workout/${encodeURIComponent(item.id)}${student ? '' : `?studentId=${encodeURIComponent(targetUid)}`}`}>
+        <Link className={styles.listItem} key={item.id} href={progressDetailHref('/workout', item.id, student ? '' : targetUid)}>
           <span>
             <strong>{item.nomeDoTreino}</strong>
             <small>{item.treino.length} exercícios</small>
@@ -333,12 +340,16 @@ function PersonalProgress({ userId, admin }: { userId: string; admin: boolean })
   const hasAdminScope = admin && explicitId !== null;
   const selected = requestedId
     ? alunos.find((item) => item.uid === requestedId || item.id === requestedId)
-    : alunos[0];
-  const targetUid = admin ? hasAdminScope ? requestedId : readAdminStudentId(adminUserId) : selected?.uid || '';
+    : alunos.find((item) => item.vinculoDireto !== false) || alunos[0];
+  const pendingStudentLink = !admin && selected?.vinculoDireto === false;
+  const targetUid = admin ? hasAdminScope ? requestedId : readAdminStudentId(adminUserId)
+    : pendingStudentLink ? '' : selected?.uid || '';
   const loadingRoster = rosterLoading && !hasLoadedOnce;
+  const profileBreadcrumbs = hasAdminScope && targetUid ? [adminStudentBreadcrumb(targetUid)]
+    : !admin && targetUid ? [{ label: 'Ficha do aluno', href: `/students/${encodeURIComponent(targetUid)}` }] : undefined;
 
   return (
-    <PageShell title="Progresso" breadcrumbs={hasAdminScope && targetUid ? [adminStudentBreadcrumb(targetUid)] : undefined}>
+    <PageShell title="Progresso" breadcrumbs={profileBreadcrumbs}>
       <div className={styles.progress}>
         {hasAdminScope ? (
           <Link href="/progress" className="button secondary" onClick={() => setAdminUserId('')}>Trocar aluno</Link>
@@ -350,10 +361,16 @@ function PersonalProgress({ userId, admin }: { userId: string; admin: boolean })
                   window.history.replaceState(null, '', `/progress?studentId=${encodeURIComponent(event.target.value)}`);
                 }} disabled={!alunos.length}>
                   {!selected && <option value="" disabled>{loadingRoster ? 'Buscando alunos…' : 'Selecione um aluno'}</option>}
-                  {alunos.map((item) => <option key={item.uid} value={item.uid}>{item.nome || item.email || 'Aluno'}</option>)}
+                  {alunos.map((item) => <option key={item.uid} value={item.uid}>{item.nome || item.email || 'Aluno'}{item.vinculoDireto === false ? ' (vínculo a confirmar)' : ''}</option>)}
                 </select>
               </div>
-              {!targetUid && !loadingRoster && !rosterError && <p>{requestedId ? 'Esse cadastro não está entre os seus alunos vinculados.' : 'Nenhum aluno vinculado.'}</p>}
+              {pendingStudentLink && (
+                <div>
+                  <p role="status">O aluno precisa confirmar o vínculo antes de consultar o progresso.</p>
+                  <Link href="/students#convite" className="button secondary">Abrir convite em Alunos</Link>
+                </div>
+              )}
+              {!selected && !loadingRoster && !rosterError && <p>{requestedId ? 'Esse cadastro não está entre os seus alunos vinculados.' : 'Nenhum aluno vinculado.'}</p>}
           </section>
         )}
         {!admin && rosterError && <ProgressError retry={() => void refresh()}>Não foi possível atualizar a lista de alunos.</ProgressError>}
