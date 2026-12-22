@@ -8,6 +8,28 @@
   gap: 16px;
 }
 
+.profile {
+  container-type: inline-size;
+}
+
+.content {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notice p {
+  margin: 0;
+}
+
 .overview p,
 .identityText h2,
 .metrics,
@@ -112,8 +134,25 @@
   box-sizing: border-box;
 }
 
-.profile :global(.student-profile-actions-grid) {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+.shortcuts {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr));
+}
+
+.shortcuts > :global(.student-profile-action) {
+  align-content: start;
+  gap: 4px;
+  min-height: 0;
+  padding: 12px;
+  border-radius: 12px;
+  line-height: 1.35;
+}
+
+@container (min-width: 800px) {
+  .content {
+    grid-template-columns: minmax(0, 1fr) minmax(270px, 32%);
+  }
 }
 
 @media (max-width: 600px) {
