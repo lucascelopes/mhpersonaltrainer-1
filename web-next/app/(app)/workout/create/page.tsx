@@ -63,7 +63,7 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
   const [restored, setRestored] = useState(Boolean(recoveredDraft));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [saveConflict, setSaveConflict] = useState<{ targetId: string; workoutId: string } | null>(null);
+  const [saveConflict, setSaveConflict] = useState<{ targetId: string; workoutId: string; scope: WorkoutPlanDraft['scope'] } | null>(null);
   const { nome, objetivo, duracao, dias, selectedExercises, scope, targetUserId, templateId } = draft;
   const selectedStudentId = draft.pickedStudentId ?? entryStudentId;
 
@@ -102,8 +102,9 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
     });
   };
 
-  const activeTargetId = isPersonal ? selectedStudentId : isAdmin ? targetUserId.trim() : user?.uid || '';
-  const currentSaveConflict = scope === 'user' && activeTargetId === saveConflict?.targetId ? saveConflict : null;
+  const activeTargetId = scope === 'public' ? user?.uid || ''
+    : isPersonal ? selectedStudentId : isAdmin ? targetUserId.trim() : user?.uid || '';
+  const currentSaveConflict = scope === saveConflict?.scope && activeTargetId === saveConflict.targetId ? saveConflict : null;
 
   const handleSubmit = async (event: FormEvent, createAnother = false) => {
     event.preventDefault();
@@ -134,48 +135,6 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
     setSaveConflict(null);
 
     try {
-      const seriesValues = selectedExercises.map((exercise) =>
-        getEditableWorkoutSets(exercise.seriesValues, exercise.sets, {
-          reps: exercise.reps,
-          load: exercise.load,
-          interval: exercise.interval,
-        })
-      );
-      if (scope === 'public') {
-        const result = await createWorkout({
-          nomeDoTreino: nome,
-          uid: user.uid,
-          uidTreinos: user.uid,
-          colecao: objetivo || 'geral',
-          objetivo,
-          duracao,
-          diasDaSemana: dias,
-          treino: selectedExercises.map((exercise) => exercise.name),
-          seriesValues,
-          seriesRep: selectedExercises.map((exercise) => exercise.sets),
-          repeticoes: selectedExercises.map((exercise) => exercise.reps),
-          carga: selectedExercises.map((exercise) => exercise.load),
-          intervalo: selectedExercises.map((exercise) => exercise.interval),
-          videoUrls: selectedExercises.map((exercise) => exercise.videoUrl),
-          fotoUrls: selectedExercises.map((exercise) => exercise.photoUrl),
-          exercicios: selectedExercises.map((exercise) => ({
-            exerciseId: exercise.id,
-            nome: exercise.name,
-            series: exercise.sets,
-            repeticoes: exercise.reps,
-            carga: exercise.load,
-            intervalo: exercise.interval,
-            videoUrl: exercise.videoUrl,
-          })),
-        } as any);
-        if (result.error || !result.data) {
-          throw new Error(result.error || 'Erro ao criar treino.');
-        }
-        removeWorkoutPlanDraft(draftKey);
-        router.replace(`/workout/${result.data.id}`);
-        return;
-      }
-
       if (requiresStudent) {
         const confirmed = await confirmLinkedStudent(user.uid, selectedStudentId).catch((error) => {
           if (error?.code === 'permission-denied') return null;
@@ -188,37 +147,63 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
       }
       const targetId = activeTargetId;
       const recentAttempts = draft.saveAttempts || [];
-      let workoutId = createAnother ? undefined : recentAttempts.find((attempt) => attempt.targetId === targetId)?.workoutId;
+      const sameDestination = (attempt: (typeof recentAttempts)[number]) =>
+        attempt.targetId === targetId && (attempt.scope || 'user') === scope;
+      let workoutId = createAnother ? undefined : recentAttempts.find(sameDestination)?.workoutId;
       if (!workoutId) {
         workoutId = crypto.randomUUID();
         const nextDraft = {
           ...draft,
-          saveAttempts: [...recentAttempts.filter((attempt) => attempt.targetId !== targetId), { targetId, workoutId }],
+          saveAttempts: [...recentAttempts.filter((attempt) => !sameDestination(attempt)), { targetId, workoutId, scope }],
         };
         setDraft(nextDraft);
         writeWorkoutPlanDraft(draftKey, nextDraft);
       }
-      const result = await createUserWorkout(targetId, {
+      const seriesValues = selectedExercises.map((exercise) =>
+        getEditableWorkoutSets(exercise.seriesValues, exercise.sets, {
+          reps: exercise.reps,
+          load: exercise.load,
+          interval: exercise.interval,
+        })
+      );
+      const workoutFields = {
         nomeDoTreino: nome,
-        obsInstrucao: objetivo,
+        duracao,
+        diasDaSemana: dias,
         treino: selectedExercises.map((exercise) => exercise.name),
+        seriesValues,
         seriesRep: selectedExercises.map((exercise) => exercise.sets),
         repeticoes: selectedExercises.map((exercise) => exercise.reps),
         carga: selectedExercises.map((exercise) => exercise.load),
         intervalo: selectedExercises.map((exercise) => exercise.interval),
-        seriesValues,
         videoUrls: selectedExercises.map((exercise) => exercise.videoUrl),
         fotoUrls: selectedExercises.map((exercise) => exercise.photoUrl),
-        duracao,
-        diasDaSemana: dias,
-        arquivos: false,
-      }, workoutId);
-      if (result.differentSavedWorkout) setSaveConflict({ targetId, workoutId });
+      };
+      const result = scope === 'public'
+        ? await createWorkout({
+          ...workoutFields,
+          uid: user.uid,
+          uidTreinos: user.uid,
+          colecao: objetivo || 'geral',
+          objetivo,
+          exercicios: selectedExercises.map((exercise) => ({
+            exerciseId: exercise.id,
+            nome: exercise.name,
+            series: exercise.sets,
+            repeticoes: exercise.reps,
+            carga: exercise.load,
+            intervalo: exercise.interval,
+            videoUrl: exercise.videoUrl,
+          })),
+        }, workoutId)
+        : await createUserWorkout(targetId, { ...workoutFields, obsInstrucao: objetivo, arquivos: false }, workoutId);
+      if (result.differentSavedWorkout) setSaveConflict({ targetId, workoutId, scope });
       if (result.error || !result.data) {
         throw new Error(result.error || 'Erro ao criar treino.');
       }
       removeWorkoutPlanDraft(draftKey);
-      router.replace(`/workout/${result.data.id}?studentId=${encodeURIComponent(targetId)}`);
+      const destination = scope === 'user' ? `?studentId=${encodeURIComponent(targetId)}` : '';
+      router.replace(`/workout/${encodeURIComponent(result.data.id)}${destination}`);
     } catch (err: any) {
       setError(err.message || 'Erro ao salvar treino.');
       savingWorkout.current = false;
@@ -452,7 +437,7 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
           {error && <p className="workout-create-error" role="alert">{error}</p>}
           {currentSaveConflict && (
             <div className="workout-create-draft">
-              <Link className="button secondary" href={`/workout/${encodeURIComponent(currentSaveConflict.workoutId)}?studentId=${encodeURIComponent(currentSaveConflict.targetId)}`}>
+              <Link className="button secondary" href={`/workout/${encodeURIComponent(currentSaveConflict.workoutId)}${currentSaveConflict.scope === 'user' ? `?studentId=${encodeURIComponent(currentSaveConflict.targetId)}` : ''}`}>
                 Abrir treino salvo
               </Link>
               <button type="button" className="button secondary" disabled={submitDisabled} onClick={(event) => void handleSubmit(event, true)}>

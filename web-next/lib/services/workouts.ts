@@ -4,6 +4,7 @@ import {
   getDocs,
   getDocsFromServer,
   getDoc,
+  getDocFromServer,
   onSnapshot,
   addDoc,
   updateDoc,
@@ -20,7 +21,7 @@ import {
   type DocumentData,
 } from 'firebase/firestore';
 import { db } from './firebase';
-import { auth } from '@/lib/firebaseClient';
+import { auth, firestoreEmulator } from '@/lib/firebaseClient';
 import { readAssignedWorkoutExerciseIds, readAssignedWorkoutMedia, readAssignedWorkoutSets, readWorkoutSets, serializeNativeWorkoutExercises, serializeWorkoutSets, workoutExerciseLayout, type WorkoutExerciseOrder } from '@/lib/workoutSets';
 import { clearExerciseCatalog, getCachedExerciseCatalog, rememberExerciseCatalog, shouldRefreshExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, rejectAerobicWorkoutAccess, rejectUserWorkoutAccess, rememberAerobicWorkouts, rememberUserWorkouts, shouldRefreshUserWorkouts } from '@/lib/userWorkoutsCache';
@@ -40,6 +41,13 @@ interface QueryResult<T> {
   error: string | null;
   accessDenied?: boolean;
 }
+
+type WorkoutCreationResult<T> = QueryResult<T> & { differentSavedWorkout?: boolean };
+const differentSavedWorkout = {
+  data: null,
+  error: 'Já existe uma versão salva deste treino. Suas alterações seguem no rascunho.',
+  differentSavedWorkout: true,
+};
 
 let catalogRefresh: Promise<QueryResult<Exercise[]>> | null = null;
 let catalogGeneration = 0;
@@ -170,24 +178,81 @@ export async function fetchWorkoutById(workoutId: string): Promise<QueryResult<W
   }
 }
 
+function firestoreDocumentFields(data: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(data)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => [key, firestoreDocumentValue(value)]));
+}
+
+function firestoreDocumentValue(value: unknown): unknown {
+  if (value === null) return { nullValue: null };
+  if (typeof value === 'string') return { stringValue: value };
+  if (typeof value === 'boolean') return { booleanValue: value };
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Number.isSafeInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
+  }
+  if (value instanceof Timestamp) return { timestampValue: value.toDate().toISOString() };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(firestoreDocumentValue) } };
+  if (value && typeof value === 'object') return { mapValue: { fields: firestoreDocumentFields(value as Record<string, unknown>) } };
+  throw new Error('O treino contém um valor inválido.');
+}
+
 export async function createWorkout(
-  workout: Omit<Workout, 'id' | 'createdAt' | 'updatedAt'>
-): Promise<QueryResult<Workout>> {
+  workout: Omit<Workout, 'id' | 'createdAt' | 'updatedAt'> &
+    Partial<Pick<UserWorkout, 'duracao' | 'diasDaSemana' | 'treino' | 'seriesRep' |
+      'repeticoes' | 'carga' | 'intervalo' | 'videoUrls' | 'fotoUrls'>> & { objetivo?: string },
+  workoutId?: string,
+): Promise<WorkoutCreationResult<Workout>> {
   try {
     const workoutsRef = collection(db, 'treinos');
     const { seriesValues, ...fields } = workout;
-    const docRef = await addDoc(workoutsRef, {
+    const content = {
       ...fields,
       ...(seriesValues && { seriesValues: serializeWorkoutSets(seriesValues) }),
-      createdAt: Timestamp.now(),
-      updatedAt: Timestamp.now(),
-    });
+    };
+    const timestamp = Timestamp.now();
+    const payload = { ...content, createdAt: timestamp, updatedAt: timestamp };
+    const docRef = workoutId ? doc(workoutsRef, workoutId) : doc(workoutsRef);
+
+    if (workoutId) {
+      const currentUser = auth.currentUser;
+      const projectId = db.app.options.projectId;
+      if (!currentUser || !projectId) throw new Error('Entre novamente para salvar o treino.');
+
+      // The create endpoint accepts an ID and rejects an existing document atomically.
+      const baseUrl = firestoreEmulator
+        ? `http://${firestoreEmulator.host}:${firestoreEmulator.port}`
+        : 'https://firestore.googleapis.com';
+      const endpoint = new URL(`/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/treinos`, baseUrl);
+      endpoint.searchParams.set('documentId', workoutId);
+      const token = await currentUser.getIdToken();
+      if (auth.currentUser !== currentUser) throw new Error('Sua sessão mudou. Entre novamente para salvar o treino.');
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: firestoreDocumentFields(payload) }),
+        signal: AbortSignal.timeout?.(20000),
+      });
+      if (auth.currentUser !== currentUser) throw new Error('Sua sessão mudou. Entre novamente para salvar o treino.');
+      if (response.status === 409) {
+        const saved = await getDocFromServer(docRef);
+        if (auth.currentUser !== currentUser || !saved.exists()) {
+          throw new Error('Não foi possível confirmar a versão salva. Tente novamente.');
+        }
+        return sameWorkoutContent(content, saved.data())
+          ? { data: mapWorkout(saved.id, saved.data()), error: null }
+          : differentSavedWorkout;
+      }
+      if (!response.ok) throw new Error('Não foi possível confirmar o salvamento. Tente novamente com o rascunho.');
+    } else {
+      await setDoc(docRef, payload);
+    }
     
     const newWorkout: Workout = {
       id: docRef.id,
       ...workout,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: timestamp.toDate(),
+      updatedAt: timestamp.toDate(),
     };
     
     return { data: newWorkout, error: null };
@@ -708,11 +773,15 @@ function sameWorkoutField(left: unknown, right: unknown): boolean {
   );
 }
 
+function sameWorkoutContent(expected: Record<string, unknown>, saved: DocumentData): boolean {
+  return Object.entries(expected).every(([key, value]) => sameWorkoutField(value, saved[key]));
+}
+
 export async function createUserWorkout(
   userId: string,
   workout: Omit<UserWorkout, 'id'>,
   workoutId?: string
-): Promise<QueryResult<UserWorkout> & { differentSavedWorkout?: boolean }> {
+): Promise<WorkoutCreationResult<UserWorkout>> {
   try {
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
     const { seriesValues, ...fields } = workout;
@@ -734,7 +803,7 @@ export async function createUserWorkout(
         const existing = await transaction.get(docRef);
         if (existing.exists()) {
           const saved = existing.data();
-          if (!Object.entries(content).every(([key, value]) => sameWorkoutField(value, saved[key]))) {
+          if (!sameWorkoutContent(content, saved)) {
             return null;
           }
           return mapAssignedWorkout(existing.id, saved);
@@ -748,7 +817,7 @@ export async function createUserWorkout(
     invalidateWorkoutLists(userId);
 
     if (!savedWorkout) {
-      return { data: null, error: 'Já existe uma versão salva deste treino. Suas alterações seguem no rascunho.', differentSavedWorkout: true };
+      return differentSavedWorkout;
     }
     return { data: savedWorkout, error: null };
   } catch (error: any) {

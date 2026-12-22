@@ -19,14 +19,16 @@ export const db = getFirestore(app);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
-if (
+export const firestoreEmulator =
   typeof window !== 'undefined' &&
   process.env.NODE_ENV === 'development' &&
   process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true' &&
-  firebaseConfig.projectId === 'demo-mhportal-qa' &&
-  !auth.emulatorConfig
-) {
-  connectFirestoreEmulator(db, '127.0.0.1', 8087);
+  firebaseConfig.projectId === 'demo-mhportal-qa'
+    ? { host: '127.0.0.1', port: 8087 }
+    : null;
+
+if (firestoreEmulator && !auth.emulatorConfig) {
+  connectFirestoreEmulator(db, firestoreEmulator.host, firestoreEmulator.port);
   connectStorageEmulator(storage, '127.0.0.1', 9197);
   connectAuthEmulator(auth, 'http://127.0.0.1:9097');
 }
