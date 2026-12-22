@@ -13,7 +13,6 @@ import { useAuthStore } from '../../src/store/authStore';
 import {
   ensureConversation,
   fetchConversation,
-  getParticipantInfo,
   listenToMessages,
   clearConversationMessages,
   markConversationAsRead,
@@ -23,6 +22,8 @@ import {
 import { firestoreService } from '../../src/services/firestoreService';
 import { sendPushNotificationToUser } from '../../src/services/notifications';
 import { Message, ReplyInfo } from '../../src/types/chat';
+
+const CHAT_LOAD_TIMEOUT_MS = 8000;
 
 const emoji = (...codePoints: number[]) => String.fromCodePoint(...codePoints);
 const REACTION_OPTIONS = [
@@ -51,7 +52,7 @@ const EXTRA_REACTION_OPTIONS = [
 export default function ChatDetailScreen() {
   const { colors } = useTheme();
   const { user, role } = useAuthStore();
-  const { id, name, avatar } = useLocalSearchParams<{ id: string; name?: string; avatar?: string }>();
+  const { id, name, avatar, target } = useLocalSearchParams<{ id: string; name?: string; avatar?: string; target?: string }>();
   const flatListRef = useRef<FlatList>(null);
   const insets = useSafeAreaInsets();
 
@@ -63,6 +64,8 @@ export default function ChatDetailScreen() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [otherParticipantId, setOtherParticipantId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [isSending, setIsSending] = useState(false);
   const [activeReactionMessageId, setActiveReactionMessageId] = useState<string | null>(null);
   const [expandedReactionMessageId, setExpandedReactionMessageId] = useState<string | null>(null);
@@ -76,26 +79,35 @@ export default function ChatDetailScreen() {
 
   useEffect(() => {
     let isActive = true;
+    setConversationId(null);
+    setOtherParticipantId(null);
+    setMessages([]);
+    setLoadError('');
+    setIsLoading(true);
     const resolveConversation = async () => {
       if (!id || !user?.uid) return;
-      setIsLoading(true);
       try {
-        const existing = await fetchConversation(id);
-        if (existing) {
+        if (target !== 'contact' && target !== 'support') {
+          const existing = await fetchConversation(id);
           if (!isActive) return;
-          setConversationId(id);
-          const otherId = existing.participants.find((item) => item !== user.uid) || null;
-          setOtherParticipantId(otherId);
+          if (!existing) {
+            setLoadError('Conversa não encontrada.');
+            setIsLoading(false);
+            return;
+          }
+          const otherId = existing.participants.find((participant) => participant !== user.uid);
+          const contact = otherId ? existing.participantInfo?.[otherId] : undefined;
+          setConversationId(existing.id);
+          setOtherParticipantId(otherId || null);
+          setHeaderName(contact?.name || name || 'Conversa');
+          setHeaderAvatar(contact?.photoUrl || avatar || undefined);
           return;
         }
 
-        const otherUser = await firestoreService.getUserDocument(id);
-        const otherName =
-          otherUser?.displayName || (typeof name === 'string' ? name : 'Conversa');
-        const otherPhoto =
-          otherUser?.photoUrl ||
-          (typeof avatar === 'string' && avatar.length > 0 ? avatar : undefined);
-
+        const otherUser = target === 'contact' && !name ? await firestoreService.getUserDocument(id) : null;
+        const otherName = otherUser?.displayName || name || 'Conversa';
+        const otherPhoto = otherUser?.photoUrl || avatar || undefined;
+        if (!isActive) return;
         const convo = await ensureConversation({
           userId: user.uid,
           userName: user.displayName,
@@ -103,9 +115,8 @@ export default function ChatDetailScreen() {
           otherUserId: id,
           otherName,
           otherPhoto,
-          type: 'direct',
+          type: target === 'support' ? 'support' : 'direct',
         });
-
         if (!isActive) return;
         setConversationId(convo.id);
         setOtherParticipantId(id);
@@ -114,23 +125,35 @@ export default function ChatDetailScreen() {
       } catch (error) {
         console.error('Erro ao carregar conversa:', error);
         if (isActive) {
+          setLoadError('Não foi possível abrir a conversa.');
           setIsLoading(false);
         }
       }
     };
 
-    resolveConversation();
-    return () => {
-      isActive = false;
-    };
-  }, [id, user?.uid, name, avatar]);
+    void resolveConversation();
+    return () => { isActive = false; };
+  }, [id, target, user, name, avatar, attempt]);
+
+  useEffect(() => {
+    if (!isLoading) return;
+    const timeout = setTimeout(() => {
+      setLoadError('A conversa está demorando para carregar.');
+      setIsLoading(false);
+    }, CHAT_LOAD_TIMEOUT_MS);
+    return () => clearTimeout(timeout);
+  }, [attempt, id, isLoading]);
 
   useEffect(() => {
     if (!conversationId) return;
     const unsubscribe = listenToMessages(conversationId, (items) => {
       setMessages(items);
+      setLoadError('');
       setIsLoading(false);
       scrollToBottom();
+    }, () => {
+      setLoadError('Não foi possível carregar as mensagens.');
+      setIsLoading(false);
     });
     return () => unsubscribe();
   }, [conversationId, scrollToBottom]);
@@ -145,18 +168,6 @@ export default function ChatDetailScreen() {
     setActiveReactionMessageId(null);
     setExpandedReactionMessageId(null);
   }, [conversationId]);
-
-  useEffect(() => {
-    if (!conversationId || !user?.uid) return;
-    getParticipantInfo(conversationId).then((info) => {
-      if (!info) return;
-      const otherId = Object.keys(info).find((item) => item !== user.uid);
-      if (!otherId) return;
-      const meta = info[otherId];
-      if (meta?.name) setHeaderName(meta.name);
-      if (meta?.photoUrl) setHeaderAvatar(meta.photoUrl);
-    });
-  }, [conversationId, user?.uid]);
 
   const handleMenuPress = () => {
     if (!conversationId) return;
@@ -189,31 +200,10 @@ export default function ChatDetailScreen() {
     setActiveReactionMessageId(null);
     setExpandedReactionMessageId(null);
     try {
-      let activeConversationId = conversationId;
-      const targetId =
-        otherParticipantId || (typeof id === 'string' ? id : null);
-
-      if (!activeConversationId && targetId) {
-        const convo = await ensureConversation({
-          userId: user.uid,
-          userName: user.displayName,
-          userPhoto: user.photoUrl,
-          otherUserId: targetId,
-          otherName: headerName,
-          otherPhoto: headerAvatar,
-          type: 'direct',
-        });
-        activeConversationId = convo.id;
-        setConversationId(convo.id);
-        setOtherParticipantId(targetId);
-      }
-
-      if (!activeConversationId) {
-        throw new Error('Conversa não encontrada.');
-      }
+      if (!conversationId || loadError) return;
 
       await sendMessage({
-        conversationId: activeConversationId,
+        conversationId,
         senderId: user.uid,
         senderName: user.displayName,
         senderPhoto: user.photoUrl,
@@ -225,7 +215,7 @@ export default function ChatDetailScreen() {
         sendPushNotificationToUser(otherParticipantId, {
           title: user.displayName || 'Nova mensagem',
           body: trimmed,
-          data: { type: 'chat', conversationId: activeConversationId },
+          data: { type: 'chat', conversationId },
         }).catch(() => {});
       }
       scrollToBottom();
@@ -327,6 +317,13 @@ export default function ChatDetailScreen() {
 
         {isLoading ? (
           <Loading />
+        ) : loadError ? (
+          <View style={styles.emptyContainer}>
+            <Text accessibilityRole="alert" style={[styles.emptyText, { color: colors.textSecondary }]}>{loadError}</Text>
+            <TouchableOpacity accessibilityRole="button" style={styles.backButton} onPress={() => setAttempt((value) => value + 1)}>
+              <Text style={[styles.emptySubtext, { color: colors.primary }]}>Tentar novamente</Text>
+            </TouchableOpacity>
+          </View>
         ) : (
           <FlatList
             ref={flatListRef}
@@ -356,7 +353,7 @@ export default function ChatDetailScreen() {
 
         <ChatInput
           onSend={handleSend}
-          disabled={isSending}
+          disabled={isSending || isLoading || Boolean(loadError) || !conversationId}
           loading={isSending}
           placeholder="Digite sua mensagem..."
           replyTo={replyTo}

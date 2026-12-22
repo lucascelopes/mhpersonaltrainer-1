@@ -11,13 +11,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import { Avatar, Card, Loading } from '../../src/components/common';
+import { Avatar, Card } from '../../src/components/common';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useResponsive } from '../../src/hooks/useResponsive';
 import { spacing, borderRadius } from '../../src/theme';
 import { useAuthStore } from '../../src/store/authStore';
 import { firestoreService, Aluno } from '../../src/services/firestoreService';
-import { ensureConversation, findPersonalByCode, listenToConversations } from '../../src/services/chat';
+import { findPersonalByCode, listenToConversations } from '../../src/services/chat';
 import { Conversation } from '../../src/types/chat';
 
 interface ConversationItem {
@@ -45,7 +45,6 @@ export default function ChatScreen() {
   const { padding } = useResponsive();
   const { user, role } = useAuthStore();
   const [searchQuery, setSearchQuery] = useState('');
-  const [loading, setLoading] = useState(true);
   const [students, setStudents] = useState<Aluno[]>([]);
   const [personalContact, setPersonalContact] = useState<ConversationItem | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -62,15 +61,23 @@ export default function ChatScreen() {
 
   useEffect(() => {
     if (!user?.uid) return;
+    let active = true;
     if (isPersonal) {
       firestoreService.getAlunosDoPersonal(user.uid).then((data) => {
-        setStudents(data);
-        setLoading(false);
-      });
+        if (active) setStudents(data);
+      }).catch(() => {});
     } else {
-      findPersonalByCode(user.codigoPersonal)
+      const professional = user.personalAccountId
+        ? firestoreService.getUserDocument(user.personalAccountId).then((personal) => personal && ({
+            id: personal.uid,
+            name: personal.displayName || 'Personal',
+            photoUrl: personal.photoUrl,
+          }))
+        : findPersonalByCode(user.codigoPersonal);
+      setPersonalContact(null);
+      professional
         .then((personal) => {
-          if (personal) {
+          if (active && personal) {
             setPersonalContact({
               id: personal.id,
               name: personal.name,
@@ -78,9 +85,10 @@ export default function ChatScreen() {
             });
           }
         })
-        .finally(() => setLoading(false));
+        .catch(() => {});
     }
-  }, [user?.uid, user?.codigoPersonal, isPersonal]);
+    return () => { active = false; };
+  }, [user?.uid, user?.personalAccountId, user?.codigoPersonal, isPersonal]);
 
   const getConversationMeta = useCallback(
     (contactId: string) => {
@@ -99,27 +107,16 @@ export default function ChatScreen() {
     [conversations, user?.uid]
   );
 
-  const handleOpenConversation = async (item: ConversationItem) => {
+  const handleOpenConversation = (item: ConversationItem) => {
     if (!user?.uid) return;
-    if (item.conversationId) {
-      router.push({
-        pathname: `/chat/${item.conversationId}`,
-        params: { name: item.name, avatar: item.avatar || '' },
-      });
-      return;
-    }
-    const convo = await ensureConversation({
-      userId: user.uid,
-      userName: user.displayName,
-      userPhoto: user.photoUrl,
-      otherUserId: item.id,
-      otherName: item.name,
-      otherPhoto: item.avatar,
-      type: item.isSupport ? 'support' : 'direct',
-    });
     router.push({
-      pathname: `/chat/${convo.id}`,
-      params: { name: item.name, avatar: item.avatar || '' },
+      pathname: '/chat/[id]',
+      params: {
+        id: item.conversationId || item.id,
+        target: item.conversationId ? 'conversation' : item.isSupport ? 'support' : 'contact',
+        name: item.name,
+        avatar: item.avatar || '',
+      },
     });
   };
 
@@ -292,24 +289,21 @@ export default function ChatScreen() {
         </View>
       </Card>
 
-      {loading ? (
-        <Loading />
-      ) : (
-        <FlatList
-          data={filteredContacts}
-          renderItem={renderConversation}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Ionicons name="chatbubbles-outline" size={64} color={colors.textMuted} />
-              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                {t('chat.noMessages')}
-              </Text>
-            </View>
-          }
-        />
-      )}
+      <FlatList
+        data={filteredContacts}
+        renderItem={renderConversation}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.listContent}
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <Ionicons name="chatbubbles-outline" size={64} color={colors.textMuted} />
+            <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+              {t('chat.noMessages')}
+            </Text>
+          </View>
+        }
+      />
+
     </SafeAreaView>
   );
 }
