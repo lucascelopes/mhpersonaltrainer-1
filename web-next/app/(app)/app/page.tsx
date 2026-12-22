@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { CaretRight } from '@phosphor-icons/react';
 import PersonalHomeOverview from '@/components/personal/PersonalHomeOverview';
 import DataTable from '@/components/data/DataTable';
 import { useAuth } from '@/lib/auth';
@@ -527,6 +528,7 @@ export default function DashboardPage() {
     const previewStudentIds = new Set(recentWorkoutStudents.map((aluno) => aluno.id));
     const visibleRecentWorkouts = recentWorkouts.filter((workout) => previewStudentIds.has(workout.alunoId));
     const recentWorkoutsUnavailable = !online || recentWorkoutsStatus === 'error';
+    const rosterUnavailable = Boolean(dashboard.error) && !workoutStudents.length;
     const hasMoreStudents = workoutStudents.length > recentWorkoutStudentLimit;
     const hasPendingStudentLinks = workoutStudents.length < dashboard.alunos.length;
     const inviteMessage = `E ai, tudo certo? Quero te convidar a usar o MH Personal Trainer para treinar comigo. Use meu codigo ${personalCode} ao criar sua conta.`;
@@ -565,20 +567,23 @@ export default function DashboardPage() {
               <Link href="/students" className="personal-link">Ver vínculos em Alunos</Link>
             </p>
           )}
-          {recentWorkoutsUnavailable && (
+          {(recentWorkoutsUnavailable || rosterUnavailable) && (
             <div className="personal-workout-sync">
               <p role="status">
                 {!online
                   ? visibleRecentWorkouts.length
                     ? 'Sem conexão. Exibindo os últimos treinos disponíveis.'
                     : 'Reconecte-se para consultar os treinos recentes.'
+                  : rosterUnavailable
+                    ? 'Não foi possível atualizar a lista de alunos para consultar os treinos.'
                   : visibleRecentWorkouts.length
                     ? 'Não foi possível atualizar todos os treinos.'
                     : 'Não foi possível consultar os treinos recentes.'}
               </p>
               {online && (
                 <button type="button" className="button secondary sm" onClick={() => {
-                  setRecentWorkoutsAttempt((attempt) => attempt + 1);
+                  if (rosterUnavailable) void dashboard.refresh();
+                  else setRecentWorkoutsAttempt((attempt) => attempt + 1);
                 }}>Atualizar treinos</button>
               )}
             </div>
@@ -591,15 +596,18 @@ export default function DashboardPage() {
                   href={`/workout/${encodeURIComponent(workout.workoutId)}?studentId=${encodeURIComponent(workout.alunoId)}`}
                   className="personal-workout-card"
                 >
-                  <strong>{workout.treino}</strong>
-                  <div className="personal-workout-meta">
-                    <span>{workout.alunoNome}</span>
-                    <span>{workout.updatedAt ? formatDate(workout.updatedAt) : '-'}</span>
+                  <div className="personal-workout-details">
+                    <strong>{workout.treino}</strong>
+                    <div className="personal-workout-meta">
+                      <span>{workout.alunoNome}</span>
+                      {workout.updatedAt && <time dateTime={workout.updatedAt instanceof Date ? workout.updatedAt.toISOString() : undefined}>{formatDate(workout.updatedAt)}</time>}
+                    </div>
                   </div>
+                  <CaretRight size={18} className="personal-workout-arrow" aria-hidden="true" />
                 </Link>
               ))}
             </div>
-          ) : !recentWorkoutsUnavailable && recentWorkoutsStatus === 'ready' ? (
+          ) : !recentWorkoutsUnavailable && !rosterUnavailable && !dashboard.loading && recentWorkoutsStatus === 'ready' ? (
             <div className="personal-empty">
               <p>{!workoutStudents.length && hasPendingStudentLinks
                 ? 'Os treinos aparecem depois que o aluno confirma o vínculo.'
@@ -608,7 +616,7 @@ export default function DashboardPage() {
                 Criar treino
               </Link>
             </div>
-          ) : !recentWorkoutsUnavailable && <p className="subtle" role="status">Buscando treinos recentes…</p>}
+          ) : !recentWorkoutsUnavailable && !rosterUnavailable && <p className="subtle" role="status">Buscando treinos recentes…</p>}
         </div>
 
         <div className="personal-section fade-in">
