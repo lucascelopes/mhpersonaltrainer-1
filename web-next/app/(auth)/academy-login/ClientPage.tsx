@@ -12,13 +12,14 @@ export default function AcademyLoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectParam = searchParams.get('redirect');
+  const destination = internalAuthRedirect(redirectParam, '');
   const getDefaultRedirect = (currentRole: typeof role) => {
     if (currentRole === 'admin') return '/admin';
     if (currentRole === 'academy') return '/academy';
     return '/app';
   };
   const resolveRedirect = (currentRole: typeof role) => {
-    const destination = internalAuthRedirect(redirectParam, getDefaultRedirect(currentRole));
+    if (!destination) return getDefaultRedirect(currentRole);
     if (destination.startsWith('/academy') && currentRole !== 'academy') {
       return getDefaultRedirect(currentRole);
     }
@@ -34,17 +35,23 @@ export default function AcademyLoginPage() {
   const [loading, setLoading] = useState(false);
   const [socialLoading, setSocialLoading] = useState(false);
   const [error, setError] = useState('');
+  const needsAcademyAccount = /^\/academy(?:[/?#]|$)/.test(destination);
+  const hasDifferentAccount = isAuthenticated && role &&
+    (role === 'aluno' || (needsAcademyAccount && role !== 'academy'));
 
   useEffect(() => {
-    if (!isAuthenticated) return;
-    if (!role) return;
-    if (role === 'aluno') {
-      setError('Esta conta nao tem acesso ao painel da academia.');
-      logout();
-      return;
-    }
+    if (!isAuthenticated || !role || hasDifferentAccount) return;
     router.replace(resolveRedirect(role));
-  }, [isAuthenticated, role, redirectParam, router, logout]);
+  }, [isAuthenticated, role, destination, hasDifferentAccount, router]);
+
+  const switchAccount = async () => {
+    if (loading) return;
+    setLoading(true);
+    setError('');
+    const result = await logout();
+    setLoading(false);
+    if (!result.success) setError('Não foi possível trocar de conta. Tente novamente.');
+  };
 
   const validate = () => {
     if (!email || !password) {
@@ -87,6 +94,24 @@ export default function AcademyLoginPage() {
       setError(result.error || 'Falha ao entrar com Apple.');
     }
   };
+
+  if (hasDifferentAccount) {
+    return (
+      <div className={`auth-card ${styles.responsiveAuthCard}`}>
+        <div className="auth-card-header">
+          <h1>Entre com uma conta de academia</h1>
+          <p className="subtle">Sua conta atual continua conectada. Volte ao seu painel ou saia dela para trocar de conta.</p>
+        </div>
+        <div className="auth-form">
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          <Link className="auth-secondary" href={getDefaultRedirect(role)}>Voltar ao meu painel</Link>
+          <button className="auth-submit" type="button" disabled={loading} onClick={() => void switchAccount()}>
+            {loading ? 'Saindo da conta…' : 'Sair e trocar de conta'}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`auth-card ${styles.responsiveAuthCard}`}>
