@@ -63,7 +63,7 @@ export const useCollectionData = <T extends DocumentData>(
   const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
   const isUserDirectory = pathKey === 'users';
-  const useDocumentId = isUserDirectory || /^users\/[^/]+\/createTreinos$/.test(pathKey);
+  const useDocumentId = isUserDirectory || /^users\/[^/]+\/(createTreinos|arquivos)$/.test(pathKey);
   const persistedPath = isUserDirectory ? 'users:v2' : pathKey;
   const currentQuery = useMemo(() => {
     if (!ownerUid || !pathKey) return null;
@@ -104,7 +104,7 @@ export const useCollectionData = <T extends DocumentData>(
         if (!active) return;
         // SDK cache entries can form a partial list. Keep the last scoped, server-backed snapshot.
         if (snapshot.metadata.fromCache) return;
-        // Account selection must use the document's ID, even on old profiles with an id field.
+        // Links to editable records must use the actual Firestore document ID.
         const items = snapshot.docs.map((docSnap) => useDocumentId
           ? { ...docSnap.data(), id: docSnap.id }
           : { id: docSnap.id, ...docSnap.data() }
