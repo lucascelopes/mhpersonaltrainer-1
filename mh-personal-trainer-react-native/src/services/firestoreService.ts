@@ -7,7 +7,7 @@ import {
   doc, 
   getDoc, 
   getDocs, 
-  getCountFromServer,
+  getDocsFromServer,
   onSnapshot,
   query, 
   where, 
@@ -22,7 +22,9 @@ import { getFirebaseDb } from './firebase';
 import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
 import { User } from '../types/user';
 import type { UserWorkout } from '../types/workout';
-import { classifyPersonalProfile } from '../utils/profileRole';
+import {
+  classifyPersonalProfile, getDirectoryProfileRole, isEnabledProfileFlag, type DirectoryProfileRole,
+} from '../utils/profileRole';
 import { OnlineEvaluation, PhysicalTestEvaluation } from '../types/evaluation';
 import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './ai';
@@ -90,8 +92,9 @@ export interface AdminUserSummary {
   id: string;
   name: string;
   email: string;
-  role: 'admin' | 'personal' | 'aluno';
+  role: DirectoryProfileRole;
   codigoPersonal?: number | string;
+  acessoSuspenso: boolean;
   createdAt?: Date;
 }
 
@@ -99,7 +102,9 @@ export interface AdminOverview {
   totalUsers: number;
   totalAdmins: number;
   totalPersonals: number;
+  totalAcademies: number;
   totalAlunos: number;
+  users: AdminUserSummary[];
   recentUsers: AdminUserSummary[];
 }
 
@@ -1058,48 +1063,46 @@ export const firestoreService = {
   getAdminOverview,
 };
 
+function readDirectoryDate(value: unknown): Date | undefined {
+  const date = value instanceof Date ? value
+    : typeof value === 'string' ? new Date(value)
+    : value && typeof (value as { toDate?: unknown }).toDate === 'function'
+      ? (value as { toDate(): Date }).toDate() : undefined;
+  return date instanceof Date && Number.isFinite(date.getTime()) ? date : undefined;
+}
+
 async function getAdminOverview(): Promise<AdminOverview> {
-  const db = getFirebaseDb();
-  const usersRef = collection(db, 'users');
-
-  const getCount = async (q: ReturnType<typeof query> | typeof usersRef) => {
-    try {
-      const snapshot = await getCountFromServer(q);
-      return snapshot.data().count || 0;
-    } catch (error) {
-      const fallback = await getDocs(q as any);
-      return fallback.size;
-    }
-  };
-
-  const [totalUsers, totalAdmins, totalPersonals] = await Promise.all([
-    getCount(usersRef),
-    getCount(query(usersRef, where('admin', '==', true))),
-    getCount(query(usersRef, where('professorAccount', '==', true))),
-  ]);
-
-  const totalAlunos = Math.max(0, totalUsers - totalAdmins - totalPersonals);
-
-  const recentQuery = query(usersRef, orderBy('created_time', 'desc'), limit(10));
-  const recentSnapshot = await getDocs(recentQuery);
-  const recentUsers: AdminUserSummary[] = recentSnapshot.docs.map((doc) => {
-    const data = doc.data();
-    const role = data.admin ? 'admin' : data.professorAccount ? 'personal' : 'aluno';
+  const snapshot = await getDocsFromServer(collection(getFirebaseDb(), 'users'));
+  const totals = { admin: 0, academy: 0, personal: 0, aluno: 0 };
+  const users: AdminUserSummary[] = snapshot.docs.map((entry) => {
+    const data = entry.data();
+    const role = getDirectoryProfileRole(data);
+    totals[role] += 1;
+    const email = typeof data.email === 'string' ? data.email : '';
+    const name = [data.displayName, data.display_name, email.split('@')[0]]
+      .find((value): value is string => typeof value === 'string' && Boolean(value.trim()));
     return {
-      id: doc.id,
-      name: data.display_name || 'Usuario',
-      email: data.email || '',
+      id: entry.id,
+      name: name?.trim() || 'Usuário sem nome',
+      email,
       role,
-      codigoPersonal: data.codigoPersonal,
-      createdAt: data.created_time?.toDate(),
+      codigoPersonal: typeof data.codigoPersonal === 'number' || typeof data.codigoPersonal === 'string'
+        ? data.codigoPersonal : undefined,
+      acessoSuspenso: isEnabledProfileFlag(data.acessoSuspenso),
+      createdAt: readDirectoryDate(data.created_time) ?? readDirectoryDate(data.createdTime) ?? readDirectoryDate(data.created_at),
     };
   });
 
+  users.sort((a, b) =>
+    (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0) || a.name.localeCompare(b.name, 'pt-BR')
+  );
   return {
-    totalUsers,
-    totalAdmins,
-    totalPersonals,
-    totalAlunos,
-    recentUsers,
+    totalUsers: users.length,
+    totalAdmins: totals.admin,
+    totalPersonals: totals.personal,
+    totalAcademies: totals.academy,
+    totalAlunos: totals.aluno,
+    users,
+    recentUsers: users.filter((user) => user.createdAt).slice(0, 10),
   };
 }
