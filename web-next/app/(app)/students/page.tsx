@@ -2359,7 +2359,9 @@ export default function StudentsPage() {
   if (isPersonal && !isAdminInstagramMode) {
     return (
       <PersonalStudentsDashboard
-        students={filteredCards.map((student) => ({
+        key={JSON.stringify([user?.uid, searchParams.get('search')])}
+        ownerUid={user?.uid || ''}
+        students={studentCards.map((student) => ({
           id: student.id,
           name: student.name,
           email: student.email,
@@ -2376,8 +2378,7 @@ export default function StudentsPage() {
         inviteLink={inviteLink}
         inviteCount={studentsSummary.total}
         loading={loading}
-        query={query}
-        onQueryChange={setQuery}
+        initialQuery={searchParams.get('search')}
         onCopyLink={() => handleCopyInvite(inviteLink, 'Link copiado!')}
         onCopyMessage={() => handleCopyInvite(inviteMessage, 'Mensagem copiada!')}
         feedback={inviteFeedback}
