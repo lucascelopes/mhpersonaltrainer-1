@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SyntheticEvent } from 'react';
-import { fetchAvailableExercises } from '@/lib/services/workouts';
+import { fetchAvailableExercises, refreshAvailableExercises } from '@/lib/services/workouts';
 import type { Exercise, WorkoutSet } from '@/lib/types/workout';
 import { summarizeWorkoutSets } from '@/lib/workoutSets';
 import { getMHWorkoutPhoto } from '@/lib/workoutPhotos';
@@ -88,6 +88,7 @@ type WorkoutComposerProps = {
   selectedExercises: WorkoutExerciseDraft[];
   onExercisesChange: (exercises: WorkoutExerciseDraft[]) => void;
   onApplyTemplate: (template: WorkoutTemplate) => void;
+  hasWorkoutDraft: boolean;
   initialTemplateId?: string;
 };
 
@@ -95,16 +96,21 @@ export default function WorkoutComposer({
   selectedExercises,
   onExercisesChange,
   onApplyTemplate,
+  hasWorkoutDraft,
   initialTemplateId,
 }: WorkoutComposerProps) {
   const [availableExercises, setAvailableExercises] = useState<Exercise[]>(() => getCachedExerciseCatalog()?.items || []);
   const [loading, setLoading] = useState(() => !getCachedExerciseCatalog());
   const [loadError, setLoadError] = useState('');
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
   const [visibleCount, setVisibleCount] = useState(24);
   const [customName, setCustomName] = useState('');
   const [activeTemplate, setActiveTemplate] = useState(initialTemplateId || '');
+  const [pendingTemplate, setPendingTemplate] = useState<WorkoutTemplate | null>(null);
+  const templateDialog = useRef<HTMLDialogElement>(null);
+  const templateTrigger = useRef<HTMLButtonElement | null>(null);
   const [recentlyAddedId, setRecentlyAddedId] = useState('');
   const selectedCardRefs = useRef(new Map<string, HTMLElement>());
 
@@ -120,16 +126,21 @@ export default function WorkoutComposer({
   useEffect(() => {
     let active = true;
     const unsubscribe = subscribeExerciseCatalog((items) => {
-      if (active) setAvailableExercises(items);
+      if (active) {
+        setAvailableExercises(items);
+        setLoading(false);
+        setLoadError('');
+      }
     });
 
-    fetchAvailableExercises().then((result) => {
+    const load = catalogAttempt ? refreshAvailableExercises : fetchAvailableExercises;
+    void load().then((result) => {
       if (!active) return;
       if (result.error) {
         setLoadError('Não foi possível carregar o catálogo agora. Você ainda pode adicionar exercícios manualmente.');
-        if (!getCachedExerciseCatalog()) setAvailableExercises([]);
       } else {
         setAvailableExercises(result.data || []);
+        setLoadError('');
       }
       setLoading(false);
     });
@@ -138,7 +149,17 @@ export default function WorkoutComposer({
       active = false;
       unsubscribe();
     };
-  }, []);
+  }, [catalogAttempt]);
+
+  useEffect(() => {
+    if (pendingTemplate && !templateDialog.current?.open) templateDialog.current?.showModal();
+  }, [pendingTemplate]);
+
+  const reloadCatalog = () => {
+    setLoadError('');
+    setLoading(!getCachedExerciseCatalog());
+    setCatalogAttempt((previous) => previous + 1);
+  };
 
   const categories = useMemo(
     () => [...new Set(availableExercises.map((exercise) => String(exercise.colecao || '').trim()).filter(Boolean))]
@@ -166,6 +187,11 @@ export default function WorkoutComposer({
     setActiveTemplate(template.id);
     onApplyTemplate(template);
     setRecentlyAddedId(template.exercises[0]?.id || '');
+  };
+
+  const closeTemplateDialog = () => {
+    setPendingTemplate(null);
+    templateTrigger.current?.focus();
   };
 
   const addCatalogExercise = (exercise: Exercise) => {
@@ -276,7 +302,14 @@ export default function WorkoutComposer({
             key={template.id}
             type="button"
             className={`${styles.template} ${activeTemplate === template.id ? styles.templateActive : ''}`}
-            onClick={() => applyTemplate(template)}
+            onClick={(event) => {
+              if (!hasWorkoutDraft) {
+                applyTemplate(template);
+                return;
+              }
+              templateTrigger.current = event.currentTarget;
+              setPendingTemplate(template);
+            }}
             aria-pressed={activeTemplate === template.id}
           >
             <img
@@ -296,12 +329,25 @@ export default function WorkoutComposer({
         ))}
       </div>
 
+      <dialog ref={templateDialog} className={styles.templateDialog} onClose={closeTemplateDialog} aria-labelledby="workout-template-title">
+        <h4 id="workout-template-title">Aplicar {pendingTemplate?.title}?</h4>
+        <p>O modelo substitui o nome, o objetivo, a duração, os dias e os exercícios deste treino. O destino escolhido continua selecionado.</p>
+        <div>
+          <button type="button" className="button secondary" autoFocus onClick={() => templateDialog.current?.close()}>Manter treino</button>
+          <button type="button" className="button primary" onClick={() => {
+            if (!pendingTemplate) return;
+            templateDialog.current?.close();
+            applyTemplate(pendingTemplate);
+          }}>Aplicar modelo</button>
+        </div>
+      </dialog>
+
       <div className={styles.libraryHeader}>
         <div>
           <h4>Ou escolha na biblioteca</h4>
           <p>Busque e adicione exercícios um por um.</p>
         </div>
-        <span>{availableExercises.length} no catálogo</span>
+        {(!loading && !loadError || availableExercises.length > 0) && <span>{availableExercises.length} no catálogo</span>}
       </div>
 
       <div className={styles.filters}>
@@ -343,11 +389,14 @@ export default function WorkoutComposer({
       </div>
 
       <div className={styles.library} aria-live="polite" aria-busy={loading}>
-        {loading ? (
-          <p className={styles.message} role="status">Carregando todos os exercícios…</p>
-        ) : loadError ? (
-          <p className={styles.message} role="status">{loadError}</p>
-        ) : filteredExercises.length ? (
+        {loading && <p className={styles.message} role="status">Buscando exercícios…</p>}
+        {loadError && (
+          <div className={styles.catalogError}>
+            <p className={styles.message} role="status">{loadError}</p>
+            <button type="button" className="button secondary" onClick={reloadCatalog}>Tentar novamente</button>
+          </div>
+        )}
+        {filteredExercises.length ? (
           filteredExercises.slice(0, visibleCount).map((exercise) => {
             const name = exercise.nomeDoTreino || 'Exercício';
             const alreadyAdded = selectedExercises.some((item) =>
@@ -371,14 +420,14 @@ export default function WorkoutComposer({
               </article>
             );
           })
-        ) : (
+        ) : !loading && !loadError && (
           <p className={styles.message}>
             {availableExercises.length ? 'Nenhum exercício encontrado nessa busca.' : 'O catálogo está vazio. Adicione seus exercícios pelo campo acima.'}
           </p>
         )}
       </div>
 
-      {!loading && !loadError && filteredExercises.length > visibleCount && (
+      {filteredExercises.length > visibleCount && (
         <div className={styles.loadActions}>
           <button
             type="button"

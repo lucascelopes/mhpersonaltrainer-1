@@ -53,6 +53,23 @@
   gap: 12px;
 }
 
+.templateDialog {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 20px;
+  border: 1px solid var(--portal-border);
+  border-radius: 16px;
+  background: var(--portal-surface);
+  color: var(--portal-ink);
+}
+
+.templateDialog::backdrop { background: rgb(18 36 54 / 55%); }
+.templateDialog h4 { margin: 0 0 8px; font-size: 1.15rem; }
+.templateDialog p { margin: 0 0 16px; }
+.templateDialog > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.templateDialog button, .catalogError button { min-height: 44px; }
+.catalogError { display: grid; gap: 8px; justify-items: start; }
+
 .templateHeader {
   padding-top: 14px;
   border-top: 1px solid #d4e0ec;

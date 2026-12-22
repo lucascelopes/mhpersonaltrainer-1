@@ -61,21 +61,14 @@ export default function WorkoutCreatePage() {
   const missingStudent = requiresStudent && !selectedStudent;
   const missingAdminTarget = scope === 'user' && isAdmin && !targetUserId.trim();
   const submitDisabled = loading || missingStudent || missingAdminTarget;
+  const hasWorkoutDraft = Boolean(nome.trim() || objetivo.trim() || duracao.trim() || dias.length || selectedExercises.length);
 
   const applyTemplate = (template: WorkoutTemplate) => {
     setNome(template.nome);
     setObjetivo(template.objetivo);
     setDuracao(template.duracao);
     setDias(template.dias.map((day) => day === 'Sáb' ? 'Sab' : day));
-    setSelectedExercises((current) => {
-      const existingNames = new Set(current.map((exercise) =>
-        exercise.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
-      ));
-      const additions = template.exercises.filter((exercise) =>
-        !existingNames.has(exercise.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim())
-      );
-      return [...current, ...additions];
-    });
+    setSelectedExercises(template.exercises);
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -189,7 +182,6 @@ export default function WorkoutCreatePage() {
       breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
     >
       <div className="workout-create">
-        {initialTemplate && <p className="subtle">Base carregada: {initialTemplate.title}. Revise o treino antes de salvar.</p>}
         <div className="workout-create-flow" aria-label="Etapas para criar o treino">
           <span><b>1</b> Defina o destino</span>
           <span><b>2</b> Escolha os exercícios</span>
@@ -386,6 +378,7 @@ export default function WorkoutCreatePage() {
         <div className="workout-create-composer">
           <WorkoutComposer
             selectedExercises={selectedExercises}
+            hasWorkoutDraft={hasWorkoutDraft}
             onExercisesChange={setSelectedExercises}
             onApplyTemplate={applyTemplate}
             initialTemplateId={initialTemplate?.id}
