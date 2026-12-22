@@ -100,6 +100,7 @@ const mapAddressList = (list) => {
 };
 
 const mapSingleAddress = (list) => mapAddressList(list)[0] || { name: "", address: "" };
+const isSeen = (flags) => new Set(flags).has("\\Seen");
 
 async function withImapClient(accountId, handler) {
   const config = resolveEmailConfig(accountId);
@@ -137,7 +138,10 @@ const adminEmailInbox = functions
     return await withImapClient(accountId, async (client) => {
       const lock = await client.getMailboxLock("INBOX");
       try {
-        const uids = await client.search({ all: true });
+        const uids = await client.search({ all: true }, { uid: true });
+        if (!Array.isArray(uids)) {
+          throw new functions.https.HttpsError("unavailable", "Não foi possível consultar a caixa de entrada.");
+        }
         const slice = uids.slice(-limit);
         if (!slice.length) {
           return { items: [] };
@@ -148,11 +152,12 @@ const adminEmailInbox = functions
           envelope: true,
           flags: true,
           internalDate: true,
-        })) {
-          const uid = message.uid || message.seq || 0;
+        }, { uid: true })) {
+          const uid = message.uid;
+          if (!uid) continue;
           const from = mapSingleAddress(message.envelope?.from);
           const subject = message.envelope?.subject || "";
-          const seen = Array.isArray(message.flags) ? message.flags.includes("\\Seen") : false;
+          const seen = isSeen(message.flags);
           const date =
             message.internalDate && typeof message.internalDate.toISOString === "function"
               ? message.internalDate.toISOString()
@@ -179,7 +184,7 @@ const adminEmailMessage = functions
   .https.onCall(async (data, context) => {
     await ensureAdmin(context);
     const uid = Number(data?.uid || 0);
-    if (!uid) {
+    if (!Number.isSafeInteger(uid) || uid <= 0) {
       throw new functions.https.HttpsError("invalid-argument", "UID is required.");
     }
 
@@ -194,7 +199,7 @@ const adminEmailMessage = functions
           flags: true,
           internalDate: true,
           source: true,
-        })) {
+        }, { uid: true })) {
           target = message;
           break;
         }
@@ -222,7 +227,7 @@ const adminEmailMessage = functions
             to,
             cc,
             date,
-            seen: Array.isArray(target.flags) ? target.flags.includes("\\Seen") : false,
+            seen: isSeen(target.flags),
             text: parsed.text || "",
             html,
             messageId: parsed.messageId || "",

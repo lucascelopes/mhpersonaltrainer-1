@@ -259,6 +259,8 @@ A automação de comunicados agora salva as preferências somente após confirma
 
 Em Progresso, as avaliações das coleções atuais passam a atualizar a tela aberta. Os registros legados continuam sendo consultados ao abrir ou atualizar a página. No Chromium a 390 px com Firebase local, aluno, personal e administrador viram a nova avaliação e a variação mudar de +0,5 kg para +1,5 kg. A correção fictícia para 725 kg mostrou o aviso de conferência. A remoção da avaliação restaurou o valor anterior, inclusive no aluno que ficou sem conexão durante a remoção e voltou online. As páginas permaneceram abertas durante todo o fluxo.
 
+Na Central de e-mails, a lista e a leitura passaram a consultar o UID do IMAP, e a contagem usa a marcação de leitura da caixa. Em 390 px, com respostas simuladas, trocar de caixa e mensagem ignorou resultados atrasados. O rascunho reapareceu somente na mensagem correspondente. Uma resposta de envio sem confirmação conservou o conteúdo e a tentativa confirmada usou a conta e o destinatário mostrados. A sessão de aluno recebeu o bloqueio de acesso. IMAP e SMTP reais ficaram fora da validação.
+
 Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite, com contas e dados fictícios. A aplicação usou as regras de Firestore e Storage do repositório.
 
 | Perfil | Fluxo verificado | Resultado |
