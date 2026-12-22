@@ -386,7 +386,8 @@
   font-size: 0.92rem;
 }
 
-.addSeries {
+.addSeries,
+.duplicateSeries {
   min-height: 44px;
   padding: 6px 10px;
   border: 1px solid #c8d8e8;
@@ -399,7 +400,8 @@
   cursor: pointer;
 }
 
-.addSeries:disabled {
+.addSeries:disabled,
+.duplicateSeries:disabled {
   opacity: .6;
   cursor: default;
 }
@@ -412,7 +414,7 @@
 
 .seriesRow {
   display: grid;
-  grid-template-columns: 74px minmax(0, 1fr);
+  grid-template-columns: 64px auto minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -452,7 +454,8 @@
 }
 
 .setCount select:focus-visible,
-.addSeries:focus-visible {
+.addSeries:focus-visible,
+.duplicateSeries:focus-visible {
   outline: 3px solid #3a8fd1;
   outline-offset: 2px;
 }
@@ -574,9 +577,19 @@
   }
 
   .seriesRow {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 7px;
     padding: 9px;
+  }
+
+  .seriesRow .metrics {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .duplicateSeries {
+    grid-column: 2;
+    grid-row: 1;
   }
 
   .seriesNumber {
