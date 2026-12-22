@@ -22,6 +22,7 @@ import {
 import { getFirebaseDb } from './firebase';
 import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
 import { User } from '../types/user';
+import type { UserWorkout } from '../types/workout';
 import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './aiAccess';
 import { clearPersonalStudentsCache, getCachedPersonalStudents } from '../personalStudentsCache';
@@ -260,41 +261,28 @@ async function getUserDocument(uid: string): Promise<User | null> {
   }
 }
 
+export function mapUserWorkoutToTreino(workout: UserWorkout): Treino {
+  return {
+    id: workout.id,
+    nome: workout.nomeDoTreino,
+    tipo: workout.tipoTreino || workout.categoria || 'Treino',
+    categoria: workout.categoria,
+    duracao: typeof workout.duracao === 'string' ? workout.duracao.trim() || undefined : undefined,
+    exercicios: workout.treino.length,
+    concluido: Boolean(workout.lastCompletedAt || workout.concluido),
+    dataCriacao: workout.createdAt || workout.data,
+    diasDaSemana: workout.diasDaSemana || [],
+    lastCompletedAt: workout.lastCompletedAt,
+  };
+}
+
 async function getTreinosDoAluno(uid: string): Promise<Treino[]> {
-  try {
-    const db = getFirebaseDb();
-    const treinosRef = collection(db, 'users', uid, 'createTreinos');
-
-    const sorted = await getDocsFromServer(query(treinosRef, orderBy('dataCriacao', 'desc'), limit(10)));
-    const treinosSnapshot = sorted.empty
-      ? await getDocsFromServer(query(treinosRef, limit(10)))
-      : sorted;
-
-    const treinos: Treino[] = [];
-
-    treinosSnapshot.forEach((doc) => {
-      const data = doc.data();
-      if (data.arquivos === true || data.arquivos === 'true') return;
-      const treinoList = Array.isArray(data.treino) ? data.treino : Array.isArray(data.exercicios) ? data.exercicios : [];
-      treinos.push({
-        id: doc.id,
-        nome: data.nomeDoTreino || data.nomeDotreino || data.nome || 'Treino',
-        tipo: data.tipoTreino || data.categoria || 'Treino',
-        duracao: typeof data.duracao === 'string' ? data.duracao.trim() || undefined : undefined,
-        exercicios: treinoList.length,
-        concluido: data.concluido || false,
-        categoria: data.categoria,
-        dataCriacao: data.dataCriacao?.toDate?.() || data.createdAt?.toDate?.(),
-        diasDaSemana: data.diasDaSemana || [],
-        lastCompletedAt: data.lastCompletedAt?.toDate?.() || (data.lastCompletedAt ? new Date(data.lastCompletedAt) : undefined),
-      });
-    });
-
-    return treinos;
-  } catch (error) {
-    console.error('Error fetching treinos:', error);
-    throw error;
-  }
+  const { refreshUserWorkoutsNow } = await import('./workouts');
+  const result = await refreshUserWorkoutsNow(uid);
+  if (!result.data) throw new Error(result.error || 'Não foi possível consultar os treinos.');
+  return result.data.map(mapUserWorkoutToTreino)
+    .sort((a, b) => (b.dataCriacao?.getTime() || 0) - (a.dataCriacao?.getTime() || 0))
+    .slice(0, 10);
 }
 
 const isValidPersonalCode = (value?: string | number | null) => {

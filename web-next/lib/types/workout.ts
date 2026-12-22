@@ -47,6 +47,9 @@ export interface UserWorkout {
   videoUrls?: string[];
   fotoUrls?: string[];
   arquivos?: boolean;
+  tipoTreino?: string;
+  categoria?: string;
+  concluido?: boolean;
   diasDaSemana?: string[];
   data?: Date;
   lastCompletedAt?: Date;
