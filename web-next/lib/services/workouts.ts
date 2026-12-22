@@ -668,27 +668,39 @@ export async function fetchUserWorkoutById(
 
 export async function createUserWorkout(
   userId: string,
-  workout: Omit<UserWorkout, 'id'>
+  workout: Omit<UserWorkout, 'id'>,
+  workoutId?: string
 ): Promise<QueryResult<UserWorkout>> {
   try {
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
     const { seriesValues, ...fields } = workout;
-    const docRef = doc(workoutsRef);
-    await setDoc(docRef, {
+    const docRef = workoutId ? doc(workoutsRef, workoutId) : doc(workoutsRef);
+    const timestamp = Timestamp.now();
+    const payload = {
       ...fields,
       ...(seriesValues && {
         seriesValues: serializeWorkoutSets(seriesValues),
         exerciseConfigs: serializeNativeWorkoutExercises(docRef.id, workout, seriesValues),
       }),
-      createdAt: Timestamp.now(),
-      updatedAt: Timestamp.now(),
-    });
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const newWorkout: UserWorkout = { id: docRef.id, ...workout, createdAt: timestamp.toDate(), updatedAt: timestamp.toDate() };
+    let savedWorkout = newWorkout;
+    if (workoutId) {
+      // A previous attempt may have committed before its confirmation reached the form.
+      savedWorkout = await runTransaction(db, async (transaction) => {
+        const existing = await transaction.get(docRef);
+        if (existing.exists()) return mapAssignedWorkout(existing.id, existing.data());
+        transaction.set(docRef, payload);
+        return newWorkout;
+      });
+    } else {
+      await setDoc(docRef, payload);
+    }
     invalidateWorkoutLists(userId);
 
-    return {
-      data: { id: docRef.id, ...workout, createdAt: new Date(), updatedAt: new Date() },
-      error: null,
-    };
+    return { data: savedWorkout, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }

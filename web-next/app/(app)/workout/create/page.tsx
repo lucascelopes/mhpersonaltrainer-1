@@ -181,6 +181,13 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
         }
       }
       const targetId = isPersonal ? selectedStudentId : isAdmin ? targetUserId.trim() : user.uid;
+      let workoutId = draft.saveAttempts?.find((attempt) => attempt.targetId === targetId)?.workoutId;
+      if (!workoutId) {
+        workoutId = crypto.randomUUID();
+        const nextDraft = { ...draft, saveAttempts: [...(draft.saveAttempts || []), { targetId, workoutId }] };
+        setDraft(nextDraft);
+        writeWorkoutPlanDraft(draftKey, nextDraft);
+      }
       const result = await createUserWorkout(targetId, {
         nomeDoTreino: nome,
         obsInstrucao: objetivo,
@@ -195,7 +202,7 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
         duracao,
         diasDaSemana: dias,
         arquivos: false,
-      });
+      }, workoutId);
       if (result.error || !result.data) {
         throw new Error(result.error || 'Erro ao criar treino.');
       }
