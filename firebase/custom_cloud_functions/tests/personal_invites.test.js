@@ -146,3 +146,87 @@ test('prepares one usable invitation code for concurrent requests and keeps lega
     await deleteApp(app);
   }
 });
+
+test('counts direct and legacy links once and lets an existing student refresh their invitation code', {
+  skip: !localEmulators && 'Requires local Firestore and Authentication emulators',
+}, async () => {
+  const app = initializeApp({ projectId: 'demo-mhportal-qa' });
+  const db = getFirestore(app);
+  const auth = getAuth(app);
+  const suffix = randomUUID().split('-')[0];
+  const code = Number.parseInt(suffix, 16) + 1;
+  const profile = (name) => db.doc('users/qa-invite-quota-' + name + '-' + suffix);
+  const personal = profile('personal');
+  const direct = profile('direct');
+  const reference = profile('reference');
+  const nested = profile('nested');
+  const path = profile('path');
+  const waiting = profile('waiting');
+  const otherPersonal = profile('other-personal');
+  const fromOtherRoster = profile('other-student');
+  const registeredEmail = 'qa-invite-quota-' + suffix + '@example.test';
+  const refs = [personal, direct, reference, nested, path, waiting, otherPersonal, fromOtherRoster];
+  const student = { accountType: 'aluno' };
+  const claim = (ref) => invites.claimPersonalInvite.run({ code }, { auth: { uid: ref.id } });
+
+  try {
+    await Promise.all([
+      personal.set({ accountType: 'personal', codigoPersonal: code }),
+      direct.set({ ...student, personalAccountId: personal.id }),
+      reference.set({ ...student, codigoPersonal: String(code), personalAccount: personal }),
+      nested.set({ ...student, personalAccount: { id: personal.id }, acessoSuspenso: true }),
+      path.set({ ...student, personalAccount: { path: personal.path } }),
+      waiting.set(student),
+      otherPersonal.set({ accountType: 'personal' }),
+      fromOtherRoster.set({ ...student, codigoPersonal: code, personalAccountId: otherPersonal.id }),
+    ]);
+
+    await assert.rejects(claim(waiting), (error) => error.code === 'resource-exhausted');
+    await assert.rejects(
+      invites.registerStudentWithInvite.run({
+        code, name: 'Aluno de teste', email: registeredEmail, password: randomUUID(),
+      }, {}),
+      (error) => error.code === 'resource-exhausted',
+    );
+    await assert.rejects(auth.getUserByEmail(registeredEmail), (error) => error.code === 'auth/user-not-found');
+    assert.equal((await waiting.get()).data().personalAccountId, undefined);
+
+    // Older teams can already have more than four records after a move from another plan.
+    const legacy = profile('legacy-code');
+    refs.push(legacy);
+    await legacy.set({ ...student, codigoPersonal: code });
+    assert.deepEqual(await claim(direct), { linked: true });
+    assert.equal((await direct.get()).data().codigoPersonal, code);
+    await assert.rejects(claim(waiting), (error) => error.code === 'resource-exhausted');
+
+    await Promise.all([legacy.delete(), path.delete()]);
+    const [claimed, enrolled] = await Promise.allSettled([
+      claim(waiting),
+      invites.registerStudentWithInvite.run({
+        code, name: 'Aluno de teste', email: registeredEmail, password: randomUUID(),
+      }, {}),
+    ]);
+    const invitationResults = [claimed, enrolled];
+    assert.equal(invitationResults.filter((result) => result.status === 'fulfilled').length, 1);
+    assert.equal(invitationResults.find((result) => result.status === 'rejected').reason.code, 'resource-exhausted');
+    assert.equal((await waiting.get()).data().personalAccountId, claimed.status === 'fulfilled' ? personal.id : undefined);
+    if (enrolled.status === 'fulfilled') {
+      const created = await auth.getUserByEmail(registeredEmail);
+      assert.equal((await db.doc('users/' + created.uid).get()).data().personalAccountId, personal.id);
+    } else {
+      await assert.rejects(auth.getUserByEmail(registeredEmail), (error) => error.code === 'auth/user-not-found');
+    }
+    assert.equal((await fromOtherRoster.get()).data().personalAccountId, otherPersonal.id);
+  } finally {
+    const registered = await auth.getUserByEmail(registeredEmail).catch((error) => {
+      if (error.code !== 'auth/user-not-found') throw error;
+      return null;
+    });
+    if (registered) {
+      refs.push(db.doc('users/' + registered.uid));
+      await auth.deleteUser(registered.uid);
+    }
+    await Promise.all(refs.map((ref) => ref.delete()));
+    await deleteApp(app);
+  }
+});
