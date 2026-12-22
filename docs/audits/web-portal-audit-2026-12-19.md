@@ -1,5 +1,22 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Conferência de publicação em 22/12/2026
+
+A revisão [`66ceb5e3`](https://github.com/lucascelopes/mhpersonaltrainer-1/commit/66ceb5e3cb00d5201e5a73a75ca65041f6f5006b) gerou 110 páginas no build completo. O Firebase Hosting local serviu cinco redirecionamentos, 38 respostas HTML e dez arquivos de navegação do Next.js conferidos contra a exportação. O modo de release confirmou as quatro chamadas esperadas no JavaScript e a habilitação do roteiro de avaliação. O canal de prévia `834685ac8df9c984` passou na verificação padrão. O canal oficial continuava na versão `1bc5249e478c81f8`.
+
+| Etapa | Evidência atual | Verificação que falta |
+| --- | --- | --- |
+| Séries, cárdio e avaliações no portal | Os testes integrados da revisão registram criação, edição e leitura em contas fictícias. A revisão mais recente testou também a recuperação de uma gravação interrompida em treino geral e treino para aluno. | Repetir os fluxos com a versão publicada. |
+| Agenda | O pacote completo chama `bookWebAppointment`. O manifesto preserva os 28 índices compostos ativos e os 13 ajustes de campo. Acrescenta somente os índices de Agenda por aluno e data e por personal e data. | Publicar os dois índices, aguardar a ativação e disponibilizar a função antes da validação autenticada do pacote completo. |
+| Assistente, Agenda Fit e planos | O inventário de 86 funções do Firebase ainda não lista `webAssistantReply`, `listAgendaFitProfessionals`, `createWebSubscriptionCheckout` ou `bookWebAppointment`. O catálogo, o Assistente e a cobrança foram exercitados com provedores simulados. | Publicar as funções correspondentes. Para os planos, validar os preços, o portal de cartões e o endpoint Stripe configurado antes de um teste real. |
+| Convite, reativação e acesso a dados | O cadastro pelo convite, a troca de vínculo e a reativação passaram no ambiente isolado. A verificação de publicação encontrou `registerStudentWithInvite` e `claimPersonalInvite` com Node.js 22. A listagem não discrimina a revisão do código dessas funções. | Validar o código publicado, os vínculos, as regras e os clientes em uso. |
+| Aplicativos | A árvore de `mh-personal-trainer-react-native` é idêntica à revisão `c49133e5` usada para gerar os dois pacotes Hermes. | Compilar, instalar e testar em Android e iPhone. Validar as versões das lojas. |
+| Integração no GitHub | O PR #1 está aberto para `codex/deploy-atual`. O PR #2 está aberto como rascunho e usa a branch do PR #1 como base. | Integrar na ordem dos PRs após a revisão. |
+
+No domínio oficial e na prévia, consultas HEAD a `/api/invite/personal`, `/api/mobile-auth/start` e `/api/mobile-auth/consume` retornaram 404. Esses endereços fazem parte do cliente da branch `main`, que tem outro histórico. O inventário contém as três funções associadas, em Node.js 20. As consultas verificam o roteamento HTTP. A autenticação entre o portal e aplicativos instalados permanece pendente.
+
+O inventário contém `stripeWebhook` e `webhookContaVerificada` em Node.js 20. Os dois identificadores apontam para o entry point `stripeWebhook`. A configuração do endpoint que efetivamente recebe os eventos da conta Stripe ainda precisa ser conferida. Há 53 funções remotas fora do código-fonte da revisão. A preparação e a conferência não alteraram o canal oficial, Functions, índices ou regras publicados.
+
 ## Situação da revisão em 21/12/2026
 
 Código do portal verificado nesta rodada a partir de [`8cb13d20`](https://github.com/lucascelopes/mhpersonaltrainer-1/commit/8cb13d20bf506548d9ac902993111aaef9af4d24), na branch [`codex/web-portal-improvements-20261221`](https://github.com/lucascelopes/mhpersonaltrainer-1/tree/codex/web-portal-improvements-20261221). O build de Hosting compilou e gerou 110 entradas estáticas, incluindo os nove destinos das reescritas do Firebase e as telas de login, treinos, avaliações, usuários e assinatura.
