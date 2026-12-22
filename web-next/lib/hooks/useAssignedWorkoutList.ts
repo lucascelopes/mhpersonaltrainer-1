@@ -12,6 +12,7 @@ type ListState = {
 };
 
 const EMPTY_WORKOUTS: UserWorkout[] = [];
+export const WORKOUT_SYNC_TIMEOUT_MS = 8000;
 
 export function useAssignedWorkoutList(viewerId: string, targetId: string, archived = false) {
   const scope = viewerId && targetId ? JSON.stringify([viewerId, targetId, archived]) : '';
@@ -41,19 +42,32 @@ export function useAssignedWorkoutList(viewerId: string, targetId: string, archi
     const setResult = (workouts: UserWorkout[], error: ListState['error']) => {
       if (active) setState({ scope, workouts, error });
     };
-    const unsubscribe = subscribeUserWorkouts(viewerId, targetId, archived, (items, denied) =>
-      setResult(items, denied ? 'access' : null)
-    );
-    const stop = listenToUserWorkouts(viewerId, targetId, archived, (denied) => {
+    let needsRetry = false;
+    const reportUnavailable = (denied: boolean) => {
+      needsRetry = !denied;
       const cached = denied ? null : getCachedUserWorkouts(viewerId, targetId, archived);
-      setResult(cached?.items || [], denied ? 'access' : 'unavailable');
+      setResult(cached?.items ?? EMPTY_WORKOUTS, denied ? 'access' : 'unavailable');
+    };
+    const timeout = window.setTimeout(() => reportUnavailable(false), WORKOUT_SYNC_TIMEOUT_MS);
+    const unsubscribe = subscribeUserWorkouts(viewerId, targetId, archived, (items, denied) => {
+      window.clearTimeout(timeout);
+      needsRetry = false;
+      setResult(items, denied ? 'access' : null);
     });
+    const stop = listenToUserWorkouts(viewerId, targetId, archived, (denied) => {
+      window.clearTimeout(timeout);
+      reportUnavailable(denied);
+    });
+    const reconnect = () => { if (needsRetry) retry(); };
+    window.addEventListener('online', reconnect);
     return () => {
       active = false;
+      window.clearTimeout(timeout);
+      window.removeEventListener('online', reconnect);
       stop();
       unsubscribe();
     };
-  }, [scope, viewerId, targetId, archived, attempt]);
+  }, [scope, viewerId, targetId, archived, attempt, retry]);
 
   const cached = scope ? getCachedUserWorkouts(viewerId, targetId, archived) : null;
   const current = state?.scope === scope ? state : null;
