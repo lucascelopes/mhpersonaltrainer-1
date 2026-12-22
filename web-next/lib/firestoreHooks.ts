@@ -63,6 +63,7 @@ export const useCollectionData = <T extends DocumentData>(
   const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
   const isUserDirectory = pathKey === 'users';
+  const useDocumentId = isUserDirectory || /^users\/[^/]+\/createTreinos$/.test(pathKey);
   const persistedPath = isUserDirectory ? 'users:v2' : pathKey;
   const currentQuery = useMemo(() => {
     if (!ownerUid || !pathKey) return null;
@@ -104,7 +105,7 @@ export const useCollectionData = <T extends DocumentData>(
         // SDK cache entries can form a partial list. Keep the last scoped, server-backed snapshot.
         if (snapshot.metadata.fromCache) return;
         // Account selection must use the document's ID, even on old profiles with an id field.
-        const items = snapshot.docs.map((docSnap) => isUserDirectory
+        const items = snapshot.docs.map((docSnap) => useDocumentId
           ? { ...docSnap.data(), id: docSnap.id }
           : { id: docSnap.id, ...docSnap.data() }
         ) as unknown as T[];
@@ -135,7 +136,7 @@ export const useCollectionData = <T extends DocumentData>(
       active = false;
       unsubscribe();
     };
-  }, [ownerUid, currentQuery, isUserDirectory, persistedPath, constraints.length, revision]);
+  }, [ownerUid, currentQuery, useDocumentId, persistedPath, constraints.length, revision]);
 
   const isCurrentPath = result.ownerUid === ownerUid && (
     currentQuery === null ? result.query === null : result.query !== null && queryEqual(result.query, currentQuery)

@@ -14,8 +14,7 @@
 .summary span { color: #536d81; font-size: .92rem; }
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
 .card { padding: 22px; min-width: 0; }
-.sectionHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.sectionHeading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; margin-bottom: 16px; }
 .textButton { color: #125c85; background: none; border: 0; padding: 8px 2px; font: inherit; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; }
 .textButton:hover { text-decoration: underline; }
 .list { display: grid; }
@@ -30,6 +29,7 @@
 .empty p { margin: 0 0 8px; }
 .emptyCard { padding: 30px; color: #536d81; }
 .error { padding: 12px 16px; border-radius: 12px; background: #fff0ee; color: #972c2c; }
+.error p { margin: 0; }
 .weightValue { color: #153c60; font-size: 2rem; font-weight: 800; }
 .detail { color: #536d81; margin: 6px 0 0; line-height: 1.5; }
 .weightComparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--portal-border, #dae4ec); color: var(--portal-ink, #142e48); }

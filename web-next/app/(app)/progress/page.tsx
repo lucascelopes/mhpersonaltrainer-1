@@ -1,17 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { useAuth } from '@/lib/auth';
-import { formatDate, useUserScope } from '@/lib/firestoreHooks';
+import { formatDate, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { fetchEvaluations, getEvaluationStatusLabel, getEvaluationTypeLabel } from '@/lib/services/evaluations';
-import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
+import { mapAssignedWorkout } from '@/lib/services/workouts';
 import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
-import { getCachedUserWorkouts, invalidateUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedUserWorkouts, invalidateUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { PhysicalEvaluation, OnlineEvaluation, PhysicalTestEvaluation } from '@/lib/types/evaluation';
 import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
@@ -19,74 +19,74 @@ import styles from './page.module.css';
 const accessDenied = (message?: string | null) =>
   Boolean(message && /permission|permissão|insufficient|acesso negado/i.test(message));
 
-function useRecords(ownerUid: string, targetUid: string, includeWorkouts: boolean) {
-  const [loadedTarget, setLoadedTarget] = useState('');
-  const [workouts, setWorkouts] = useState<UserWorkout[]>([]);
-  const [evaluations, setEvaluations] = useState<PhysicalEvaluation[]>([]);
-  const [workoutLoading, setWorkoutLoading] = useState(false);
-  const [evaluationLoading, setEvaluationLoading] = useState(false);
-  const [error, setError] = useState('');
+const activityTime = (item: UserWorkout) =>
+  (item.lastCompletedAt || item.updatedAt || item.createdAt || item.data)?.getTime() || 0;
+
+function useProgressWorkouts(ownerUid: string, targetUid: string) {
+  const snapshot = useCollectionData(['users', targetUid, 'createTreinos']);
+  const denied = Boolean(snapshot.error && 'code' in snapshot.error &&
+    ['permission-denied', 'unauthenticated'].includes(String(snapshot.error.code)));
+  const active = !snapshot.hasSnapshot && !denied ? getCachedUserWorkouts(ownerUid, targetUid, false) : null;
+  const archived = !snapshot.hasSnapshot && !denied ? getCachedUserWorkouts(ownerUid, targetUid, true) : null;
+  const workouts = useMemo(() => snapshot.hasSnapshot
+    ? snapshot.data.map((item) => mapAssignedWorkout(item.id, item))
+    : [...new Map([...(archived?.items || []), ...(active?.items || [])].map((item) => [item.id, item])).values()],
+  [snapshot.hasSnapshot, snapshot.data, active, archived]);
 
   useEffect(() => {
-    if (!ownerUid || !targetUid) {
-      setLoadedTarget('');
-      setWorkouts([]);
-      setEvaluations([]);
-      setWorkoutLoading(false);
-      setEvaluationLoading(false);
-      setError('');
-      return;
-    }
-    let active = true;
-    const cachedWorkouts = includeWorkouts ? getCachedUserWorkouts(ownerUid, targetUid, false) : null;
-    const cachedEvaluations = getCachedMemoryList<PhysicalEvaluation>(ownerUid, `evaluations:${targetUid}`);
-    setLoadedTarget(targetUid);
-    setWorkouts(cachedWorkouts?.items || []);
-    setEvaluations(cachedEvaluations || []);
-    setWorkoutLoading(includeWorkouts && !cachedWorkouts);
-    setEvaluationLoading(!cachedEvaluations);
-    setError('');
-    const unsubscribe = includeWorkouts
-      ? subscribeUserWorkouts(ownerUid, targetUid, false, (items) => { if (active) setWorkouts(items); })
-      : () => {};
-    const addError = (message: string) => setError((previous) => previous ? `${previous} ${message}` : message);
-    if (includeWorkouts) {
-      void refreshUserWorkoutsNow(targetUid, false).then((result) => {
-        if (!active) return;
-        if (result.data) setWorkouts(result.data);
-        if (result.error) {
-          if (accessDenied(result.error)) {
-            invalidateUserWorkouts(ownerUid, targetUid);
-            setWorkouts([]);
-          }
-          addError(result.error);
-        }
-      }).catch(() => {
-        if (active) addError('Não foi possível atualizar os treinos.');
-      }).finally(() => { if (active) setWorkoutLoading(false); });
-    }
-    void fetchEvaluations(targetUid).then((result) => {
-      if (!active) return;
-      if (result.data) {
-        setEvaluations(result.data);
-        rememberMemoryList(ownerUid, `evaluations:${targetUid}`, result.data);
-      }
-      if (result.error) {
-        if (accessDenied(result.error)) {
-          forgetMemoryList(ownerUid, `evaluations:${targetUid}`);
-          setEvaluations([]);
-        }
-        addError(result.error);
-      }
-    }).catch(() => {
-      if (active) addError('Não foi possível atualizar as avaliações.');
-    }).finally(() => { if (active) setEvaluationLoading(false); });
-    return () => { active = false; unsubscribe(); };
-  }, [ownerUid, targetUid, includeWorkouts]);
+    if (denied) invalidateUserWorkouts(ownerUid, targetUid);
+  }, [denied, ownerUid, targetUid]);
 
-  return loadedTarget === targetUid
-    ? { workouts, evaluations, workoutLoading, evaluationLoading, error }
-    : { workouts: [] as UserWorkout[], evaluations: [] as PhysicalEvaluation[], workoutLoading: Boolean(targetUid && includeWorkouts), evaluationLoading: Boolean(targetUid), error: '' };
+  return {
+    workouts,
+    activeKnown: snapshot.hasSnapshot || Boolean(active),
+    historyKnown: snapshot.hasSnapshot || Boolean(active && archived),
+    loading: snapshot.loading,
+    error: Boolean(snapshot.error),
+    refresh: snapshot.refresh,
+  };
+}
+
+type EvaluationState = { scope: string; rows: PhysicalEvaluation[] | null; failed: boolean };
+
+function useProgressEvaluations(ownerUid: string, targetUid: string) {
+  const scope = `evaluations:${targetUid}`;
+  const key = JSON.stringify([ownerUid, targetUid]);
+  const [result, setResult] = useState<EvaluationState | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const refresh = () => setAttempt((value) => value + 1);
+  const current = result?.scope === key ? result : null;
+  const rows = current ? current.rows : getCachedMemoryList<PhysicalEvaluation>(ownerUid, scope);
+
+  useEffect(() => {
+    if (!ownerUid || !targetUid) return;
+    let active = true;
+    const cached = getCachedMemoryList<PhysicalEvaluation>(ownerUid, scope);
+    setResult({ scope: key, rows: cached, failed: false });
+    const fail = (message?: string | null) => {
+      if (!active) return;
+      const denied = accessDenied(message);
+      if (denied) forgetMemoryList(ownerUid, scope);
+      setResult({ scope: key, rows: denied ? null : cached, failed: true });
+    };
+    void fetchEvaluations(targetUid, undefined, { fromServer: true }).then((response) => {
+      if (!active) return;
+      if (response.data) {
+        rememberMemoryList(ownerUid, scope, response.data);
+        setResult({ scope: key, rows: response.data, failed: false });
+      } else {
+        fail(response.error);
+      }
+    }, () => fail());
+    const reconnect = () => setAttempt((value) => value + 1);
+    window.addEventListener('online', reconnect);
+    return () => {
+      active = false;
+      window.removeEventListener('online', reconnect);
+    };
+  }, [ownerUid, targetUid, key, scope, attempt]);
+
+  return { rows: rows || [], loading: rows === null && !current?.failed, error: Boolean(current?.failed), refresh };
 }
 
 function measurement(evaluation: PhysicalEvaluation): number | null {
@@ -166,145 +166,213 @@ function WeightHistory({
   );
 }
 
-function EvaluationList({ evaluations, targetUid, student, loading }: { evaluations: PhysicalEvaluation[]; targetUid: string; student: boolean; loading: boolean }) {
+function ProgressError({ children, retry }: { children: React.ReactNode; retry: () => void }) {
+  return (
+    <div className={styles.error} role="status">
+      <p>{children}</p>
+      <button type="button" className={styles.textButton} onClick={retry}>Tentar novamente</button>
+    </div>
+  );
+}
+
+function EvaluationList({
+  records, targetUid, student, admin,
+}: {
+  records: ReturnType<typeof useProgressEvaluations>;
+  targetUid: string;
+  student: boolean;
+  admin: boolean;
+}) {
   const [showAll, setShowAll] = useState(false);
-  const sorted = [...evaluations].sort((a, b) => b.date.getTime() - a.date.getTime());
+  const sorted = [...records.rows].sort((a, b) => b.date.getTime() - a.date.getTime());
   const visible = showAll ? sorted : sorted.slice(0, 4);
+  const profileHref = `${admin ? '/admin/student/' : '/students/'}${encodeURIComponent(targetUid)}`;
   return (
     <section className={styles.card} aria-labelledby="evaluations-title">
       <div className={styles.sectionHeading}>
-        <div><h2 id="evaluations-title">Avaliações</h2><p>Datas e situação de cada avaliação</p></div>
-        {sorted.length > 4 && <button type="button" className={styles.textButton} onClick={() => setShowAll(!showAll)}>{showAll ? 'Ver menos' : `Ver todas (${sorted.length})`}</button>}
+        <h2 id="evaluations-title">Avaliações</h2>
+        {sorted.length > 4 && (
+          <button type="button" className={styles.textButton} onClick={() => setShowAll(!showAll)}>
+            {showAll ? 'Ver menos' : `Ver todas (${sorted.length})`}
+          </button>
+        )}
       </div>
-      {visible.length ? <div className={styles.list}>{visible.map((item) => (
-        <Link key={`${item.type}-${item.id}`} className={styles.listItem} href={`/evaluations/${item.id}?type=${item.type}${student ? '' : `&studentId=${encodeURIComponent(targetUid)}`}`}>
-          <span><strong>{getEvaluationTypeLabel(item.type)}</strong><small>{formatDate(item.date)}</small></span>
-          <span className={styles.status}>{getEvaluationStatusLabel(item.status)}</span>
-        </Link>
-      ))}</div> : <div className={styles.empty}>
-        <p>{loading ? 'Buscando avaliações…' : 'Ainda não há avaliações registradas.'}</p>
-        {!loading && (student
-          ? <Link href="/chat" className={styles.textButton}>Conversar com personal</Link>
-          : <Link href={`/students/${encodeURIComponent(targetUid)}`} className={styles.textButton}>Abrir ficha do aluno</Link>)}
-      </div>}
+      {records.error && <ProgressError retry={records.refresh}>Não foi possível atualizar as avaliações.</ProgressError>}
+      {visible.length > 0 ? (
+        <div className={styles.list}>
+          {visible.map((item) => (
+            <Link key={`${item.type}-${item.id}`} className={styles.listItem} href={`/evaluations/${encodeURIComponent(item.id)}?type=${item.type}${student ? '' : `&studentId=${encodeURIComponent(targetUid)}`}`}>
+              <span><strong>{getEvaluationTypeLabel(item.type)}</strong><small>{formatDate(item.date)}</small></span>
+              <span className={styles.status}>{getEvaluationStatusLabel(item.status)}</span>
+            </Link>
+          ))}
+        </div>
+      ) : !records.error && (
+        <div className={styles.empty}>
+          {records.loading ? <p role="status">Buscando avaliações…</p> : (
+            <>
+              <p>Ainda não há avaliações registradas.</p>
+              <Link href={student ? '/chat' : profileHref} className={styles.textButton}>
+                {student ? 'Conversar com personal' : 'Abrir ficha do aluno'}
+              </Link>
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }
 
-function StudentProgress() {
-  const router = useRouter();
-  const { user } = useAuth();
-  const { treinos, loading: dashboardLoading, hasLoadedOnce, error: dashboardError, refresh } = useDashboardData();
-  const waitingForDashboard = dashboardLoading && !hasLoadedOnce;
-  const workoutsUnavailable = !hasLoadedOnce && Boolean(dashboardError);
-  const { evaluations, evaluationLoading, error } = useRecords(user?.uid || '', user?.uid || '', false);
-  const practiced = treinos.filter((item) => item.lastCompletedAt);
-  const lastSession = practiced.reduce<Date | null>((latest, item) => {
-    const date = item.lastCompletedAt;
-    return date && (!latest || date > latest) ? date : latest;
-  }, null);
-  const sorted = [...treinos].sort((a, b) => {
-    const aDate = a.lastCompletedAt || a.dataCriacao;
-    const bDate = b.lastCompletedAt || b.dataCriacao;
-    return (bDate?.getTime() || 0) - (aDate?.getTime() || 0);
-  });
-  return <section className={`${styles.progress} student-progress`}>
-    <header className={styles.studentHeader}>
-      <button type="button" className={styles.back} onClick={() => router.back()} aria-label="Voltar">‹</button>
-      <div><h1>Meu progresso</h1><p>Treinos praticados e avaliações</p></div>
-    </header>
-    {(error || dashboardError) && <p role="alert" className={styles.error}>{error || dashboardError}</p>}
-    <div className={styles.summary}>
-      <div><strong>{waitingForDashboard || workoutsUnavailable ? '—' : treinos.length}</strong><span>rotinas disponíveis</span></div>
-      <div><strong>{waitingForDashboard || workoutsUnavailable ? '—' : practiced.length}</strong><span>rotinas já praticadas</span></div>
-      <div><strong>{lastSession ? formatDate(lastSession) : '—'}</strong><span>última execução registrada</span></div>
+function WorkoutRows({
+  items, targetUid, student, history,
+}: {
+  items: UserWorkout[];
+  targetUid: string;
+  student: boolean;
+  history?: boolean;
+}) {
+  return (
+    <div className={styles.list}>
+      {items.map((item) => (
+        <Link className={styles.listItem} key={item.id} href={`/workout/${encodeURIComponent(item.id)}${student ? '' : `?studentId=${encodeURIComponent(targetUid)}`}`}>
+          <span>
+            <strong>{item.nomeDoTreino}</strong>
+            {history && item.arquivos ? <small>Arquivado</small> : <small>{item.treino.length} exercícios</small>}
+          </span>
+          {history && <time className={styles.listMeta} dateTime={item.lastCompletedAt?.toISOString()}>{formatDate(item.lastCompletedAt)}</time>}
+        </Link>
+      ))}
     </div>
-    <div className={styles.grid}>
-      <section className={styles.card} aria-labelledby="workouts-title">
-        <div className={styles.sectionHeading}><div><h2 id="workouts-title">Meus treinos</h2><p>Abra uma rotina para ver os exercícios</p></div><Link className={styles.textButton} href="/workouts">Ver todos</Link></div>
-        {sorted.length ? <div className={styles.list}>{sorted.slice(0, 5).map((item) => <Link className={styles.listItem} key={item.id} href={`/workout/${item.id}`}>
-          <span><strong>{item.nome || 'Treino'}</strong><small>{item.exercicios || 0} exercícios</small></span>
-          <span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span>
-        </Link>)}</div> : (
-          <div className={styles.empty}>
-            {workoutsUnavailable ? (
-              <button type="button" className={styles.textButton} onClick={() => void refresh()}>Tentar atualizar treinos</button>
-            ) : (
-              <>
-                <p>{waitingForDashboard ? 'Buscando treinos…' : 'Ainda não há treinos disponíveis.'}</p>
-                {!waitingForDashboard && <Link href="/chat" className={styles.textButton}>Falar com personal</Link>}
-              </>
-            )}
-          </div>
-        )}
-      </section>
-      <EvaluationList evaluations={evaluations} targetUid={user?.uid || ''} student loading={evaluationLoading} />
-      <WeightHistory evaluations={evaluations} targetUid={user?.uid || ''} student />
-    </div>
-  </section>;
+  );
 }
 
-function PersonalProgress() {
-  const { user, role } = useAuth();
-  const { userId: adminUserId } = useUserScope();
-  const { alunos, loading: rosterLoading, hasLoadedOnce, error: rosterError } = useDashboardData();
-  const [requestedId, setRequestedId] = useState('');
-  const [urlReady, setUrlReady] = useState(false);
+function ProgressDetails({ ownerUid, targetUid, student = false, admin = false }: {
+  ownerUid: string;
+  targetUid: string;
+  student?: boolean;
+  admin?: boolean;
+}) {
+  const records = useProgressWorkouts(ownerUid, targetUid);
+  const evaluations = useProgressEvaluations(ownerUid, targetUid);
+  const [showHistory, setShowHistory] = useState(false);
+  const workoutQuery = student ? '' : `?studentId=${encodeURIComponent(targetUid)}`;
+  const active = records.workouts.filter((item) => !item.arquivos).sort((a, b) => activityTime(b) - activityTime(a));
+  const practiced = records.workouts
+    .filter((item) => Number.isFinite(item.lastCompletedAt?.getTime()))
+    .sort((a, b) => b.lastCompletedAt!.getTime() - a.lastCompletedAt!.getTime());
+  const lastSession = practiced[0]?.lastCompletedAt;
+
+  return (
+    <>
+      {records.error && <ProgressError retry={records.refresh}>Não foi possível atualizar os treinos.</ProgressError>}
+      <div className={styles.summary}>
+        <div><strong>{records.activeKnown ? active.length : '—'}</strong><span>rotinas ativas</span></div>
+        <div><strong>{records.historyKnown ? practiced.length : '—'}</strong><span>rotinas já praticadas</span></div>
+        <div><strong>{lastSession ? formatDate(lastSession) : '—'}</strong><span>última execução registrada</span></div>
+      </div>
+      <div className={styles.grid}>
+        <section className={styles.card} aria-labelledby="progress-history-title">
+          <div className={styles.sectionHeading}>
+            <div><h2 id="progress-history-title">Histórico de treinos</h2><p>Última execução de cada rotina</p></div>
+            {practiced.length > 5 && (
+              <button type="button" className={styles.textButton} onClick={() => setShowHistory(!showHistory)}>
+                {showHistory ? 'Ver menos' : `Ver todos (${practiced.length})`}
+              </button>
+            )}
+          </div>
+          {practiced.length > 0 ? (
+            <WorkoutRows items={showHistory ? practiced : practiced.slice(0, 5)} targetUid={targetUid} student={student} history />
+          ) : records.historyKnown ? (
+            <p className={styles.empty}>Nenhuma execução registrada.</p>
+          ) : records.loading && <p className={styles.empty} role="status">Buscando o histórico…</p>}
+        </section>
+        <section className={styles.card} aria-labelledby="workouts-title">
+          <div className={styles.sectionHeading}>
+            <h2 id="workouts-title">Treinos ativos</h2>
+            <Link className={styles.textButton} href={`/workouts${workoutQuery}`}>{student ? 'Ver todos' : 'Gerenciar'}</Link>
+          </div>
+          {active.length > 0 ? (
+            <WorkoutRows items={active.slice(0, 5)} targetUid={targetUid} student={student} />
+          ) : records.activeKnown ? (
+            <div className={styles.empty}>
+              <p>Nenhum treino ativo.</p>
+              <Link className={styles.textButton} href={student ? '/chat' : `/workout/create${workoutQuery}`}>
+                {student ? 'Falar com personal' : 'Criar treino'}
+              </Link>
+            </div>
+          ) : records.loading && <p className={styles.empty} role="status">Buscando treinos…</p>}
+        </section>
+        <EvaluationList records={evaluations} targetUid={targetUid} student={student} admin={admin} />
+        <WeightHistory evaluations={evaluations.rows} targetUid={targetUid} student={student} />
+      </div>
+    </>
+  );
+}
+
+function StudentProgress({ userId }: { userId: string }) {
+  const router = useRouter();
+  return (
+    <section className={`${styles.progress} student-progress`}>
+      <header className={styles.studentHeader}>
+        <button type="button" className={styles.back} onClick={() => router.back()} aria-label="Voltar">‹</button>
+        <h1>Meu progresso</h1>
+      </header>
+      <ProgressDetails key={userId} ownerUid={userId} targetUid={userId} student />
+    </section>
+  );
+}
+
+function PersonalProgress({ userId, admin }: { userId: string; admin: boolean }) {
+  const { userId: adminUserId, setUserId: setAdminUserId } = useUserScope();
+  const { alunos, loading: rosterLoading, hasLoadedOnce, error: rosterError, refresh } = useDashboardData();
+  const params = useSearchParams();
+  const requestedId = params.get('studentId')?.trim() || '';
+  const [appliedId, setAppliedId] = useState('');
+  const validRequestedId = requestedId && !requestedId.includes('/') && requestedId !== '.' && requestedId !== '..';
+  const selected = requestedId
+    ? alunos.find((item) => item.uid === requestedId || item.id === requestedId)
+    : alunos[0];
+  const targetUid = admin ? validRequestedId && appliedId !== requestedId ? '' : adminUserId : selected?.uid || '';
+  const loadingRoster = rosterLoading && !hasLoadedOnce;
+
   useEffect(() => {
-    setRequestedId(new URLSearchParams(window.location.search).get('studentId') || '');
-    setUrlReady(true);
-  }, []);
-  const selected = role === 'admin' || !urlReady ? null : alunos.find((item) => item.uid === requestedId || item.id === requestedId) || alunos[0];
-  const targetUid = role === 'admin' ? adminUserId : selected?.uid || '';
-  const { workouts, evaluations, workoutLoading, evaluationLoading, error } = useRecords(user?.uid || '', targetUid, true);
-  const waitingForRecords = workoutLoading && !workouts.length;
-  const practiced = workouts.filter((item) => item.lastCompletedAt);
-  const lastSession = practiced.reduce<Date | null>((latest, item) => {
-    const date = item.lastCompletedAt;
-    return date && (!latest || date > latest) ? date : latest;
-  }, null);
-  const sorted = [...workouts].sort((a, b) => {
-    const aDate = a.lastCompletedAt || a.updatedAt || a.createdAt;
-    const bDate = b.lastCompletedAt || b.updatedAt || b.createdAt;
-    return (bDate?.getTime() || 0) - (aDate?.getTime() || 0);
-  });
-  const [showAll, setShowAll] = useState(false);
-  return <PageShell title="Progresso" description="Treinos praticados, avaliações e medidas do aluno.">
-    <div className={styles.progress}>
-      <section className={styles.selectorCard}>
-        <div><h2>Aluno acompanhado</h2><p>Escolha um aluno para ver os dados dele.</p></div>
-        {role === 'admin' ? <UserScopePicker /> : <label className={styles.selectLabel}>Aluno
-          <select value={selected?.uid || ''} onChange={(event) => {
-            setRequestedId(event.target.value);
-            window.history.replaceState(null, '', `/progress?studentId=${encodeURIComponent(event.target.value)}`);
-          }} disabled={!alunos.length}>
-            {!alunos.length && <option value="">{rosterLoading && !hasLoadedOnce ? 'Buscando alunos…' : 'Nenhum aluno vinculado'}</option>}
-            {alunos.map((item) => <option key={item.uid} value={item.uid}>{item.nome || item.email || 'Aluno'}</option>)}
-          </select>
-        </label>}
-      </section>
-      {rosterError && <p role="alert" className={styles.error}>{rosterError}</p>}
-      {error && <p role="alert" className={styles.error}>{error}</p>}
-      {!targetUid ? <div className={styles.emptyCard}>{!urlReady || (rosterLoading && !hasLoadedOnce) ? 'Buscando alunos vinculados…' : 'Nenhum aluno selecionado. Vincule ou selecione um aluno para acompanhar o progresso.'}</div> : <>
-        <div className={styles.summary}>
-          <div><strong>{waitingForRecords ? '—' : workouts.length}</strong><span>rotinas ativas</span></div>
-          <div><strong>{waitingForRecords ? '—' : practiced.length}</strong><span>rotinas com execução registrada</span></div>
-          <div><strong>{lastSession ? formatDate(lastSession) : '—'}</strong><span>última execução registrada</span></div>
-        </div>
-        <div className={styles.grid}>
-          <section className={styles.card} aria-labelledby="workouts-title">
-            <div className={styles.sectionHeading}><div><h2 id="workouts-title">Treinos de {selected?.nome || 'aluno'}</h2><p>Rotinas ativas e último uso registrado</p></div><div className={styles.actions}><Link href={`/workouts?studentId=${encodeURIComponent(targetUid)}`} className={styles.textButton}>Gerenciar</Link>{sorted.length > 4 && <button type="button" className={styles.textButton} onClick={() => setShowAll(!showAll)}>{showAll ? 'Ver menos' : 'Ver todos'}</button>}</div></div>
-            {sorted.length ? <div className={styles.list}>{(showAll ? sorted : sorted.slice(0, 4)).map((item) => <Link className={styles.listItem} key={item.id} href={`/workout/${item.id}?studentId=${encodeURIComponent(targetUid)}`}><span><strong>{item.nomeDoTreino || 'Treino'}</strong><small>{item.treino?.length || 0} exercícios</small></span><span className={styles.listMeta}>{item.lastCompletedAt ? <>Praticado<small>{formatDate(item.lastCompletedAt)}</small></> : 'Sem execução registrada'}</span></Link>)}</div> : <div className={styles.empty}><p>{workoutLoading ? 'Buscando treinos…' : 'Nenhum treino ativo para este aluno.'}</p>{!workoutLoading && <Link href={`/workout/create?studentId=${encodeURIComponent(targetUid)}`} className={styles.textButton}>Criar treino</Link>}</div>}
+    if (admin && validRequestedId) {
+      setAdminUserId(requestedId);
+      setAppliedId(requestedId);
+    }
+  }, [admin, requestedId, validRequestedId, setAdminUserId]);
+
+  return (
+    <PageShell title="Progresso">
+      <div className={styles.progress}>
+        {admin ? <UserScopePicker /> : (
+          <section className={styles.selectorCard}>
+              <div className={styles.selectLabel}>
+                <label htmlFor="progress-student">Aluno</label>
+                <select id="progress-student" value={selected?.uid || ''} onChange={(event) => {
+                  window.history.replaceState(null, '', `/progress?studentId=${encodeURIComponent(event.target.value)}`);
+                }} disabled={!alunos.length}>
+                  {!selected && <option value="" disabled>{loadingRoster ? 'Buscando alunos…' : 'Selecione um aluno'}</option>}
+                  {alunos.map((item) => <option key={item.uid} value={item.uid}>{item.nome || item.email || 'Aluno'}</option>)}
+                </select>
+              </div>
+              {!targetUid && !loadingRoster && !rosterError && <p>{requestedId ? 'Esse cadastro não está entre os seus alunos vinculados.' : 'Nenhum aluno vinculado.'}</p>}
           </section>
-          <EvaluationList evaluations={evaluations} targetUid={targetUid} student={false} loading={evaluationLoading} />
-          <WeightHistory evaluations={evaluations} targetUid={targetUid} />
-        </div>
-      </>}
-    </div>
-  </PageShell>;
+        )}
+        {!admin && rosterError && <ProgressError retry={() => void refresh()}>Não foi possível atualizar a lista de alunos.</ProgressError>}
+        {targetUid && <ProgressDetails key={JSON.stringify([userId, targetUid])} ownerUid={userId} targetUid={targetUid} admin={admin} />}
+      </div>
+    </PageShell>
+  );
 }
 
 export default function ProgressPage() {
-  const { role } = useAuth();
-  return role === 'aluno' ? <StudentProgress /> : <PersonalProgress />;
+  const { user, role } = useAuth();
+  if (!user?.uid || !role) return null;
+  if (role === 'aluno') return <StudentProgress userId={user.uid} />;
+  return (
+    <Suspense fallback={<PageShell title="Progresso" />}>
+      <PersonalProgress key={user.uid} userId={user.uid} admin={role === 'admin'} />
+    </Suspense>
+  );
 }
