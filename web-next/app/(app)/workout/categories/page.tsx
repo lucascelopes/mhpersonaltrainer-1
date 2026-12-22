@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Barbell } from '@phosphor-icons/react';
 import { useAuth } from '@/lib/auth';
 import PageShell from '@/components/PageShell';
-import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
+import { getCachedExerciseCatalog, getExerciseLibraryFilters, rememberExerciseLibraryFilters, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import { refreshAvailableExercises } from '@/lib/services/workouts';
 import type { Exercise } from '@/lib/types/workout';
 import styles from './page.module.css';
@@ -14,14 +14,18 @@ const pageSize = 24;
 const searchKey = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pt-BR').trim();
 
 export default function WorkoutCategoriesPage() {
-  const { role } = useAuth();
+  const { role, user } = useAuth();
+  const uid = user?.uid || '';
   const canUseTemplates = role === 'personal' || role === 'professor' || role === 'admin';
   const [snapshot, setSnapshot] = useState(getCachedExerciseCatalog);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('');
-  const [visible, setVisible] = useState(pageSize);
+  const [previousFilters] = useState(() => getExerciseLibraryFilters(uid));
+  const [search, setSearch] = useState(previousFilters?.search || '');
+  const [category, setCategory] = useState(previousFilters?.category || '');
+  const [visible, setVisible] = useState(previousFilters?.visible || pageSize);
+
+  useEffect(() => rememberExerciseLibraryFilters(uid, { search, category, visible }), [uid, search, category, visible]);
 
   useEffect(() => {
     let active = true;

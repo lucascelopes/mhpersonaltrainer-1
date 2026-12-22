@@ -6,3 +6,4 @@
 .exercise-detail dl { display: grid; gap: 10px; }
 .exercise-detail dt { color: var(--portal-muted); font-size: .9rem; }
 .exercise-detail dd { font-weight: 700; }
+.exercise-detail-video { width: 100%; max-width: 640px; aspect-ratio: 16 / 9; background: var(--portal-surface-alt); border-radius: 12px; }

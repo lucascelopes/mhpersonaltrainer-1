@@ -512,6 +512,24 @@ export async function fetchAvailableExercises(category?: string): Promise<QueryR
 
 type ExerciseDetail = Exercise & { nomeOriginal?: string; treinosNoLIst?: string };
 
+export function mapExerciseDetail(id: string, data: DocumentData): ExerciseDetail {
+  return {
+    id,
+    nomeOriginal: typeof data.nomeDoTreino === 'string' ? data.nomeDoTreino : undefined,
+    treinosNoLIst: typeof data.treinosNoLIst === 'string' ? data.treinosNoLIst : undefined,
+    nomeDoTreino: data.treinosNoLIst || data.nomeDoTreino || 'Exercício',
+    colecao: data.colecao || 'geral',
+    videoUrl: data.videoUrl,
+    videoUrl1080: data.videoUrl1080,
+    videoUrl720: data.videoUrl720,
+    fotoDoTreino: data.fotoDoTreino,
+    seriesRep: data.seriesRep,
+    carga: data.carga,
+    intervalo: data.intervalo,
+    adicionados: data.Adicionados,
+  };
+}
+
 export async function fetchExerciseById(exerciseId: string): Promise<QueryResult<ExerciseDetail>> {
   try {
     const ref = doc(db, 'treinors', exerciseId);
@@ -519,23 +537,7 @@ export async function fetchExerciseById(exerciseId: string): Promise<QueryResult
     if (!snapshot.exists()) {
       return { data: null, error: 'Exercício não encontrado' };
     }
-    const data = snapshot.data();
-    const exercise: ExerciseDetail = {
-      id: snapshot.id,
-      nomeOriginal: typeof data.nomeDoTreino === 'string' ? data.nomeDoTreino : undefined,
-      treinosNoLIst: typeof data.treinosNoLIst === 'string' ? data.treinosNoLIst : undefined,
-      nomeDoTreino: data.treinosNoLIst || data.nomeDoTreino || 'Exercício',
-      colecao: data.colecao || 'geral',
-      videoUrl: data.videoUrl,
-      videoUrl1080: data.videoUrl1080,
-      videoUrl720: data.videoUrl720,
-      fotoDoTreino: data.fotoDoTreino,
-      seriesRep: data.seriesRep,
-      carga: data.carga,
-      intervalo: data.intervalo,
-      adicionados: data.Adicionados,
-    };
-    return { data: exercise, error: null };
+    return { data: mapExerciseDetail(snapshot.id, snapshot.data()), error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }
