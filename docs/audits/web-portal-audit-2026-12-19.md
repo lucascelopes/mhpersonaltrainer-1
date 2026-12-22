@@ -2,7 +2,7 @@
 
 ## Situação da revisão em 21/12/2026
 
-Código do portal verificado nesta rodada em [`86518259`](https://github.com/lucascelopes/mhpersonaltrainer-1/commit/86518259af87687b6e724d11f14cfac5da2fb2b4), na branch [`codex/web-portal-improvements-20261221`](https://github.com/lucascelopes/mhpersonaltrainer-1/tree/codex/web-portal-improvements-20261221). O build de Hosting compilou e gerou 110 entradas estáticas. A exportação contém 106 arquivos HTML, incluindo os nove destinos das reescritas do Firebase e as telas de login, treinos, avaliações, usuários e assinatura.
+Código do portal verificado nesta rodada a partir de [`8cb13d20`](https://github.com/lucascelopes/mhpersonaltrainer-1/commit/8cb13d20bf506548d9ac902993111aaef9af4d24), na branch [`codex/web-portal-improvements-20261221`](https://github.com/lucascelopes/mhpersonaltrainer-1/tree/codex/web-portal-improvements-20261221). O build de Hosting compilou e gerou 110 entradas estáticas, incluindo os nove destinos das reescritas do Firebase e as telas de login, treinos, avaliações, usuários e assinatura.
 
 | Perfil | Fluxos verificados na revisão |
 | --- | --- |
@@ -24,6 +24,19 @@ As evidências por fluxo, incluindo as limitações e os dados de teste, estão 
 - **Acesso em produção.** A revisão contém verificações de papel, vínculo e titularidade. Os testes no Firebase local cobrem operações legítimas dos três perfis. O comportamento dos clientes e das regras efetivamente publicados continua sendo uma verificação separada.
 
 ### Preparação da próxima publicação web
+
+Na última conferência do portal público, `/login`, `/login-aluno`, `/schedule/create`, `/workouts`, `/feedbacks` e `/workout/archived` responderam com HTTP 200. O JavaScript do login e da criação de horários ainda continha os textos antigos, e `/me` retornou 404. O Firebase confirmou que o canal `live` foi atualizado em 19/12/2026 às 14h39 UTC. O inventário de produção continuou sem `webAssistantReply`, `listAgendaFitProfessionals` e `createWebSubscriptionCheckout`. A presença de `stripeWebhook` foi confirmada pelo nome.
+
+#### Conferência da exportação antes de publicar
+
+Execute a partir da raiz do repositório, com a configuração pública do projeto e o Firebase CLI instalado.
+
+```powershell
+npm.cmd --prefix web-next run build:hosting
+firebase.cmd emulators:exec --only hosting --project demo-mhportal-release-verification 'npm --prefix web-next run verify:hosting'
+```
+
+O comando confere cinco casos de redirecionamento, 27 respostas HTML, o JavaScript servido na rota de login e os marcadores do projeto Firebase e da configuração pública de IA. As respostas HTML e o arquivo JavaScript são comparados à exportação local. A verificação cobre a entrega estática. Os cenários autenticados e os serviços externos têm evidências separadas neste relatório.
 
 - O GitHub confirmou que `main` em `768ce77f` e a branch da revisão web têm históricos sem ancestral comum. O último commit da `main` também contém alterações de monitoramento, presença, autenticação e aplicativos. A revisão web parte de `codex/deploy-atual` em `572ccee4`. A branch histórica `codex/web-production-20261215` acrescentava apenas o redirecionamento temporário de `/me` nessa base. A revisão incorporou esse redirecionamento sem integrar os históricos.
 - Nas duas URLs públicas consultadas, `/me` respondeu com 404. No emulador de Hosting, os quatro redirecionamentos de endereço exato foram validados com as regras atualizadas. O teste confirmou o 302 de `/me`, a preservação da consulta na URL e os 301 de `/funcionalidades`, `/planos` e `/sobre`. As nove reescritas dinâmicas serviram seus arquivos de destino e as rotas fixas de criação de treino e horário abriram seus próprios arquivos HTML.
