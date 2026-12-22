@@ -471,7 +471,8 @@ async function getAlunosDoPersonal(uid: string, options?: {
 async function listenToAlunosDoPersonal(
   uid: string,
   callback: (alunos: Aluno[]) => void,
-  onError?: (error: unknown) => void
+  onError?: (error: unknown) => void,
+  onLinkedStudents?: (students: Aluno[]) => void,
 ): Promise<() => void> {
   const db = getFirebaseDb();
 
@@ -497,7 +498,12 @@ async function listenToAlunosDoPersonal(
     }
     isReloading = true;
     try {
-      const alunos = await getAlunosDoPersonal(uid, { throwOnError: true });
+      const alunos = await getAlunosDoPersonal(uid, {
+        throwOnError: true,
+        onLinkedStudents: onLinkedStudents ? (students) => {
+          if (active) onLinkedStudents(students);
+        } : undefined,
+      });
       if (active && !needsReload) callback(alunos);
     } catch (error) {
       handleError(error);

@@ -474,6 +474,8 @@ A tela de indisponibilidade do perfil passou a repetir a consulta ao Firebase na
 
 Alunos cujo cadastro contém um código de personal sem vínculo confirmado podem consultar esse convite pelo Início ou por Vínculo com personal. Em Chromium a 390 px, a conta fictícia abriu o convite sem digitar o código e viu o nome do personal antes de confirmar. O teste também adicionou um treino ativo durante a sessão e conferiu que o atalho continuava disponível no cartão do personal. O vínculo só foi gravado no Firebase local depois da confirmação pelo aluno. O treino permaneceu no Início e o personal abriu a ficha pelo cadastro.
 
+Os seletores profissionais que usam o cadastro compartilhado de alunos passaram a acompanhar as alterações confirmadas pelo Firebase. Em Chromium a 390 px, Criar treino, Arquivados, Cárdio e Enviar documento permaneceram abertos enquanto o aluno fictício confirmou o convite na própria sessão. A ficha de treino arquivado e a rotina de cárdio apareceram sem recarga, o nome do treino já digitado permaneceu no formulário e o aluno apareceu no seletor de documentos. Ao remover o vínculo de teste no Firebase local, o seletor de documentos retirou o aluno na aba aberta. O teste não enviou arquivos nem gravou o rascunho de treino.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local
