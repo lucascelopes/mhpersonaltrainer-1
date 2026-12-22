@@ -21,6 +21,7 @@ import {
 import { getFirebaseDb } from './firebase';
 import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
 import { User } from '../types/user';
+import { classifyPersonalProfile } from '../utils/profileRole';
 import { OnlineEvaluation, PhysicalTestEvaluation } from '../types/evaluation';
 import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './ai';
@@ -219,14 +220,14 @@ async function getUserDocument(uid: string): Promise<User | null> {
       genero: data.genero,
       createdTime: data.created_time?.toDate() || new Date(),
       lastActiveTime: data.last_active_time?.toDate(),
-      professorAccount: toBool(data.professorAccount),
+      professorAccount: classifyPersonalProfile(data) === 'personal',
       admin: toBool(data.admin),
       assinatura: toBool(data.assinatura),
       tipoDeAssinatura: data.tipoDeAssinatura,
       planoChatGPT: toBool(data.planoChatGPT),
       acessoSuspenso: toBool(data.acessoSuspenso),
       codigoPersonal: data.codigoPersonal,
-      personalAccountId: data.personalAccount?.id,
+      personalAccountId: data.personalAccountId || data.personalAccount?.id,
       nameDoSeuPersonal: data.nameDoSeuPersonal,
       objetivoNoApp: data.objetivoNoApp,
       experiencia: data.expericencia,

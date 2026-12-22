@@ -18,6 +18,7 @@ import { ensurePersonalIdentity } from '../services/personalInvite';
 import { notifyUserLoginSecurityAlert } from '../services/notificationCenter';
 import { useAuthStore } from '../store/authStore';
 import { User } from '../types/user';
+import { classifyPersonalProfile } from '../utils/profileRole';
 
 const toBool = (value: any) => value === true || value === 'true' || value === 1;
 
@@ -32,20 +33,21 @@ const normalizePersonalCodeValue = (value: any): number | null => {
 const resolvePersonalIdentity = async (
   db: any,
   uid: string,
-  fallback?: { codigoPersonal?: string | number | null; professorAccount?: boolean | string | number | null; accountType?: string; personalAccountId?: string; personalAccount?: unknown; nameDoSeuPersonal?: string }
+  profile: Record<string, unknown>
 ): Promise<{
   code: number | null;
   isPersonal: boolean;
   shouldSyncCode: boolean;
   shouldSyncProfessorFlag: boolean;
 }> => {
-  const fallbackCode = normalizePersonalCodeValue(fallback?.codigoPersonal);
-  const fallbackProfessorAccount = toBool(fallback?.professorAccount);
-  const accountTypePersonal = String(fallback?.accountType || '').trim().toLowerCase() === 'personal';
+  const fallbackCode = normalizePersonalCodeValue(profile.codigoPersonal);
+  const profileKind = classifyPersonalProfile(profile);
+  if (profileKind === 'aluno') {
+    return { code: fallbackCode, isPersonal: false, shouldSyncCode: false, shouldSyncProfessorFlag: false };
+  }
+
   let resolvedCode = fallbackCode;
-  const belongsToStudent = fallback?.accountType === 'aluno' ||
-    !!fallback?.personalAccountId || !!fallback?.personalAccount || !!fallback?.nameDoSeuPersonal;
-  let resolvedProfessorAccount = (fallbackProfessorAccount || accountTypePersonal) && !belongsToStudent;
+  let resolvedProfessorAccount = profileKind === 'personal';
 
   try {
     const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
@@ -54,7 +56,7 @@ const resolvePersonalIdentity = async (
       const personalCode = normalizePersonalCodeValue(
         personalSnapshot.docs[0].data().codigoPersonal
       );
-      if (!belongsToStudent && resolvedProfessorAccount && personalCode !== null) {
+      if (resolvedProfessorAccount && personalCode !== null) {
         resolvedCode = personalCode;
       }
     }
@@ -64,7 +66,7 @@ const resolvePersonalIdentity = async (
       query(professorAccountRef, where('uid', '==', uid), limit(1))
     );
     if (!professorSnapshot.empty) {
-      if (!belongsToStudent) resolvedProfessorAccount = true;
+      resolvedProfessorAccount = true;
       const professorCode = normalizePersonalCodeValue(
         professorSnapshot.docs[0].data().codigoPersonal
       );
@@ -80,7 +82,7 @@ const resolvePersonalIdentity = async (
     code: resolvedCode,
     isPersonal: resolvedProfessorAccount,
     shouldSyncCode: resolvedProfessorAccount && resolvedCode !== null && resolvedCode !== fallbackCode,
-    shouldSyncProfessorFlag: !accountTypePersonal && resolvedProfessorAccount !== fallbackProfessorAccount,
+    shouldSyncProfessorFlag: profileKind === 'legacy' && resolvedProfessorAccount,
   };
 };
 
@@ -164,20 +166,15 @@ export function useAuth() {
   const { auth, db } = initializeFirebase();
 
   const fetchUserData = async (uid: string) => {
+    const current = () => auth.currentUser?.uid === uid;
     try {
       const userDoc = await getDoc(doc(db, 'users', uid));
+      if (!current()) return;
       if (userDoc.exists()) {
         const data = userDoc.data();
         const authUser = auth.currentUser;
-        const resolvedPersonalIdentity = await resolvePersonalIdentity(db, uid, {
-          codigoPersonal: data.codigoPersonal,
-          professorAccount: data.accountType === 'aluno' || data.personalAccountId || data.personalAccount
-            || data.nameDoSeuPersonal ? false : data.professorAccount,
-          accountType: data.accountType,
-          personalAccountId: data.personalAccountId,
-          personalAccount: data.personalAccount,
-          nameDoSeuPersonal: data.nameDoSeuPersonal,
-        });
+        const resolvedPersonalIdentity = await resolvePersonalIdentity(db, uid, data);
+        if (!current()) return;
         const resolvedPersonalCode =
           resolvedPersonalIdentity.code !== null
             ? resolvedPersonalIdentity.code
@@ -277,7 +274,7 @@ export function useAuth() {
           treinos: data.treinos || [],
           rotinaDeTreino: data.rotinaDeTreino || [],
         };
-        setUser(userData);
+        if (current()) setUser(userData);
         await updateDoc(doc(db, 'users', uid), {
           last_active_time: serverTimestamp(),
         });
@@ -285,6 +282,7 @@ export function useAuth() {
         setUser(null);
       }
     } catch (error) {
+      if (!current()) return;
       console.error('Error fetching user data:', error);
       setUser(null);
     }
@@ -366,15 +364,7 @@ export function useAuth() {
       }
       
       const userData = userDoc.data();
-      const identity = await resolvePersonalIdentity(db, result.user.uid, {
-        professorAccount: userData.accountType === 'aluno' || userData.personalAccountId || userData.personalAccount || userData.nameDoSeuPersonal
-          ? false : userData.professorAccount,
-        codigoPersonal: userData.codigoPersonal,
-        accountType: userData.accountType,
-        personalAccountId: userData.personalAccountId,
-        personalAccount: userData.personalAccount,
-        nameDoSeuPersonal: userData.nameDoSeuPersonal,
-      });
+      const identity = await resolvePersonalIdentity(db, result.user.uid, userData);
       if (!identity.isPersonal) {
         await signOut(auth);
         setLoading(false);

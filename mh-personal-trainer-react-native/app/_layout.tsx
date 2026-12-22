@@ -64,6 +64,7 @@ export default function RootLayout() {
   }, [allowWeb, webLandingUrl]);
 
   useEffect(() => {
+    let active = true;
     let unsubscribe: (() => void) | undefined;
     let auth: ReturnType<typeof initializeFirebase>['auth'] | null = null;
 
@@ -98,9 +99,15 @@ export default function RootLayout() {
     };
     
     unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!active) return;
       if (firebaseUser) {
+        const current = () => active && auth?.currentUser?.uid === firebaseUser.uid;
+        const selected = useAuthStore.getState().user;
+        if (selected && selected.uid !== firebaseUser.uid) setUser(null);
+        setLoading(true);
         try {
           const userData = await firestoreService.getUserDocument(firebaseUser.uid);
+          if (!current()) return;
           
           if (userData) {
             setUser(userData);
@@ -119,15 +126,17 @@ export default function RootLayout() {
               acessoSuspenso: false,
             });
           }
+          if (!current()) return;
           notifyAppOpen(firebaseUser, userData);
           registerForPushNotificationsAsync()
             .then((token) => {
-              if (token) {
+              if (token && current()) {
                 savePushToken(firebaseUser.uid, token);
               }
             })
             .catch(() => {});
         } catch (error) {
+          if (!current()) return;
           console.error('Error fetching user data:', error);
           setUser({
             uid: firebaseUser.uid,
@@ -151,7 +160,10 @@ export default function RootLayout() {
       }
     });
     
-    return () => unsubscribe?.();
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, []);
 
   useEffect(() => {
