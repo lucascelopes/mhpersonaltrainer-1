@@ -16,6 +16,7 @@ import type { PhysicalEvaluation, OnlineEvaluation, PhysicalTestEvaluation } fro
 import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
 import { latestWorkoutExecution } from '@/lib/workoutExecution';
+import { adminStudentBreadcrumb, readAdminStudentId } from '@/lib/adminStudentScope';
 
 const activityTime = (item: UserWorkout) =>
   Math.max(item.lastSessionAt?.getTime() || 0, (item.lastCompletedAt || item.updatedAt || item.createdAt || item.data)?.getTime() || 0);
@@ -327,26 +328,21 @@ function PersonalProgress({ userId, admin }: { userId: string; admin: boolean })
   const { userId: adminUserId, setUserId: setAdminUserId } = useUserScope();
   const { alunos, loading: rosterLoading, hasLoadedOnce, error: rosterError, refresh } = useDashboardData();
   const params = useSearchParams();
-  const requestedId = params.get('studentId')?.trim() || '';
-  const [appliedId, setAppliedId] = useState('');
-  const validRequestedId = requestedId && !requestedId.includes('/') && requestedId !== '.' && requestedId !== '..';
+  const explicitId = params.get('studentId');
+  const requestedId = readAdminStudentId(explicitId);
+  const hasAdminScope = admin && explicitId !== null;
   const selected = requestedId
     ? alunos.find((item) => item.uid === requestedId || item.id === requestedId)
     : alunos[0];
-  const targetUid = admin ? validRequestedId && appliedId !== requestedId ? '' : adminUserId : selected?.uid || '';
+  const targetUid = admin ? hasAdminScope ? requestedId : readAdminStudentId(adminUserId) : selected?.uid || '';
   const loadingRoster = rosterLoading && !hasLoadedOnce;
 
-  useEffect(() => {
-    if (admin && validRequestedId) {
-      setAdminUserId(requestedId);
-      setAppliedId(requestedId);
-    }
-  }, [admin, requestedId, validRequestedId, setAdminUserId]);
-
   return (
-    <PageShell title="Progresso">
+    <PageShell title="Progresso" breadcrumbs={hasAdminScope && targetUid ? [adminStudentBreadcrumb(targetUid)] : undefined}>
       <div className={styles.progress}>
-        {admin ? <UserScopePicker /> : (
+        {hasAdminScope ? (
+          <Link href="/progress" className="button secondary" onClick={() => setAdminUserId('')}>Trocar aluno</Link>
+        ) : admin ? <UserScopePicker /> : (
           <section className={styles.selectorCard}>
               <div className={styles.selectLabel}>
                 <label htmlFor="progress-student">Aluno</label>

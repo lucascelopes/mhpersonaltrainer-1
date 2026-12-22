@@ -575,7 +575,11 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     (source === 'public' && role === 'admin');
   const canArchive = source === 'user' && verifiedAssignment === assignmentScope && Boolean(targetUserId) &&
     (isPersonal || role === 'admin');
-  const archiveHref = `/workout/archived${isPersonal && targetUserId ? `?studentId=${encodeURIComponent(targetUserId)}` : ''}`;
+  const explicitAdminScope = role === 'admin' && Boolean(requestedStudentId);
+  const listQuery = source === 'user' && (isPersonal || explicitAdminScope) && targetUserId
+    ? `?studentId=${encodeURIComponent(targetUserId)}` : '';
+  const archiveHref = '/workout/archived' + listQuery;
+  const workoutsHref = '/workouts' + listQuery;
   const archived = workout?.arquivos === true;
 
   const toggleArchived = async () => {
@@ -1371,7 +1375,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
         ? await deleteUserWorkout(scopedUserId, workout.id)
         : await deleteWorkout(workout.id);
       if (result.error) throw new Error(result.error);
-      if (currentPage.current) router.push('/workouts');
+      if (currentPage.current) router.push(workoutsHref);
     } catch {
       setError('Não foi possível excluir o treino. Tente novamente.');
     } finally {
@@ -1583,9 +1587,9 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     <PageShell
       title={title}
       description="Resumo de exercicios, series e progresso."
-      breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
+      breadcrumbs={[{ label: 'Treinos', href: workoutsHref }]}
     >
-      <UserScopePicker />
+      {!explicitAdminScope && <UserScopePicker />}
       {workout && (canEdit || canArchive) && (
         <div className="workout-page-actions">
           {canArchive && (
