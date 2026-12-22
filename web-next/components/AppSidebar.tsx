@@ -7,6 +7,7 @@ import clsx from 'clsx';
 import BrandLockup from '@/components/BrandLockup';
 import { useAuth } from '@/lib/auth';
 import { getPersonalNavigation } from '@/lib/personalNavigation';
+import { isRoleNavigationCurrent } from '@/lib/roleNavigation';
 import { portalVersion } from '@/lib/portalVersion';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
 import type { UserRole } from '@/lib/types/user';
@@ -141,7 +142,10 @@ const adminSections: SidebarSection[] = [
   },
   {
     title: 'Conta',
-    items: [{ href: '/profile', label: 'Perfil' }],
+    items: [
+      { href: '/notifications', label: 'Caixa de notificações' },
+      { href: '/profile', label: 'Perfil' },
+    ],
   },
 ];
 
@@ -223,6 +227,7 @@ export default function AppSidebar({ personalMenuRef }: { personalMenuRef?: RefO
   const isAdmin = role === ('admin' as UserRole);
   const isAcademy = role === ('academy' as UserRole);
   const isStudent = role === ('aluno' as UserRole);
+  const homeHref = isAcademy ? '/academy' : isAdmin ? '/admin' : '/app';
   const personalSection = showPersonalCode ? getPersonalNavigation(pathname).section : undefined;
   const visibleSections = isAdmin
     ? adminSections
@@ -250,15 +255,9 @@ export default function AppSidebar({ personalMenuRef }: { personalMenuRef?: RefO
                     item.href.startsWith('/ai/') ||
                     item.href === '/academy/ai');
                 if (isAiPremiumItem && !hasPremium) return null;
-                const isSupportItem = item.href === '/support';
-                const isStudentSubpage = isStudent && item.href !== '/app' && (
-                  pathname.startsWith(`${item.href}/`) ||
-                  (item.href === '/workouts' && (pathname.startsWith('/workout/') || pathname === '/start-workout')) ||
-                  (item.href === '/documents/aluno' && pathname.startsWith('/documents/'))
-                );
-                const isActive = isSupportItem
-                  ? pathname === '/support' || pathname.startsWith('/support/')
-                  : pathname === item.href || isStudentSubpage || personalSection === item.href;
+                const isActive = isAdmin || isStudent || isAcademy
+                  ? isRoleNavigationCurrent(pathname, item.href)
+                  : pathname === item.href || personalSection === item.href;
                 return (
                   <Link key={item.href} href={item.href} aria-current={isActive ? 'page' : undefined} className={clsx('sidebar-link', { active: isActive })}>
                     <span className="sidebar-link-icon"><SidebarIcon href={item.href} /></span>
@@ -285,10 +284,28 @@ export default function AppSidebar({ personalMenuRef }: { personalMenuRef?: RefO
 
   return (
     <>
+      {(isStudent || isAdmin || isAcademy) && (
+        <header className="role-mobile-header">
+          <Link href={homeHref} className="role-mobile-brand" aria-label="MH Personal Trainer, início">
+            <BrandLockup width={132} height={43} surface="light" priority />
+          </Link>
+          <div className="role-mobile-actions">
+            <Link
+              href="/notifications"
+              className="role-mobile-notifications"
+              aria-label="Notificações"
+              aria-current={pathname === '/notifications' ? 'page' : undefined}
+            >
+              <Bell size={22} weight={pathname === '/notifications' ? 'fill' : 'regular'} aria-hidden="true" />
+            </Link>
+            <button className="button secondary role-mobile-logout" type="button" onClick={() => logout()}>Sair</button>
+          </div>
+        </header>
+      )}
       <aside className="sidebar">
         <div className="sidebar-top">
           <div className="sidebar-brand-row">
-            <Link href={isAcademy ? '/academy' : isAdmin ? '/admin' : '/app'} className="sidebar-brand" aria-label="MH Personal Trainer, início">
+            <Link href={homeHref} className="sidebar-brand" aria-label="MH Personal Trainer, início">
               <BrandLockup width={184} height={52} surface={showPersonalCode ? 'light' : 'dark'} priority />
             </Link>
             {showMiniAiStatus ? (

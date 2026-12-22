@@ -1,10 +1,11 @@
 /* Mobile navigation for student, academy, and admin profiles. */
 .role-bottom-nav,
-.role-bottom-nav-backdrop,
+.role-mobile-header,
 .role-bottom-nav-panel { display: none; }
 @media (max-width: 999px) {
   .app-shell:is(.app-shell-student, .app-shell-academy, .app-shell-admin) {
     grid-template-columns: minmax(0, 1fr);
+    padding-top: calc(60px + env(safe-area-inset-top)) !important;
   }
 
   .app-shell-academy,
@@ -12,22 +13,50 @@
     overflow-x: clip;
   }
 
-  .app-shell.app-shell-academy .sidebar,
-  .app-shell.app-shell-admin .sidebar {
-    position: fixed !important;
-    inset: 0 0 auto !important;
-    display: flex !important;
-    background: rgba(255, 254, 250, .97) !important;
-  }
-
-  .app-shell.app-shell-academy .sidebar-beta,
-  .app-shell.app-shell-admin .sidebar-beta {
+  .app-shell:is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar {
     display: none !important;
   }
 
-  :root[data-theme='dark'] .app-shell.app-shell-academy .sidebar,
-  :root[data-theme='dark'] .app-shell.app-shell-admin .sidebar {
-    background: #142338 !important;
+  .role-mobile-header {
+    position: fixed;
+    z-index: 1000;
+    inset: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-sizing: border-box;
+    height: calc(60px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+    border-bottom: 1px solid #e2eaf2;
+    background: #fff;
+  }
+
+  .role-mobile-brand,
+  .role-mobile-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .role-mobile-actions > :is(a, button) {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #ccdaeb;
+    border-radius: 10px;
+    background: #f5f9ff;
+    color: #183457;
+    font-size: .8rem;
+    font-weight: 700;
+  }
+
+  .role-mobile-actions a[aria-current='page'] {
+    border-color: #b7d4f5;
+    background: #eaf4ff;
+    color: #075fc3;
   }
 
   .app-shell-student .student-function-row {
@@ -90,14 +119,9 @@
   .app-shell-academy .academy-ops-strip-item > * {
     overflow-wrap: anywhere;
   }
-  .app-shell-student { padding-top: 60px !important; }
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar {
-    height: 60px !important;
-    grid-template-rows: 52px !important;
-  }
-  .app-shell-student .sidebar-nav { display: none !important; }
   .app-shell-student .app-content.student-content {
     min-height: calc(100dvh - 60px);
+    padding-top: 16px;
     padding-bottom: calc(82px + env(safe-area-inset-bottom));
   }
   .app-shell-student .student-start-header {
@@ -185,21 +209,10 @@
     padding: 5px 6px calc(5px + env(safe-area-inset-bottom));
     box-shadow: 0 -6px 24px rgba(16, 43, 80, .07);
   }
-  .app-shell-admin,
-  .app-shell-academy { padding-top: 60px !important; }
-  .app-shell-admin .sidebar,
-  .app-shell-academy .sidebar {
-    height: 60px !important;
-    grid-template-rows: 52px !important;
-  }
-  .app-shell:not(.app-shell-personal-portal) .sidebar,
   .role-bottom-nav {
     width: 100vw;
     box-sizing: border-box;
   }
-  .app-shell-admin .sidebar-nav,
-  .app-shell-academy .sidebar-nav { display: none !important; }
-  .app-shell-academy .sidebar-brand-ai-mini { display: none !important; }
   .app-shell.app-shell-admin .app-content,
   .app-shell.app-shell-academy .app-content {
     min-height: calc(100dvh - 60px);
@@ -251,24 +264,19 @@
   }
   .role-bottom-nav-link.active { color: #0874ed; }
   .role-bottom-nav-icon { display: grid; width: 25px; height: 25px; place-items: center; color: currentColor; }
-  .role-bottom-nav-backdrop {
-    position: fixed;
-    z-index: 1001;
-    inset: 0;
-    display: block;
-    width: 100%;
-    border: 0;
+  .role-bottom-nav-panel::backdrop {
     background: rgba(12, 29, 51, .2);
   }
-  .role-bottom-nav-panel {
+  .role-bottom-nav-panel[open] {
     position: fixed;
-    z-index: 1003;
-    right: max(10px, calc((100vw - 440px) / 2));
-    bottom: calc(68px + env(safe-area-inset-bottom));
+    inset: auto 0 max(12px, env(safe-area-inset-bottom)) 0;
+    margin: 0 auto;
     display: block;
+    box-sizing: border-box;
     width: min(420px, calc(100vw - 20px));
-    max-height: min(68dvh, 520px, calc(100dvh - 140px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    max-height: min(76dvh, 560px);
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 16px;
     border: 1px solid #e2eaf2;
     border-radius: 18px;
@@ -276,11 +284,27 @@
     background: #fff;
     box-shadow: 0 14px 38px rgba(16, 43, 80, .18);
   }
-  .role-bottom-nav-panel > strong {
-    display: block;
-    margin: 0 0 10px;
+  .role-bottom-nav-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .role-bottom-nav-panel-header h2 {
+    margin: 0;
     color: #102b50;
-    font-size: .88rem;
+    font-size: 1.05rem;
+  }
+  .role-bottom-nav-panel-header button {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text-primary);
+    cursor: pointer;
   }
   .role-bottom-nav-panel-groups { display: grid; gap: 10px; }
   .role-bottom-nav-panel-group { display: grid; gap: 3px; }
@@ -323,7 +347,7 @@
     background: #142338;
     color: #e5edf8;
   }
-  :root[data-theme='dark'] .role-bottom-nav-panel > strong { color: #edf4ff; }
+  :root[data-theme='dark'] .role-bottom-nav-panel-header h2 { color: #edf4ff; }
   :root[data-theme='dark'] .role-bottom-nav-panel-group + .role-bottom-nav-panel-group { border-color: #2b4058; }
   :root[data-theme='dark'] .role-bottom-nav-panel-group h3 { color: #8fa2bb; }
   :root[data-theme='dark'] .role-bottom-nav-panel-links a { color: #c3d0e0; }
@@ -333,102 +357,4 @@
 @media (max-width: 360px) {
   .role-bottom-nav-link { font-size: .59rem; }
   .role-bottom-nav-icon { width: 23px; height: 23px; }
-}
-
-@media (max-width: 999px) {
-  .app-shell-student .sidebar {
-    position: fixed;
-    z-index: 1000;
-    inset: 0 0 auto;
-    display: flex;
-    width: 100%;
-    height: 60px !important;
-    align-items: center;
-    justify-content: space-between;
-    padding: 4px 12px;
-    border: 0;
-    border-bottom: 1px solid #e2eaf2;
-    border-radius: 0;
-    background: rgba(255, 254, 250, .97);
-    box-shadow: 0 4px 18px rgba(16, 43, 80, .045);
-  }
-
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-top,
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-brand-row,
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-brand {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-  }
-
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-brand {
-    width: 132px;
-  }
-
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-brand [data-brand-surface] {
-    width: 132px !important;
-    height: 43px !important;
-  }
-
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-brand img {
-    width: 128px;
-    height: 41px;
-    object-fit: contain;
-    filter: none !important;
-  }
-
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-nav,
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-footer,
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-user,
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-brand-subtitle {
-    display: none !important;
-  }
-
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0 0 0 auto;
-  }
-
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-logout {
-    flex: 0 0 auto;
-    min-height: 40px;
-    margin: 0;
-    padding: 0 10px;
-    border: 1px solid #ccdaeb;
-    border-radius: 10px;
-    color: #183457;
-    background: #f5f9ff;
-    font-size: .75rem;
-    font-weight: 700;
-  }
-
-  :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-theme-toggle {
-    min-width: 40px;
-    min-height: 40px;
-    border-color: #ccdaeb;
-    color: #183457;
-    background: #f5f9ff;
-  }
-
-  :root[data-theme='dark'] :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar {
-    border-color: #26384e;
-    background: #142338;
-  }
-
-  :root[data-theme='dark'] :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-brand img {
-    filter: brightness(0) invert(1) !important;
-  }
-
-  :root[data-theme='dark'] :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-logout,
-  :root[data-theme='dark'] :is(.app-shell-student, .app-shell-academy, .app-shell-admin) .sidebar-theme-toggle {
-    border-color: #3b526c;
-    color: #e5edf8;
-    background: #20354e;
-  }
-
-  .app-shell-student .app-content.student-content {
-    padding-top: 16px;
-  }
 }
