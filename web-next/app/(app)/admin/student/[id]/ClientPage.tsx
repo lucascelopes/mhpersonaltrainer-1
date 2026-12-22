@@ -100,6 +100,10 @@ function StudentDetails({ studentId }: { studentId: string }) {
               </span>
             </section>
 
+            <Link className={styles.stateLink} href={`/schedule/create?studentId=${encodeURIComponent(studentId)}`}>
+              Agendar horário
+            </Link>
+
             <section className={styles.card} aria-labelledby="registration-title">
               <h3 id="registration-title">Dados de cadastro</h3>
               <dl className={styles.fields}>
