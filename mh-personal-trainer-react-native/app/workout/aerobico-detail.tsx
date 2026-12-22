@@ -5,7 +5,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAuthStore } from '../../src/store/authStore';
-import { fetchAerobicWorkoutById } from '../../src/services/workouts';
+import { listenToAerobicWorkout } from '../../src/services/workouts';
 import type { AerobicWorkout, AerobicWorkoutItem } from '../../src/types/workout';
 import { Button, Loading } from '../../src/components/common';
 import { spacing, borderRadius } from '../../src/theme';
@@ -19,18 +19,26 @@ export default function AerobicoDetailScreen() {
   const isPersonal = role === 'personal' || role === 'professor';
   const targetUserId = !role ? null : role === 'aluno' ? user?.uid : studentId || user?.uid;
   const scope = JSON.stringify([user?.uid, targetUserId, id]);
-  const [result, setResult] = useState<{ scope: string; workout: AerobicWorkout | null } | null>(null);
-  const workout = result?.scope === scope ? result.workout : null;
-  const loading = Boolean(id && targetUserId && result?.scope !== scope);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    scope: string;
+    attempt: number;
+    workout: AerobicWorkout | null;
+    failed: boolean;
+  } | null>(null);
+  const current = result?.scope === scope && result.attempt === attempt ? result : null;
+  const workout = current?.workout;
+  const loading = Boolean(id && targetUserId && !current);
 
   useFocusEffect(React.useCallback(() => {
     if (!id || !targetUserId) return;
-    let current = true;
-    void fetchAerobicWorkoutById(targetUserId, id).then(({ data }) => {
-      if (current) setResult({ scope, workout: data });
-    });
-    return () => { current = false; };
-  }, [id, scope, targetUserId]));
+    return listenToAerobicWorkout(
+      targetUserId,
+      id,
+      (updated) => setResult({ scope, attempt, workout: updated, failed: false }),
+      () => setResult({ scope, attempt, workout: null, failed: true }),
+    );
+  }, [attempt, id, scope, targetUserId]));
 
   const handleEdit = () => {
     if (!id || !targetUserId) return;
@@ -50,7 +58,10 @@ export default function AerobicoDetailScreen() {
       <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={styles.emptyState}>
           <Ionicons name="alert-circle-outline" size={64} color={colors.error} />
-          <Text style={[styles.emptyText, { color: colors.text }]}>Treino aeróbico não encontrado</Text>
+          <Text style={[styles.emptyText, { color: colors.text }]}>
+            {current?.failed ? 'Não foi possível abrir o treino aeróbico' : 'Treino aeróbico não encontrado'}
+          </Text>
+          {current?.failed && <Button title="Tentar novamente" onPress={() => setAttempt((value) => value + 1)} />}
           <Button title="Voltar" onPress={() => router.back()} variant="outline" />
         </View>
       </SafeAreaView>
