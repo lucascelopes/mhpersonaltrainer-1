@@ -31,6 +31,8 @@ O arquivo `firestore.indexes.json` passou a representar os 28 índices compostos
 
 Na última conferência do portal público, `/login`, `/login-aluno`, `/schedule/create`, `/workouts`, `/feedbacks` e `/workout/archived` responderam com HTTP 200. O JavaScript do login e da criação de horários ainda continha os textos antigos, e `/me` retornou 404. O Firebase confirmou que o canal `live` foi atualizado em 19/12/2026 às 14h39 UTC. O inventário de produção continuou sem `webAssistantReply`, `listAgendaFitProfessionals` e `createWebSubscriptionCheckout`. A presença de `stripeWebhook` foi confirmada pelo nome.
 
+No Firebase local, contas fictícias passaram pelos três endpoints e pelo webhook mediante eventos assinados de teste. A vitrine devolveu os campos de profissionais disponíveis. O Assistente respondeu e devolveu o crédito quando o provedor simulado falhou. O checkout do personal reutilizou uma sessão já aberta para o mesmo plano. O teste inicial detectou uma falha na referência ao `FieldValue` que impedia o webhook de gravar a assinatura. Com a importação corrigida, a assinatura permaneceu inativa até a confirmação e foi desativada no cancelamento. A fatura avulsa ficou pendente até a confirmação e o reenvio do evento da mesma sessão não duplicou a data de pagamento. Stripe e OpenRouter foram simulados localmente. A publicação das funções e a conferência com os provedores reais continuam pendentes.
+
 #### Conferência da exportação antes de publicar
 
 Execute a partir da raiz do repositório, com a configuração pública do projeto e o Firebase CLI instalado.
