@@ -156,7 +156,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
 
   const handleRemoveStudent = async () => {
     if (!isPersonal || !user?.uid || !data || !online || error || actionPending.current) return;
-    const confirmed = window.confirm('Remover este aluno da sua lista? A conta dele continuará ativa.');
+    const confirmed = window.confirm('Desvincular este aluno? A conta e o histórico dele serão preservados.');
     if (!confirmed) return;
     actionPending.current = true;
     setActionLoading(true);
@@ -164,10 +164,11 @@ function StudentProfile({ studentId }: { studentId: string }) {
     setActionMessage('');
     try {
       await firestoreService.removeStudentFromPersonal(user.uid, studentId);
-      setActionMessage('Aluno removido da sua lista.');
-      router.push('/students');
+      router.replace('/students');
     } catch (err: any) {
-      setActionError(err?.message || 'Erro ao remover aluno.');
+      setActionError(err?.code === 'permission-denied'
+        ? 'Não foi possível confirmar este vínculo. Atualize a ficha antes de tentar novamente.'
+        : err?.message || 'Não foi possível desvincular o aluno.');
     } finally {
       actionPending.current = false;
       setActionLoading(false);
@@ -357,7 +358,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
                           void handleRemoveStudent();
                         }}
                       >
-                        Remover da lista
+                        Desvincular aluno
                       </button>
                     </div>
                   </div>
