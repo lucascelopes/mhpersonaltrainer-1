@@ -5,7 +5,7 @@ import { useAuth } from '@/lib/auth';
 import { firestoreService, mapEvaluationToAvaliacao, mapUserWorkoutToTreino, type Treino, type Aluno, type Avaliacao, type DashboardStats } from '@/lib/services/firestoreService';
 import { listenToEvaluationHistory } from '@/lib/services/evaluations';
 import { useAssignedWorkoutList } from '@/lib/hooks/useAssignedWorkoutList';
-import { clearPersonalStudentsCache, getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
+import { clearPersonalStudentsCache, getCachedPersonalStudents, mergeConfirmedRoster, rememberPersonalStudents } from '@/lib/personalStudentsCache';
 import { clearDashboardCache, getCachedDashboard, rememberDashboard, type DashboardSnapshot } from '@/lib/dashboardCache';
 import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
 
@@ -223,9 +223,9 @@ export function useDashboardData(enabled = true): DashboardData {
       setLoading(false);
     }, reportError, (linked) => {
       if (!active) return;
-      const merged = new Map(roster.map((student) => [student.id, student]));
-      for (const student of linked) merged.set(student.id, student);
-      publish([...merged.values()]);
+      const next = mergeConfirmedRoster(roster, linked);
+      publish(next);
+      if (next.length || getCachedPersonalStudents(uid)) rememberPersonalStudents(uid, next);
     }).then((stop) => {
       if (active) unsubscribe = stop;
       else stop();

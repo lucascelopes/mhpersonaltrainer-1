@@ -62,6 +62,7 @@ export interface Aluno {
   vinculadoPorAcademia?: boolean;
   personalVinculadoEm?: Date;
   vinculoDireto?: boolean;
+  vinculoPorId?: boolean;
 }
 
 export interface Avaliacao {
@@ -351,45 +352,48 @@ export async function confirmLinkedStudent(personalId: string, studentId: string
   return { id: student.id, nome: data.display_name || data.displayName || 'Aluno' };
 }
 
+function mapRosterStudent(docSnap: { id: string; data: () => DocumentData }, uid: string): Aluno {
+  const data = docSnap.data();
+  return {
+    id: docSnap.id,
+    uid: docSnap.id,
+    nome: data.display_name || 'Aluno',
+    email: data.email || '',
+    photoUrl: data.photo_url,
+    personalPhotoUrl: data.personal_photo_url || data.personalPhotoUrl,
+    ultimoAcesso: readDirectoryDate(data.last_active_time) || readDirectoryDate(data.lastActiveTime),
+    status: toBool(data.acessoSuspenso) ? 'inativo' : 'ativo',
+    treinosConcluidos: data.treinosConcluidos || 0,
+    alunoDesde: readDirectoryDate(data.alunoDesde),
+    codigoAcademia: data.codigoAcademia,
+    vinculadoPorAcademia: toBool(data.vinculadoPorAcademia),
+    personalVinculadoEm: readDirectoryDate(data.personalVinculadoEm),
+    vinculoDireto: hasDirectPersonalLink(data, uid),
+    vinculoPorId: data.personalAccountId === uid,
+  };
+}
+
 async function getAlunosDoPersonal(uid: string, options?: {
   throwOnError?: boolean;
-  onLinkedStudents?: (students: Aluno[]) => void;
+  linkedStudents?: Aluno[];
 }): Promise<Aluno[]> {
   try {
     const db = getFirebaseDb();
     const usersRef = collection(db, 'users');
-    const alunosMap = new Map<string, Aluno>();
+    const alunosMap = new Map((options?.linkedStudents ?? []).map((student) => [student.id, student]));
     const addAluno = (docSnap: { id: string; data: () => DocumentData }) => {
-      const data = docSnap.data();
-      if (docSnap.id === uid) return;
-      alunosMap.set(docSnap.id, {
-        id: docSnap.id,
-        uid: docSnap.id,
-        nome: data.display_name || 'Aluno',
-        email: data.email || '',
-        photoUrl: data.photo_url,
-        personalPhotoUrl: data.personal_photo_url || data.personalPhotoUrl,
-        ultimoAcesso: readDirectoryDate(data.last_active_time) || readDirectoryDate(data.lastActiveTime),
-        status: toBool(data.acessoSuspenso) ? 'inativo' : 'ativo',
-        treinosConcluidos: data.treinosConcluidos || 0,
-        alunoDesde: readDirectoryDate(data.alunoDesde),
-        codigoAcademia: data.codigoAcademia,
-        vinculadoPorAcademia: toBool(data.vinculadoPorAcademia),
-        personalVinculadoEm: readDirectoryDate(data.personalVinculadoEm),
-        vinculoDireto: hasDirectPersonalLink(data, uid),
-      });
+      if (docSnap.id !== uid) alunosMap.set(docSnap.id, mapRosterStudent(docSnap, uid));
     };
 
     const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
     const professorAccountRef = collection(db, 'professorAccount');
     const [, legacyStudents, userDoc, personalSnapshot, professorSnapshot] = await Promise.all([
-      readFirestorePages(query(usersRef, where('personalAccountId', '==', uid)), 200, {
+      options?.linkedStudents ? Promise.resolve() : readFirestorePages(query(usersRef, where('personalAccountId', '==', uid)), 200, {
         onPage: (page) => {
           if (page.metadata.hasPendingWrites) {
             throw Object.assign(new Error('Lista de alunos ainda não sincronizada.'), { code: 'unavailable' });
           }
           page.forEach(addAluno);
-          if (page.size) options?.onLinkedStudents?.(Array.from(alunosMap.values()));
         },
       }),
       listPersonalStudents().catch((error) => {
@@ -453,6 +457,9 @@ async function getAlunosDoPersonal(uid: string, options?: {
     const usingFirestoreCache = [userDoc, personalSnapshot, professorSnapshot]
       .some((snapshot) => snapshot.metadata.fromCache);
     if (usingFirestoreCache) {
+      if (options?.linkedStudents) {
+        throw Object.assign(new Error('Lista de alunos ainda não sincronizada.'), { code: 'unavailable' });
+      }
       const cached = getCachedPersonalStudents(uid);
       if (cached) return cached;
       if (!alunos.length && options?.throwOnError) {
@@ -483,6 +490,7 @@ async function listenToAlunosDoPersonal(
   let active = true;
   let isReloading = false;
   let needsReload = false;
+  let linkedStudents: Aluno[] | undefined;
 
   const handleError = (error: unknown) => {
     if (!active) return;
@@ -495,7 +503,7 @@ async function listenToAlunosDoPersonal(
   };
 
   const reload = async () => {
-    if (!active) return;
+    if (!active || !linkedStudents) return;
     if (isReloading) {
       needsReload = true;
       return;
@@ -504,9 +512,7 @@ async function listenToAlunosDoPersonal(
     try {
       const alunos = await getAlunosDoPersonal(uid, {
         throwOnError: true,
-        onLinkedStudents: onLinkedStudents ? (students) => {
-          if (active) onLinkedStudents(students);
-        } : undefined,
+        linkedStudents,
       });
       if (active && !needsReload) callback(alunos);
     } catch (error) {
@@ -524,8 +530,6 @@ async function listenToAlunosDoPersonal(
     void reload();
   };
 
-  triggerReload();
-
   const unsubscribers: Array<() => void> = [];
   const usersRef = collection(db, 'users');
 
@@ -534,7 +538,10 @@ async function listenToAlunosDoPersonal(
       query(usersRef, where('personalAccountId', '==', uid)),
       { includeMetadataChanges: true },
       (snapshot) => {
-        if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) triggerReload();
+        if (!active || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        linkedStudents = snapshot.docs.filter((entry) => entry.id !== uid).map((entry) => mapRosterStudent(entry, uid));
+        onLinkedStudents?.(linkedStudents);
+        triggerReload();
       },
       handleError
     )
