@@ -1,206 +1,170 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import EvaluationHistory from '../EvaluationHistory';
-import { chatWithAI } from '@/lib/services/ai';
+import { askWebAssistant } from '@/lib/services/ai';
 
-type AssistantEvaluation = {
-  titulo: string;
-  objetivo?: string;
-  itens: string[];
-};
+type EvaluationOutline = { titulo: string; objetivo?: string; itens: string[] };
 
-const assistantPrompts = [
-  'Crie uma avaliacao online para aluno iniciante com foco em emagrecimento.',
-  'Monte uma avaliacao online para aluno que quer hipertrofia.',
-  'Checklist de avaliacao online com foco em postura e rotina.',
+const canGenerateOutline = process.env.NODE_ENV === 'development' ||
+  process.env.NEXT_PUBLIC_WEB_ASSISTANT_ENABLED === '1';
+
+const templates: EvaluationOutline[] = [
+  {
+    titulo: 'Primeira avaliação',
+    itens: [
+      'O que você quer alcançar com os treinos?',
+      'Quais atividades você pratica hoje?',
+      'Quantos dias e quanto tempo você tem para treinar?',
+      'Que equipamentos e locais estão disponíveis?',
+      'O que costuma dificultar sua rotina de exercícios?',
+    ],
+  },
+  {
+    titulo: 'Acompanhamento de força',
+    itens: [
+      'Quais exercícios você praticou desde a última avaliação?',
+      'Em quais exercícios registrou mudanças de carga ou repetições?',
+      'Quais movimentos ainda geram dúvidas de execução?',
+      'Quantos treinos conseguiu completar na última semana?',
+      'Que ajuste de tempo ou equipamento facilitaria seus próximos treinos?',
+    ],
+  },
+  {
+    titulo: 'Rotina e adesão',
+    itens: [
+      'Em quais dias foi mais fácil encaixar o treino?',
+      'O que atrapalhou os treinos planejados?',
+      'Quais atividades você gostou de fazer?',
+      'O que podemos ajustar no horário, tempo ou formato do treino?',
+    ],
+  },
 ];
-
-const formatEvaluationClipboard = (evaluation: AssistantEvaluation) => {
-  const lines = evaluation.itens.map((item, index) => `${index + 1}. ${item}`);
-  return [evaluation.titulo, evaluation.objetivo, ...lines].filter(Boolean).join('\n');
-};
 
 export default function AvaliacaoOnlinePage() {
   return <EvaluationHistory focus="online" tools={<OnlineAssistant />} />;
 }
 
 function OnlineAssistant() {
-  const [assistantPrompt, setAssistantPrompt] = useState('');
-  const [assistantResult, setAssistantResult] = useState<AssistantEvaluation | null>(null);
-  const [assistantFallback, setAssistantFallback] = useState('');
-  const [assistantExpanded, setAssistantExpanded] = useState(false);
-  const [assistantLoading, setAssistantLoading] = useState(false);
-  const [assistantError, setAssistantError] = useState('');
+  const [objective, setObjective] = useState('');
+  const [outline, setOutline] = useState<EvaluationOutline | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const pending = useRef(false);
+  const [error, setError] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
-  const openRouterKey =
-    process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY;
-  const hasOpenRouter = Boolean(openRouterKey && openRouterKey !== 'hosting-preview-disabled');
-  useEffect(() => {
-    if (!copyMessage) return;
-    const timer = window.setTimeout(() => setCopyMessage(''), 2000);
-    return () => window.clearTimeout(timer);
-  }, [copyMessage]);
 
-  const visibleItems = assistantResult
-    ? assistantExpanded
-      ? assistantResult.itens
-      : assistantResult.itens.slice(0, 6)
-    : [];
-
-  const buildAssistantPrompt = (value: string) => {
-    const trimmed = value.trim();
-    if (!trimmed) return '';
-    return [
-      'Crie uma avaliacao online.',
-      `Objetivo: ${trimmed}.`,
-      'Inclua perguntas sobre medidas, fotos, habitos e rotina.',
-      'Use perguntas claras e organizadas por topico.',
-    ].join(' ');
+  const showOutline = (next: EvaluationOutline) => {
+    setOutline(next);
+    setExpanded(false);
+    setCopyMessage('');
   };
 
-  const submitAssistantPrompt = async (rawPrompt: string) => {
-    const trimmed = rawPrompt.trim();
-    if (!trimmed) {
-      setAssistantError('Descreva o objetivo da avaliacao.');
-      return;
-    }
-    if (!hasOpenRouter) {
-      setAssistantError('Conecte o OpenRouter para gerar avaliacoes com IA.');
-      return;
-    }
-    setAssistantLoading(true);
-    setAssistantError('');
-    setAssistantFallback('');
-    setAssistantResult(null);
-    try {
-      const { evaluation, text } = await chatWithAI(buildAssistantPrompt(trimmed));
-      const items = evaluation?.itens?.map((item) => String(item || '').trim()).filter(Boolean) || [];
-      if (evaluation && items.length) {
-        setAssistantResult({
-          titulo: evaluation.titulo || 'Avaliacao online',
-          objetivo: evaluation.objetivo,
-          itens: items,
-        });
-        setAssistantExpanded(false);
-      } else {
-        setAssistantFallback(text || '');
-        setAssistantError('Nao foi possivel gerar uma avaliacao estruturada.');
-      }
-    } catch (err: any) {
-      setAssistantError(err?.message || 'Erro ao gerar avaliacao.');
-    } finally {
-      setAssistantLoading(false);
-    }
-  };
-
-  const handleAssistantSubmit = (event: FormEvent) => {
+  async function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    submitAssistantPrompt(assistantPrompt);
-  };
+    const goal = objective.trim();
+    if (!canGenerateOutline || !goal || pending.current) return;
+    if (!navigator.onLine) {
+      setError('Sem conexão. Use um dos modelos ou tente gerar quando estiver online.');
+      return;
+    }
+    pending.current = true;
+    setLoading(true);
+    setError('');
+    try {
+      const { evaluation } = await askWebAssistant([
+        'Crie um roteiro de perguntas em português para uma avaliação online de treino.',
+        'Use o objetivo abaixo para organizar perguntas claras sobre atividade, rotina e acompanhamento.',
+        'Evite diagnóstico ou prescrição e não solicite dados de identificação. Retorne uma avaliação com título, objetivo e itens.',
+        `Objetivo: ${goal}`,
+      ].join('\n'));
+      if (!evaluation?.itens.length) {
+        setError('O assistente não retornou um roteiro. Tente ajustar o objetivo ou escolha um modelo.');
+        return;
+      }
+      showOutline(evaluation);
+    } catch (reason) {
+      const code = (reason as { code?: string })?.code;
+      setError(code === 'functions/resource-exhausted'
+        ? 'Seus créditos de IA de hoje acabaram. Você ainda pode usar os modelos.'
+        : 'O assistente está indisponível no momento. Use um modelo ou tente novamente.');
+    } finally {
+      pending.current = false;
+      setLoading(false);
+    }
+  }
+
+  async function copyOutline() {
+    if (!outline) return;
+    const text = [outline.titulo, outline.objetivo, ...outline.itens.map((item, index) => `${index + 1}. ${item}`)]
+      .filter(Boolean).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyMessage('Roteiro copiado.');
+    } catch {
+      setCopyMessage('Selecione e copie o texto do roteiro.');
+      setExpanded(true);
+    }
+  }
 
   return (
-    <div className="portal-card evaluations-assistant-card">
+    <section className="portal-card evaluations-assistant-card" aria-labelledby="online-outline-title">
       <div>
-        <p className="pill">MH Assistente</p>
-        <h3>Roteiro de avaliação com IA</h3>
-        <p className="subtle" style={{ marginTop: 6 }}>
-          Gere um rascunho para copiar. O roteiro não é salvo no perfil do aluno.
-        </p>
+        <h3 id="online-outline-title">Roteiro de avaliação</h3>
+        <p className="subtle">{canGenerateOutline
+          ? 'Escolha um modelo para copiar ou gere perguntas para um objetivo específico.'
+          : 'Escolha um modelo para copiar. A geração com IA está indisponível nesta versão.'}</p>
       </div>
-      <p className="subtle">{hasOpenRouter ? 'IA ativa com OpenRouter.' : 'Geração de roteiro indisponível neste ambiente.'}</p>
-      <form className="ai-form assistant-form" onSubmit={handleAssistantSubmit}>
-        <label>
-          Objetivo da avaliacao
-          <textarea
-            rows={4}
-            value={assistantPrompt}
-            onChange={(event) => setAssistantPrompt(event.target.value)}
-            placeholder="Ex: aluno com foco em emagrecimento e rotina sedentaria."
-          />
-        </label>
-        <div className="evaluations-assistant-actions">
-          <button className="button" type="submit" disabled={assistantLoading || !hasOpenRouter}>
-            {assistantLoading ? 'Gerando...' : 'Gerar roteiro'}
-          </button>
-          <Link href="/ai/assistant" className="button secondary">
-            Assistente completo
-          </Link>
-        </div>
-      </form>
-      {assistantError && <p className="ai-alert">{assistantError}</p>}
-      {assistantResult && (
-        <div className="ai-workout-card">
-          <div className="ai-workout-header">
-            <div>
-              <span className="ai-workout-tag">Avaliacao IA</span>
-              <h4>{assistantResult.titulo || 'Avaliacao online'}</h4>
-              {assistantResult.objetivo && (
-                <p className="ai-workout-objective">{assistantResult.objetivo}</p>
-              )}
-            </div>
-            {assistantResult.itens.length > 6 && (
-              <button
-                type="button"
-                className="ai-workout-toggle"
-                onClick={() => setAssistantExpanded((prev) => !prev)}
-              >
-                {assistantExpanded ? 'Mostrar menos' : 'Ver avaliacao'}
-              </button>
-            )}
-          </div>
-          <ul className="ai-workout-list">
-            {visibleItems.map((item, index) => (
-              <li key={`${assistantResult.titulo}-${index}`}>
-                <span>{index + 1}.</span>
-                <p>{item}</p>
-              </li>
-            ))}
-          </ul>
-          {assistantResult.itens.length > 6 && !assistantExpanded && (
-            <span className="ai-workout-hint">+{assistantResult.itens.length - 6} itens ocultos</span>
-          )}
-          <div className="ai-workout-actions">
-            <button
-              type="button"
-              className="button secondary sm"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(formatEvaluationClipboard(assistantResult));
-                  setCopyMessage('Avaliacao copiada!');
-                } catch {
-                  setCopyMessage('Nao foi possivel copiar.');
-                }
-              }}
-            >
-              Copiar avaliacao
-            </button>
-          </div>
-          {copyMessage && <p className="subtle">{copyMessage}</p>}
-        </div>
-      )}
-      {!assistantResult && assistantFallback && (
-        <div className="ai-response-card">
-          <p className="ai-response-text">{assistantFallback}</p>
-        </div>
-      )}
-      <div className="evaluations-assistant-prompts">
-        {assistantPrompts.map((prompt) => (
-          <button
-            key={prompt}
-            type="button"
-            className="evaluations-assistant-chip"
-              disabled={assistantLoading || !hasOpenRouter}
-            onClick={() => {
-              setAssistantPrompt(prompt);
-              submitAssistantPrompt(prompt);
-            }}
-          >
-            {prompt}
+      <div className="evaluations-assistant-prompts" role="group" aria-label="Modelos de roteiro">
+        {templates.map((template) => (
+          <button key={template.titulo} type="button" className="evaluations-assistant-chip" disabled={loading}
+            onClick={() => { setError(''); showOutline(template); }}>
+            {template.titulo}
           </button>
         ))}
       </div>
-    </div>
+      {canGenerateOutline && <form className="ai-form assistant-form" onSubmit={generate} aria-busy={loading}>
+        <label>
+          Objetivo para gerar com IA
+          <textarea rows={3} value={objective} onChange={(event) => setObjective(event.target.value)}
+            maxLength={3500} disabled={loading} placeholder="Ex.: entender quais horários facilitam a adesão aos treinos."
+            aria-describedby="online-outline-hint" />
+        </label>
+        <p id="online-outline-hint" className="subtle">Descreva o objetivo sem incluir nome ou dados pessoais. O roteiro fica nesta tela.</p>
+        <div className="evaluations-assistant-actions">
+          <button className="button" type="submit" disabled={loading || !objective.trim()}>
+            {loading ? 'Gerando…' : 'Gerar com IA'}
+          </button>
+          <Link href="/ai/assistant" className="button secondary">Abrir assistente</Link>
+        </div>
+      </form>}
+      {error && <p className="ai-alert" role="alert">{error}</p>}
+      {outline && (
+        <div className="ai-workout-card">
+          <div className="ai-workout-header">
+            <div>
+              <h4>{outline.titulo}</h4>
+              {outline.objetivo && <p className="ai-workout-objective">{outline.objetivo}</p>}
+            </div>
+            {outline.itens.length > 6 && (
+              <button type="button" className="ai-workout-toggle" aria-expanded={expanded}
+                onClick={() => setExpanded((value) => !value)}>
+                {expanded ? 'Mostrar menos' : `Ver todos (${outline.itens.length})`}
+              </button>
+            )}
+          </div>
+          <ol className="ai-workout-list">
+            {(expanded ? outline.itens : outline.itens.slice(0, 6)).map((question, index) => (
+              <li key={index}><span aria-hidden="true">{index + 1}.</span><p>{question}</p></li>
+            ))}
+          </ol>
+          <div className="ai-workout-actions">
+            <button type="button" className="button secondary sm" onClick={copyOutline}>Copiar roteiro</button>
+          </div>
+          {copyMessage && <p className="subtle" role="status">{copyMessage}</p>}
+        </div>
+      )}
+    </section>
   );
 }
