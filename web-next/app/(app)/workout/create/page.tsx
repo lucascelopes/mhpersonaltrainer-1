@@ -224,19 +224,18 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
             <button type="button" className="button secondary" onClick={discardDraft} disabled={loading}>Descartar alterações</button>
           </div>
         )}
-        <div className="workout-create-flow" aria-label="Etapas para criar o treino">
-          <span><b>1</b> Defina o destino</span>
-          <span><b>2</b> Escolha os exercícios</span>
-          <span><b>3</b> Revise e salve</span>
-        </div>
+        <nav className="workout-create-flow" aria-label="Etapas para criar o treino">
+          <a href="#destino"><b aria-hidden="true">1</b> Dados do treino</a>
+          <a href="#exercicios"><b aria-hidden="true">2</b> Exercícios</a>
+          <a href="#revisar"><b aria-hidden="true">3</b> Revisar e salvar</a>
+        </nav>
         <div className="workout-create-grid">
-          <div className="card workout-create-form-card">
+          <div id="destino" tabIndex={-1} className="card workout-create-form-card">
             <div className="workout-create-header">
               <div>
                 <h3>1. Destino e informações</h3>
                 <p className="subtle">Escolha onde o treino será salvo e dê um nome fácil de reconhecer.</p>
               </div>
-              <span className="pill">Novo treino</span>
             </div>
             <form id="workout-create-form" className="workout-create-form" onSubmit={(event) => void handleSubmit(event)}>
               {(isPersonal || isAdmin) && (
@@ -365,7 +364,6 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
                         : 'Prévia da rotina que ficará na sua lista.'}
                   </p>
                 </div>
-                <span className="pill">Ao vivo</span>
               </div>
               <div className="workout-create-summary">
                 <div>
@@ -413,9 +411,9 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
           </div>
         </div>
 
-        <div className="workout-create-step-heading">
-          <div><h3>2. Escolha os exercícios</h3><p>Adicione exercícios da biblioteca ou comece por um modelo. Depois ajuste séries e repetições.</p></div>
-          <span>{selectedExercises.length} {selectedExercises.length === 1 ? 'exercício' : 'exercícios'}</span>
+        <div id="exercicios" tabIndex={-1} className="workout-create-step-heading">
+          <div><h3 id="workout-composer-title">2. Escolha os exercícios</h3><p>Ajuste as séries, repetições e cargas em cada exercício.</p></div>
+          {selectedExercises.length > 0 && <a href="#biblioteca-do-treino" className="button secondary sm">Adicionar exercícios</a>}
         </div>
         <div className="workout-create-composer">
           <WorkoutComposer
@@ -426,7 +424,7 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
             activeTemplateId={templateId}
           />
         </div>
-        <div className="card workout-create-finish">
+        <div id="revisar" tabIndex={-1} className="card workout-create-finish">
           <div>
             <h3>3. Revise e salve</h3>
             <p className="subtle">
