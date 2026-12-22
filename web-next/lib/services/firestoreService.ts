@@ -24,6 +24,7 @@ import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite
 import { User } from '../types/user';
 import type { UserWorkout } from '../types/workout';
 import { fetchEvaluations } from './evaluations';
+import type { OnlineEvaluation, PhysicalEvaluation, PhysicalTestEvaluation } from '@/lib/types/evaluation';
 import { isPremiumUserRecord } from './aiAccess';
 import { clearPersonalStudentsCache, getCachedPersonalStudents } from '../personalStudentsCache';
 import { clearDashboardCache } from '../dashboardCache';
@@ -569,34 +570,30 @@ async function listenToAlunosDoPersonal(
   };
 }
 
+export function mapEvaluationToAvaliacao(evaluation: PhysicalEvaluation): Avaliacao {
+  const online = evaluation.type === 'online' ? evaluation as OnlineEvaluation : undefined;
+  const composition = evaluation.type === 'fisica' ? (evaluation as PhysicalTestEvaluation).composicaoCorporal : undefined;
+  const numeric = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  return {
+    id: evaluation.id,
+    tipo: evaluation.type,
+    data: evaluation.date,
+    status: evaluation.status,
+    peso: numeric(online?.peso ?? composition?.peso),
+    altura: numeric(online?.altura ?? composition?.altura),
+    gorduraCorporal: numeric(composition?.percentualGordura),
+    imc: numeric(online?.imc ?? composition?.imc),
+    observacoes: typeof online?.observacoes === 'string' ? online.observacoes : undefined,
+  };
+}
+
 async function getAvaliacoesDoAluno(uid: string): Promise<Avaliacao[]> {
   try {
     const result = await fetchEvaluations(uid, undefined, { fromServer: true });
     if (result.error || !result.data) {
       throw new Error(result.error || 'Avaliações indisponíveis.');
     }
-    const getNumber = (value: unknown) => (typeof value === 'number' ? value : undefined);
-    const getText = (value: unknown) => (typeof value === 'string' ? value : undefined);
-    return result.data.slice(0, 5).map((evaluation) => ({
-      id: evaluation.id,
-      tipo: evaluation.type,
-      data: evaluation.date,
-      status: evaluation.status,
-      peso: 'peso' in evaluation ? getNumber((evaluation as { peso?: unknown }).peso) : undefined,
-      altura: 'altura' in evaluation ? getNumber((evaluation as { altura?: unknown }).altura) : undefined,
-      gorduraCorporal:
-        'composicaoCorporal' in evaluation
-          ? getNumber(
-              (evaluation as { composicaoCorporal?: { percentualGordura?: unknown } })
-                .composicaoCorporal?.percentualGordura
-            )
-          : undefined,
-      imc: 'imc' in evaluation ? getNumber((evaluation as { imc?: unknown }).imc) : undefined,
-      observacoes:
-        'observacoes' in evaluation
-          ? getText((evaluation as { observacoes?: unknown }).observacoes)
-          : undefined,
-    }));
+    return result.data.slice(0, 5).map(mapEvaluationToAvaliacao);
   } catch (error) {
     console.error('Error fetching avaliacoes:', error);
     throw error;

@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/lib/auth';
-import { firestoreService, mapUserWorkoutToTreino, type Treino, type Aluno, type Avaliacao, type DashboardStats } from '@/lib/services/firestoreService';
+import { firestoreService, mapEvaluationToAvaliacao, mapUserWorkoutToTreino, type Treino, type Aluno, type Avaliacao, type DashboardStats } from '@/lib/services/firestoreService';
+import { listenToEvaluationHistory } from '@/lib/services/evaluations';
 import { useAssignedWorkoutList } from '@/lib/hooks/useAssignedWorkoutList';
 import { getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
 import { getCachedDashboard, rememberDashboard, type DashboardSnapshot } from '@/lib/dashboardCache';
@@ -89,6 +90,7 @@ export function useDashboardData(enabled = true): DashboardData {
   const [hasLoadedOnce, setHasLoadedOnce] = useState(() => hasInitialData);
   const [error, setError] = useState<string | null>(null);
   const [studentSections, setStudentSections] = useState(() => getStudentSections(initialSnapshot, initialStudentWorkouts));
+  const [evaluationAttempt, setEvaluationAttempt] = useState(0);
   const realtimeRef = useRef(false);
   const requestIdRef = useRef(0);
 
@@ -154,19 +156,6 @@ export function useDashboardData(enabled = true): DashboardData {
           setStats(personalStats);
           rememberDashboard(user.uid, role || '', { treinos: [], alunos: fetchedAlunos, avaliacoes: [], stats: personalStats });
         }
-      } else if (role === 'aluno') {
-        const uid = user.uid;
-        const cached = getCachedDashboard(uid, role);
-        setStudentSections((current) => ({ ...current, evaluations: getStudentSections(cached).evaluations }));
-        try {
-          const items = await firestoreService.getAvaliacoesDoAluno(uid);
-          if (!isCurrentRequest()) return;
-          setAvaliacoes(items);
-          updateStudentCache(uid, { avaliacoes: items });
-          setStudentSections((current) => ({ ...current, evaluations: 'ready' }));
-        } catch {
-          if (isCurrentRequest()) setStudentSections((current) => ({ ...current, evaluations: 'error' }));
-        }
       }
     } catch (err) {
       if (!isCurrentRequest()) return;
@@ -189,11 +178,31 @@ export function useDashboardData(enabled = true): DashboardData {
 
   useEffect(() => {
     void fetchData();
-    if (role !== 'aluno') return;
-    const onReconnect = () => { void fetchData(); };
-    window.addEventListener('online', onReconnect);
-    return () => window.removeEventListener('online', onReconnect);
-  }, [fetchData, role]);
+  }, [fetchData]);
+
+  const retryEvaluations = useCallback(() => setEvaluationAttempt((attempt) => attempt + 1), []);
+
+  useEffect(() => {
+    if (!studentUid) return;
+    const unsubscribe = listenToEvaluationHistory(studentUid, (records) => {
+      const items = records.slice(0, 5).map(mapEvaluationToAvaliacao);
+      setAvaliacoes(items);
+      updateStudentCache(studentUid, { avaliacoes: items });
+      setStudentSections((current) => ({ ...current, evaluations: 'ready' }));
+    }, (error) => {
+      const code = (error as { code?: string })?.code;
+      if (code === 'permission-denied' || code === 'unauthenticated') {
+        setAvaliacoes([]);
+        updateStudentCache(studentUid, { avaliacoes: [] });
+      }
+      setStudentSections((current) => ({ ...current, evaluations: 'error' }));
+    });
+    window.addEventListener('online', retryEvaluations);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('online', retryEvaluations);
+    };
+  }, [studentUid, evaluationAttempt, retryEvaluations]);
 
   useEffect(() => {
     if (!studentUid || studentList.loading) return;
@@ -221,9 +230,12 @@ export function useDashboardData(enabled = true): DashboardData {
   }, [studentUid, studentList.loading, studentList.workouts, studentList.error]);
 
   const refresh = useCallback(() => {
-    if (studentUid) studentList.retry();
+    if (studentUid) {
+      studentList.retry();
+      retryEvaluations();
+    }
     return fetchData();
-  }, [studentUid, studentList.retry, fetchData]);
+  }, [studentUid, studentList.retry, retryEvaluations, fetchData]);
 
   useEffect(() => {
     if (!user?.uid || isAdmin || isAcademy || !isPersonal) {

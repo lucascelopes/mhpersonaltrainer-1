@@ -460,6 +460,8 @@ Os botões Subir e Descer permitem reordenar os exercícios no celular. A ordem 
 
 Treinos antigos abrem no mesmo editor numerado usado em Criar treino. Os campos gerais preenchem cada série e os valores já separados no texto do exercício são distribuídos quando correspondem à quantidade cadastrada. No Chromium a 390 px, o personal alterou a carga da segunda série e acrescentou a quarta. O aluno conferiu as duas na ficha e o formato usado pelo app recebeu os mesmos valores no Firebase local. Também foi verificada a edição por série do administrador e de um exercício do catálogo que ainda aguardava seu primeiro salvamento após uma queda de conexão.
 
+O Início do aluno agora acompanha as avaliações no mesmo fluxo do histórico. O cartão apresenta o peso, o IMC e o percentual de gordura registrados quando esses valores existem. Em Chromium a 390 px, com contas fictícias no Firebase local, a criação de uma avaliação física atualizou Início e Evolução sem recarregar. O cartão preservou o último registro durante a queda de conexão e recebeu a alteração ao reconectar. A exclusão voltou ao registro anterior e, quando não havia avaliações, mostrou a mensagem correspondente. As páginas iniciais do personal e do administrador abriram sem rolagem horizontal.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local
