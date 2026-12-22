@@ -14,8 +14,10 @@ const collections: CollectionEntry[] = [];
 const documents: DocumentEntry[] = [];
 type StoredCollection = { ownerUid: string; path: string; savedAt: number; data: DocumentData[] };
 
+const documentLibraryPath = /^users\/[^/]+\/arquivos$/;
+const storedPath = (path: string) => documentLibraryPath.test(path) ? `${path}:v2` : path;
 const canPersistPath = (path: string) =>
-  /^users\/[^/]+\/(arquivos|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas|createTreinos|pagamentos|feedback)$/.test(path);
+  /^users\/[^/]+\/(arquivos:v2|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas|createTreinos|pagamentos|feedback)$/.test(path);
 
 const reviveFirestoreValue = (key: string, value: unknown) => {
   if (value && typeof value === 'object' && 'seconds' in value && 'nanoseconds' in value &&
@@ -62,19 +64,26 @@ const writeStoredCollections = (stored: StoredCollection[]) => {
 };
 
 export function getPersistedCollection(ownerUid: string, path: string): DocumentData[] | null {
-  if (!ownerUid || !canPersistPath(path)) return null;
-  return readStoredCollections().find((entry) => entry.ownerUid === ownerUid && entry.path === path)?.data || null;
+  const key = storedPath(path);
+  if (!ownerUid || !canPersistPath(key)) return null;
+  return readStoredCollections().find((entry) => entry.ownerUid === ownerUid && entry.path === key)?.data || null;
 }
 
 export function rememberPersistedCollection(ownerUid: string, path: string, data: DocumentData[]): void {
-  if (!ownerUid || !canPersistPath(path)) return;
-  const previous = readStoredCollections().filter((entry) => entry.ownerUid === ownerUid && entry.path !== path);
-  writeStoredCollections([...previous, { ownerUid, path, savedAt: Date.now(), data }]);
+  const key = storedPath(path);
+  if (!ownerUid || !canPersistPath(key)) return;
+  const previous = readStoredCollections().filter((entry) => entry.ownerUid === ownerUid && entry.path !== key);
+  // The library only needs these fields to render a card before the server responds.
+  const rows = documentLibraryPath.test(path)
+    ? data.map(({ id, titulo, nome, createdAt, data: date }) => ({ id, titulo, nome, createdAt, data: date }))
+    : data;
+  writeStoredCollections([...previous, { ownerUid, path: key, savedAt: Date.now(), data: rows }]);
 }
 
 export function forgetPersistedCollection(ownerUid: string, path: string): void {
-  if (!ownerUid || !canPersistPath(path)) return;
-  writeStoredCollections(readStoredCollections().filter((entry) => entry.ownerUid !== ownerUid || entry.path !== path));
+  const key = storedPath(path);
+  if (!ownerUid || !canPersistPath(key)) return;
+  writeStoredCollections(readStoredCollections().filter((entry) => entry.ownerUid !== ownerUid || entry.path !== key));
 }
 
 export function getCachedCollection(ownerUid: string, query: Query<DocumentData>): DocumentData[] | null {
