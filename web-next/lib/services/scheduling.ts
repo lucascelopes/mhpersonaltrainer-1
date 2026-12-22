@@ -164,8 +164,8 @@ export async function createAppointment(
 }
 
 export async function bookWebAppointment(
-  booking: Pick<Appointment, 'alunoId' | 'personalId' | 'data' | 'horaInicio' | 'horaFim' | 'tipo' | 'observacoes'>
-): Promise<FetchResult<string>> {
+  booking: Pick<Appointment, 'alunoId' | 'personalId' | 'data' | 'horaInicio' | 'horaFim' | 'tipo' | 'observacoes'> & { attemptId: string; timeZone: string },
+): Promise<FetchResult<{ id: string; recovered?: boolean }>> {
   try {
     const { data: day, ...fields } = booking;
     const nextDay = new Date(day);
@@ -188,10 +188,9 @@ export async function bookWebAppointment(
       endMs: nextDay.getTime(),
       startAtMs: atTime(fields.horaInicio),
       endAtMs: atTime(fields.horaFim),
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     };
-    const result = await httpsCallable<typeof request, { id: string }>(functions, 'bookWebAppointment')(request);
-    if (result.data.id) return { data: result.data.id };
+    const result = await httpsCallable<typeof request, { id: string; recovered?: boolean }>(functions, 'bookWebAppointment')(request);
+    if (result.data.id) return { data: result.data };
   } catch (error) {
     const { code, message } = error as { code?: string; message?: string };
     if (message && ['functions/already-exists', 'functions/invalid-argument',
@@ -199,7 +198,7 @@ export async function bookWebAppointment(
       return { error: message };
     }
   }
-  return { error: 'Não foi possível salvar o compromisso. Os dados foram mantidos para uma nova tentativa.' };
+  return { error: 'A confirmação não chegou. Confira a agenda ou tente novamente com os mesmos dados.' };
 }
 
 export async function updateAppointment(
