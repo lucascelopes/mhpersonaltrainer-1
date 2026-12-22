@@ -30,3 +30,15 @@ export function classifyPersonalProfile(data: Record<string, unknown>): Personal
     ? 'personal'
     : 'legacy';
 }
+
+
+export const isEnabledProfileFlag = (value: unknown) =>
+  value === true || value === 'true' || value === 1;
+
+export function isStudentDirectoryProfile(data: Record<string, unknown>): boolean {
+  const accountType = String(data.accountType ?? '').trim().toLowerCase();
+  return !isEnabledProfileFlag(data.admin) &&
+    !isEnabledProfileFlag(data.academyAccount) &&
+    !['admin', 'academy', 'academia'].includes(accountType) &&
+    classifyPersonalProfile(data) !== 'personal';
+}

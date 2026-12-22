@@ -42,7 +42,7 @@ export default function AdminDashboardScreen() {
     );
   };
 
-  if (loading) {
+  if (loading && !overview) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
         <Loading />
@@ -53,11 +53,11 @@ export default function AdminDashboardScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity accessibilityLabel="Voltar" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}>
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={[styles.title, { color: colors.text }]}>Admin dashboard</Text>
-        <TouchableOpacity onPress={refresh}>
+        <Text style={[styles.title, { color: colors.text }]}>Painel administrativo</Text>
+        <TouchableOpacity accessibilityLabel="Atualizar painel" onPress={refresh} disabled={loading}>
           <Ionicons name="refresh" size={22} color={colors.primary} />
         </TouchableOpacity>
       </View>
@@ -69,36 +69,38 @@ export default function AdminDashboardScreen() {
           </Card>
         ) : null}
 
-        <View style={styles.summaryGrid}>
-          <Card style={[styles.summaryCard, { borderLeftColor: colors.primary }]}>
-            <Text style={[styles.summaryValue, { color: colors.primary }]}>
-              {overview?.totalUsers ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Usuarios</Text>
-          </Card>
-          <Card style={[styles.summaryCard, { borderLeftColor: colors.warning }]}>
-            <Text style={[styles.summaryValue, { color: colors.warning }]}>
-              {overview?.totalAdmins ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Admins</Text>
-          </Card>
-          <Card style={[styles.summaryCard, { borderLeftColor: colors.success }]}>
-            <Text style={[styles.summaryValue, { color: colors.success }]}>
-              {overview?.totalPersonals ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Personals</Text>
-          </Card>
-          <Card style={[styles.summaryCard, { borderLeftColor: colors.secondary }]}>
-            <Text style={[styles.summaryValue, { color: colors.secondary }]}>
-              {overview?.totalAlunos ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Alunos</Text>
-          </Card>
-        </View>
+        {overview && (
+          <View style={styles.summaryGrid}>
+            <Card style={[styles.summaryCard, { borderLeftColor: colors.primary }]}>
+              <Text style={[styles.summaryValue, { color: colors.primary }]}>
+                {overview.totalUsers}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Usuários</Text>
+            </Card>
+            <Card style={[styles.summaryCard, { borderLeftColor: colors.warning }]}>
+              <Text style={[styles.summaryValue, { color: colors.warning }]}>
+                {overview.totalAdmins}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Admins</Text>
+            </Card>
+            <Card style={[styles.summaryCard, { borderLeftColor: colors.success }]}>
+              <Text style={[styles.summaryValue, { color: colors.success }]}>
+                {overview.totalPersonals}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Personals</Text>
+            </Card>
+            <Card style={[styles.summaryCard, { borderLeftColor: colors.secondary }]}>
+              <Text style={[styles.summaryValue, { color: colors.secondary }]}>
+                {overview.totalAlunos}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Alunos</Text>
+            </Card>
+          </View>
+        )}
 
         <View style={styles.actionsRow}>
           <Button
-            title="Todos os usuarios"
+            title="Todos os usuários"
             onPress={() => router.push('/admin/users')}
             variant="primary"
             fullWidth
@@ -111,8 +113,15 @@ export default function AdminDashboardScreen() {
           />
         </View>
 
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Usuarios recentes</Text>
-        {overview?.recentUsers?.length ? (
+        <View style={styles.secondaryActions}>
+          <Button title="Avaliações" onPress={() => router.push('/evaluations')} variant="outline" style={styles.quickAction} />
+          <Button title="Agenda" onPress={() => router.push('/schedule')} variant="outline" style={styles.quickAction} />
+          <Button title="Mensagens" onPress={() => router.push('/(tabs)/chat')} variant="outline" style={styles.quickAction} />
+          <Button title="Notificações" onPress={() => router.push('/notifications')} variant="outline" style={styles.quickAction} />
+        </View>
+
+        {overview && <Text style={[styles.sectionTitle, { color: colors.text }]}>Usuários recentes</Text>}
+        {overview?.recentUsers.length ? (
           overview.recentUsers.map((user) => (
             <Card
               key={user.id}
@@ -139,14 +148,14 @@ export default function AdminDashboardScreen() {
               </View>
             </Card>
           ))
-        ) : (
+        ) : overview ? (
           <Card style={styles.emptyCard}>
             <Ionicons name="people-outline" size={40} color={colors.textSecondary} />
             <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
               Nenhum usuario encontrado.
             </Text>
           </Card>
-        )}
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -197,6 +206,16 @@ const styles = StyleSheet.create({
   actionsRow: {
     gap: spacing.sm,
     marginBottom: spacing.xl,
+  },
+  secondaryActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginBottom: spacing.xl,
+  },
+  quickAction: {
+    flexBasis: '44%',
+    flexGrow: 1,
   },
   sectionTitle: {
     fontSize: 16,
