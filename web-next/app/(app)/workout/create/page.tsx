@@ -10,6 +10,7 @@ import { confirmLinkedStudent } from '@/lib/services/firestoreService';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { createUserWorkout, createWorkout } from '@/lib/services/workouts';
 import WorkoutComposer from '@/components/workout/WorkoutComposer';
+import { getEditableWorkoutSets } from '@/lib/workoutSets';
 import { workoutTemplates, type WorkoutTemplate } from '@/lib/workoutTemplates';
 import { readWorkoutPlanDraft, removeWorkoutPlanDraft, writeWorkoutPlanDraft, type WorkoutPlanDraft } from '@/lib/workoutPlanDraft';
 
@@ -127,14 +128,13 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
     setError('');
 
     try {
-      const seriesValues = selectedExercises.map((exercise) => {
-        const count = Math.min(30, Math.max(1, Number.parseInt(exercise.sets, 10) || 1));
-        return exercise.seriesValues || Array.from({ length: count }, () => ({
+      const seriesValues = selectedExercises.map((exercise) =>
+        getEditableWorkoutSets(exercise.seriesValues, exercise.sets, {
           reps: exercise.reps,
           load: exercise.load,
           interval: exercise.interval,
-        }));
-      });
+        })
+      );
       if (scope === 'public') {
         const result = await createWorkout({
           nomeDoTreino: nome,

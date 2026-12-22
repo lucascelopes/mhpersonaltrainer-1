@@ -1307,6 +1307,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     if (addedExerciseKeys.has(normalized)) return;
 
     const nextNames = [...exerciseNames, name];
+    const nextSets = [...exerciseSets, []];
     const nextSeries = [...seriesRep, String(exercise.seriesRep ?? 3)];
     const nextReps = [...repeticoes, '12'];
     const nextCarga = [...carga, String(exercise.carga ?? 0)];
@@ -1316,6 +1317,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     const nextMedia = [...exerciseMedia, { videoUrl, photoUrl: exercise.fotoDoTreino || '', originalIndex: null, catalogId: exercise.id }];
 
     setExerciseNames(nextNames);
+    setExerciseSets(nextSets);
     setSeriesRep(nextSeries);
     setRepeticoes(nextReps);
     setCarga(nextCarga);
@@ -1325,6 +1327,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     setShowExerciseModal(false);
     persistWorkout({
       names: nextNames,
+      sets: nextSets,
       series: nextSeries,
       reps: nextReps,
       cargas: nextCarga,
@@ -1753,63 +1756,17 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
                       {isEditing ? (
                         <>
                           <fieldset disabled={saving} style={{ border: 0, minWidth: 0, padding: 0, margin: 0 }}>
-                          {exerciseSets[index]?.length ? (
-                            <>
-                              <SeriesEditor
-                                exercise={{ name: item, sets: String(exerciseSets[index].length), reps: repeticoes[index], load: carga[index], interval: intervalo[index], seriesValues: exerciseSets[index] }}
-                                onChange={(next) => updateExerciseSets(index, next.seriesValues)}
-                              />
-                            </>
-                          ) : <div className="workout-editor-fields">
-                            <label>
-                              Series
-                              <input
-                                className="workout-input"
-                                value={seriesRep[index] || ''}
-                                onChange={(event) => {
-                                  const next = [...seriesRep];
-                                  next[index] = event.target.value;
-                                  setSeriesRep(next);
-                                }}
-                              />
-                            </label>
-                            <label>
-                              Reps
-                              <input
-                                className="workout-input"
-                                value={repeticoes[index] || ''}
-                                onChange={(event) => {
-                                  const next = [...repeticoes];
-                                  next[index] = event.target.value;
-                                  setRepeticoes(next);
-                                }}
-                              />
-                            </label>
-                            <label>
-                              Carga
-                              <input
-                                className="workout-input"
-                                value={carga[index] || ''}
-                                onChange={(event) => {
-                                  const next = [...carga];
-                                  next[index] = event.target.value;
-                                  setCarga(next);
-                                }}
-                              />
-                            </label>
-                            <label>
-                              Intervalo
-                              <input
-                                className="workout-input"
-                                value={intervalo[index] || ''}
-                                onChange={(event) => {
-                                  const next = [...intervalo];
-                                  next[index] = event.target.value;
-                                  setIntervalo(next);
-                                }}
-                              />
-                            </label>
-                          </div>}
+                            <SeriesEditor
+                              exercise={{
+                                name: item || 'exercício',
+                                sets: seriesRep[index] || '',
+                                reps: repeticoes[index] || '',
+                                load: carga[index] || '',
+                                interval: intervalo[index] || '',
+                                seriesValues: exerciseSets[index],
+                              }}
+                              onChange={(next) => updateExerciseSets(index, next.seriesValues)}
+                            />
                           </fieldset>
                           <div className="workout-row-actions">
                             <button
