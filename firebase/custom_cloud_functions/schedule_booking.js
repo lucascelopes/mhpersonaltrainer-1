@@ -1,6 +1,7 @@
 const functions = require("firebase-functions/v1");
 const { FieldValue, Timestamp, getFirestore } = require("firebase-admin/firestore");
 const { findPersonal, parseCode, verifyInviteOwner } = require("./personal_invites");
+const { classifyPersonalProfile } = require("./profile_role");
 
 const TYPES = new Set(["treino", "avaliacao", "consulta", "acompanhamento", "online", "presencial"]);
 const INACTIVE = new Set(["cancelado", "reagendado", "nao_compareceu"]);
@@ -22,8 +23,7 @@ function participantType(profile) {
   const type = String(profile?.accountType || "").trim().toLowerCase();
   if (!profile || enabled(profile.admin) || enabled(profile.academyAccount) ||
       ["admin", "academy", "academia"].includes(type)) return null;
-  const student = type === "aluno" || profile.personalAccountId || profile.personalAccount || profile.nameDoSeuPersonal;
-  return !student && (type === "personal" || enabled(profile.professorAccount)) ? "personal" : "aluno";
+  return classifyPersonalProfile(profile) === "personal" ? "personal" : "aluno";
 }
 
 function readBooking(input) {
