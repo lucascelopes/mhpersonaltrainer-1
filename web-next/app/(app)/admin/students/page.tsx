@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { QueryConstraint } from 'firebase/firestore';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import DataTable from '@/components/data/DataTable';
@@ -21,7 +20,6 @@ interface UserRow extends DirectoryAccount {
 }
 
 const toBool = (value: any) => value === true || value === 'true' || value === 1;
-const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
 
 export default function AdminStudentsPage() {
   return (
@@ -32,7 +30,7 @@ export default function AdminStudentsPage() {
 }
 
 function AdminStudents() {
-  const { data, loading, error } = useCollectionData<UserRow>(['users'], EMPTY_QUERY_CONSTRAINTS);
+  const { data, loading, error, hasSnapshot, online, refresh } = useCollectionData<UserRow>(['users']);
   const [search, setSearch] = useState('');
   const students = useMemo(() => data.flatMap((user) => {
     if (getAdminDirectoryRole(user) !== 'aluno') return [];
@@ -58,8 +56,23 @@ function AdminStudents() {
     >
         <div className={`card ${styles.card}`}>
           {loading ? <p role="status">Carregando alunos...</p> : null}
-          {error ? <p role="alert">Não foi possível carregar os alunos. Tente novamente mais tarde.</p> : null}
-          {!loading && !error ? (
+          {!online || error ? (
+            <div className={styles.notice}>
+              {online ? (
+                <>
+                  <p role="alert">{hasSnapshot
+                    ? 'Não foi possível atualizar os alunos. Consulte a última lista salva.'
+                    : 'Não foi possível carregar os alunos.'}</p>
+                  <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+                </>
+              ) : (
+                <p role="status">{hasSnapshot
+                  ? 'Sem conexão. Você está vendo a última lista de alunos salva.'
+                  : 'Sem conexão. Reconecte-se para carregar os alunos.'}</p>
+              )}
+            </div>
+          ) : null}
+          {hasSnapshot ? (
             <>
               <div className={styles.toolbar}>
                 <p className={styles.count}>{filteredStudents.length} de {students.length} alunos</p>
