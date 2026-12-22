@@ -40,6 +40,7 @@ import { clearScopedMemoryListCache } from './scopedMemoryListCache';
 import { clearUserWorkoutsCache } from './userWorkoutsCache';
 import { clearWorkoutExecutions } from './workoutExecutionDraft';
 import { clearSupportDrafts } from './supportDraft';
+import { clearWorkoutPlanDrafts } from './workoutPlanDraft';
 
 function clearSessionData(): void {
   clearPersonalStudentsCache();
@@ -50,6 +51,7 @@ function clearSessionData(): void {
   clearUserWorkoutsCache();
   clearWorkoutExecutions();
   clearSupportDrafts();
+  clearWorkoutPlanDrafts();
 }
 
 interface AuthContextValue extends AuthState {

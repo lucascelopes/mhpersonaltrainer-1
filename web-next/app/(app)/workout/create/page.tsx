@@ -10,7 +10,8 @@ import { confirmLinkedStudent } from '@/lib/services/firestoreService';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { createUserWorkout, createWorkout } from '@/lib/services/workouts';
 import WorkoutComposer from '@/components/workout/WorkoutComposer';
-import { workoutTemplates, type WorkoutExerciseDraft, type WorkoutTemplate } from '@/lib/workoutTemplates';
+import { workoutTemplates, type WorkoutTemplate } from '@/lib/workoutTemplates';
+import { readWorkoutPlanDraft, removeWorkoutPlanDraft, writeWorkoutPlanDraft, type WorkoutPlanDraft } from '@/lib/workoutPlanDraft';
 
 const weekOptions = [
   { id: 'seg', label: 'Seg', value: 'Seg' },
@@ -23,38 +24,65 @@ const weekOptions = [
 ];
 
 export default function WorkoutCreatePage() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const { user, role } = useAuth();
   const { userId: scopedUserId } = useUserScope();
+  const studentId = searchParams.get('studentId') || (role === 'admin' ? scopedUserId : '');
+  const template = workoutTemplates.find((item) => item.id === searchParams.get('modelo'));
+  if (!user?.uid || !role) return <PageShell title="Criar treino" />;
+  const draftKey = JSON.stringify([user.uid, role, studentId, template?.id || '']);
+  return <WorkoutCreateForm key={draftKey} draftKey={draftKey} entryStudentId={studentId} entryTemplate={template} />;
+}
+
+function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
+  draftKey: string;
+  entryStudentId: string;
+  entryTemplate?: WorkoutTemplate;
+}) {
+  const router = useRouter();
+  const { user, role } = useAuth();
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
   const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '', true);
   const visibleStudents = roster.students;
   const savingWorkout = useRef(false);
-  const [initialTemplate] = useState(() => workoutTemplates.find((template) => template.id === searchParams.get('modelo')));
-  const [nome, setNome] = useState(initialTemplate?.nome ?? '');
-  const [objetivo, setObjetivo] = useState(initialTemplate?.objetivo ?? '');
-  const [duracao, setDuracao] = useState(initialTemplate?.duracao ?? '');
-  const [dias, setDias] = useState<string[]>(() => initialTemplate?.dias.map((day) => day === 'Sáb' ? 'Sab' : day) ?? []);
-  const [selectedExercises, setSelectedExercises] = useState<WorkoutExerciseDraft[]>(initialTemplate?.exercises ?? []);
-  const [scope, setScope] = useState<'user' | 'public'>('user');
-  const [pickedStudentId, setPickedStudentId] = useState<string | null>(null);
-  const [targetUserId, setTargetUserId] = useState(() => searchParams.get('studentId') || '');
+  const [initialDraft] = useState<WorkoutPlanDraft>(() => ({
+    nome: entryTemplate?.nome || '',
+    objetivo: entryTemplate?.objetivo || '',
+    duracao: entryTemplate?.duracao || '',
+    dias: entryTemplate?.dias.map((day) => day === 'Sáb' ? 'Sab' : day) || [],
+    selectedExercises: entryTemplate?.exercises || [],
+    scope: 'user',
+    pickedStudentId: null,
+    targetUserId: entryStudentId,
+    templateId: entryTemplate?.id || '',
+  }));
+  const [recoveredDraft] = useState(() => readWorkoutPlanDraft(draftKey));
+  const [draft, setDraft] = useState(() => recoveredDraft || initialDraft);
+  const [restored, setRestored] = useState(Boolean(recoveredDraft));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const selectedStudentId = pickedStudentId ?? searchParams.get('studentId') ?? '';
-
-  const toggleDay = (id: string) => {
-    setDias((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
-  };
+  const { nome, objetivo, duracao, dias, selectedExercises, scope, targetUserId, templateId } = draft;
+  const selectedStudentId = draft.pickedStudentId ?? entryStudentId;
 
   useEffect(() => {
-    if (!isAdmin) return;
-    if (!targetUserId && scopedUserId) {
-      setTargetUserId(scopedUserId);
-    }
-  }, [isAdmin, scopedUserId, targetUserId]);
+    if (draft !== initialDraft) writeWorkoutPlanDraft(draftKey, draft);
+  }, [draft, draftKey, initialDraft]);
+
+  const changeDraft = (patch: Partial<WorkoutPlanDraft>) => {
+    if (!savingWorkout.current) setDraft((current) => ({ ...current, ...patch }));
+  };
+
+  const toggleDay = (id: string) =>
+    changeDraft({ dias: dias.includes(id) ? dias.filter((item) => item !== id) : [...dias, id] });
+
+  const discardDraft = () => {
+    if (savingWorkout.current || !window.confirm('Descartar as alterações deste treino?')) return;
+    removeWorkoutPlanDraft(draftKey);
+    setDraft(initialDraft);
+    setRestored(false);
+    setError('');
+  };
 
   const selectedStudent = visibleStudents.find((aluno) => aluno.id === selectedStudentId);
   const requiresStudent = scope === 'user' && isPersonal;
@@ -64,11 +92,11 @@ export default function WorkoutCreatePage() {
   const hasWorkoutDraft = Boolean(nome.trim() || objetivo.trim() || duracao.trim() || dias.length || selectedExercises.length);
 
   const applyTemplate = (template: WorkoutTemplate) => {
-    setNome(template.nome);
-    setObjetivo(template.objetivo);
-    setDuracao(template.duracao);
-    setDias(template.dias.map((day) => day === 'Sáb' ? 'Sab' : day));
-    setSelectedExercises(template.exercises);
+    changeDraft({
+      nome: template.nome, objetivo: template.objetivo, duracao: template.duracao,
+      dias: template.dias.map((day) => day === 'Sáb' ? 'Sab' : day),
+      selectedExercises: template.exercises, templateId: template.id,
+    });
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -88,6 +116,10 @@ export default function WorkoutCreatePage() {
     }
     if (scope === 'user' && isAdmin && !targetUserId.trim()) {
       setError('Informe o UID do usuário para vincular o treino.');
+      return;
+    }
+    if (!navigator.onLine) {
+      setError('Sem conexão. Reconecte-se para salvar o treino. O formulário continua disponível nesta aba.');
       return;
     }
     savingWorkout.current = true;
@@ -133,6 +165,7 @@ export default function WorkoutCreatePage() {
         if (result.error || !result.data) {
           throw new Error(result.error || 'Erro ao criar treino.');
         }
+        removeWorkoutPlanDraft(draftKey);
         router.replace(`/workout/${result.data.id}`);
         return;
       }
@@ -166,10 +199,10 @@ export default function WorkoutCreatePage() {
       if (result.error || !result.data) {
         throw new Error(result.error || 'Erro ao criar treino.');
       }
+      removeWorkoutPlanDraft(draftKey);
       router.replace(`/workout/${result.data.id}?studentId=${encodeURIComponent(targetId)}`);
     } catch (err: any) {
       setError(err.message || 'Erro ao salvar treino.');
-    } finally {
       savingWorkout.current = false;
       setLoading(false);
     }
@@ -182,6 +215,12 @@ export default function WorkoutCreatePage() {
       breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
     >
       <div className="workout-create">
+        {draft !== initialDraft && (
+          <div className="workout-create-draft">
+            {restored && <p role="status">Rascunho recuperado nesta aba.</p>}
+            <button type="button" className="button secondary" onClick={discardDraft} disabled={loading}>Descartar alterações</button>
+          </div>
+        )}
         <div className="workout-create-flow" aria-label="Etapas para criar o treino">
           <span><b>1</b> Defina o destino</span>
           <span><b>2</b> Escolha os exercícios</span>
@@ -201,11 +240,11 @@ export default function WorkoutCreatePage() {
                 <fieldset className="workout-create-destination">
                   <legend>Onde salvar o treino?</legend>
                   <label className={scope === 'user' ? 'is-selected' : ''}>
-                    <input type="radio" name="workout-destination" value="user" checked={scope === 'user'} onChange={() => setScope('user')} />
+                    <input type="radio" name="workout-destination" value="user" checked={scope === 'user'} onChange={() => changeDraft({ scope: 'user' })} />
                     <span><strong>{isPersonal ? 'Para um aluno' : 'Para um usuário'}</strong><small>{isPersonal ? 'Aparece no perfil do aluno escolhido.' : 'Fica vinculado ao usuário informado.'}</small></span>
                   </label>
                   <label className={scope === 'public' ? 'is-selected' : ''}>
-                    <input type="radio" name="workout-destination" value="public" checked={scope === 'public'} onChange={() => setScope('public')} />
+                    <input type="radio" name="workout-destination" value="public" checked={scope === 'public'} onChange={() => changeDraft({ scope: 'public' })} />
                     <span><strong>Treino geral</strong><small>Salva uma rotina base sem aluno específico.</small></span>
                   </label>
                 </fieldset>
@@ -217,7 +256,7 @@ export default function WorkoutCreatePage() {
                     id="workout-create-student"
                     className="workout-create-input"
                     value={selectedStudent?.id || ''}
-                    onChange={(event) => setPickedStudentId(event.target.value)}
+                    onChange={(event) => changeDraft({ pickedStudentId: event.target.value })}
                     disabled={loading || !visibleStudents.length}
                     aria-busy={roster.loading && !visibleStudents.length}
                   >
@@ -252,7 +291,7 @@ export default function WorkoutCreatePage() {
                   <input
                     type="text"
                     value={targetUserId}
-                    onChange={(event) => setTargetUserId(event.target.value)}
+                    onChange={(event) => changeDraft({ targetUserId: event.target.value })}
                     placeholder="UID do usuário"
                     className="workout-create-input"
                   />
@@ -266,7 +305,7 @@ export default function WorkoutCreatePage() {
                 <input
                   type="text"
                   value={nome}
-                  onChange={(event) => setNome(event.target.value)}
+                  onChange={(event) => changeDraft({ nome: event.target.value })}
                   placeholder="Treino A - Superior"
                   className="workout-create-input"
                 />
@@ -276,7 +315,7 @@ export default function WorkoutCreatePage() {
                 <input
                   type="text"
                   value={objetivo}
-                  onChange={(event) => setObjetivo(event.target.value)}
+                  onChange={(event) => changeDraft({ objetivo: event.target.value })}
                   placeholder="Hipertrofia, condicionamento..."
                   className="workout-create-input"
                 />
@@ -286,7 +325,7 @@ export default function WorkoutCreatePage() {
                 <input
                   type="text"
                   value={duracao}
-                  onChange={(event) => setDuracao(event.target.value)}
+                  onChange={(event) => changeDraft({ duracao: event.target.value })}
                   placeholder="50 min"
                   className="workout-create-input"
                 />
@@ -379,9 +418,9 @@ export default function WorkoutCreatePage() {
           <WorkoutComposer
             selectedExercises={selectedExercises}
             hasWorkoutDraft={hasWorkoutDraft}
-            onExercisesChange={setSelectedExercises}
+            onExercisesChange={(exercises) => changeDraft({ selectedExercises: exercises })}
             onApplyTemplate={applyTemplate}
-            initialTemplateId={initialTemplate?.id}
+            activeTemplateId={templateId}
           />
         </div>
         <div className="card workout-create-finish">

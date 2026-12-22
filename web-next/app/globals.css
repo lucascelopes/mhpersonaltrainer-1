@@ -13356,6 +13356,17 @@
     gap: 20px;
   }
 
+  .workout-create-draft {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+
+  .workout-create-draft p { margin: 0; color: var(--portal-muted); }
+  .workout-create-draft button { min-height: 44px; }
+
   .workout-create-flow {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

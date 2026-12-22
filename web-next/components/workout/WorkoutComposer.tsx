@@ -89,7 +89,7 @@ type WorkoutComposerProps = {
   onExercisesChange: (exercises: WorkoutExerciseDraft[]) => void;
   onApplyTemplate: (template: WorkoutTemplate) => void;
   hasWorkoutDraft: boolean;
-  initialTemplateId?: string;
+  activeTemplateId: string;
 };
 
 export default function WorkoutComposer({
@@ -97,7 +97,7 @@ export default function WorkoutComposer({
   onExercisesChange,
   onApplyTemplate,
   hasWorkoutDraft,
-  initialTemplateId,
+  activeTemplateId,
 }: WorkoutComposerProps) {
   const [availableExercises, setAvailableExercises] = useState<Exercise[]>(() => getCachedExerciseCatalog()?.items || []);
   const [loading, setLoading] = useState(() => !getCachedExerciseCatalog());
@@ -107,7 +107,6 @@ export default function WorkoutComposer({
   const [category, setCategory] = useState('all');
   const [visibleCount, setVisibleCount] = useState(24);
   const [customName, setCustomName] = useState('');
-  const [activeTemplate, setActiveTemplate] = useState(initialTemplateId || '');
   const [pendingTemplate, setPendingTemplate] = useState<WorkoutTemplate | null>(null);
   const templateDialog = useRef<HTMLDialogElement>(null);
   const templateTrigger = useRef<HTMLButtonElement | null>(null);
@@ -184,7 +183,6 @@ export default function WorkoutComposer({
   }, [category, search]);
 
   const applyTemplate = (template: WorkoutTemplate) => {
-    setActiveTemplate(template.id);
     onApplyTemplate(template);
     setRecentlyAddedId(template.exercises[0]?.id || '');
   };
@@ -301,7 +299,7 @@ export default function WorkoutComposer({
           <button
             key={template.id}
             type="button"
-            className={`${styles.template} ${activeTemplate === template.id ? styles.templateActive : ''}`}
+            className={`${styles.template} ${activeTemplateId === template.id ? styles.templateActive : ''}`}
             onClick={(event) => {
               if (!hasWorkoutDraft) {
                 applyTemplate(template);
@@ -310,7 +308,7 @@ export default function WorkoutComposer({
               templateTrigger.current = event.currentTarget;
               setPendingTemplate(template);
             }}
-            aria-pressed={activeTemplate === template.id}
+            aria-pressed={activeTemplateId === template.id}
           >
             <img
               src={template.foto}
