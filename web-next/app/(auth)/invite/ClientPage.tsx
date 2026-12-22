@@ -14,7 +14,7 @@ type InvitePreview = Awaited<ReturnType<typeof previewPersonalInvite>>;
 type InviteLookup = { code: string; profile: InvitePreview | null; error: string; retryable: boolean };
 
 export default function InvitePage() {
-  const { login, isAuthenticated, isLoading, role, user, refreshUser } = useAuth();
+  const { login, logout, isAuthenticated, isLoading, role, user, refreshUser } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const code = searchParams.get('code')?.trim() ?? '';
@@ -27,6 +27,7 @@ export default function InvitePage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [switchingAccount, setSwitchingAccount] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   const submitting = useRef(false);
@@ -137,10 +138,25 @@ export default function InvitePage() {
     }
   };
 
+  const handleSwitchAccount = async () => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setSwitchingAccount(true);
+    setError('');
+    try {
+      const result = await logout();
+      if (result.success) router.replace(loginHref);
+      else setError('Não foi possível sair da conta. Tente novamente.');
+    } finally {
+      submitting.current = false;
+      setSwitchingAccount(false);
+    }
+  };
+
   return (
     <div className={`auth-card auth-card--student ${responsiveStyles.responsiveAuthCard}`}>
       <div className="auth-card-header">
-        <h1>{profile && !isAuthenticated ? 'Crie sua conta de aluno' : 'Convite do personal'}</h1>
+        <h1>Convite do personal</h1>
         <p className="subtle">
           {profile ? 'Confira o personal ao qual sua conta será vinculada.' : 'Use o código que seu personal compartilhou.'}
         </p>
@@ -197,80 +213,83 @@ export default function InvitePage() {
                   ? 'Ao continuar, o vínculo com seu personal atual será substituído.'
                   : 'Confirme para vincular sua conta de aluno a este personal.'}
               </p>
-              <button type="button" className="auth-submit" onClick={handleClaim} disabled={loading || profileLoading || !profile}>
+              <button type="button" className="auth-submit" onClick={handleClaim} disabled={loading || switchingAccount || profileLoading || !profile}>
                 {loading ? 'Vinculando...' : 'Vincular convite à minha conta'}
               </button>
             </>
           )}
           {error && <p className="auth-error" role="alert">{error}</p>}
+          <button type="button" className="auth-secondary" onClick={handleSwitchAccount} disabled={loading || switchingAccount}>
+            {switchingAccount ? 'Saindo da conta…' : 'Entrar com outra conta'}
+          </button>
           {!alreadyLinked && <Link href="/invite" className={`auth-link ${styles.back}`}>Usar outro código</Link>}
           <Link href="/app" className={`auth-link ${styles.back}`}>Voltar ao painel</Link>
         </div>
       ) : (
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          <label className="auth-field">
-            <span>Nome completo</span>
-            <input
-              type="text"
-              autoComplete="name"
-              placeholder="Seu nome"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              className="auth-input"
-            />
-          </label>
-          <label className="auth-field">
-            <span>Email</span>
-            <input
-              type="email"
-              autoComplete="email"
-              placeholder="seu@email.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className="auth-input"
-            />
-          </label>
-          <label className="auth-field">
-            <span>Senha</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              placeholder="********"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="auth-input"
-            />
-          </label>
-          <label className="auth-field">
-            <span>Confirmar senha</span>
-            <input
-              type="password"
-              autoComplete="new-password"
-              placeholder="********"
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-              className="auth-input"
-            />
-          </label>
-          {error && <p className="auth-error" role="alert">{error}</p>}
-          {success ? (
-            <button type="button" className="auth-submit" onClick={() => router.replace(loginHref)}>
-              Ir para o login
-            </button>
-          ) : (
-            <button type="submit" className="auth-submit" disabled={loading || profileLoading || !profile}>
-              {loading ? 'Salvando...' : 'Criar conta'}
-            </button>
-          )}
-        </form>
+        <>
+          <div className={styles.inviteLogin}>
+            <Link href={loginHref} className="auth-secondary">Já tenho conta de aluno</Link>
+          </div>
+          <form className="auth-form" aria-label="Criar conta de aluno" onSubmit={handleSubmit} noValidate>
+            <h2 className={styles.joinHeading}>Criar conta de aluno</h2>
+            <label className="auth-field">
+              <span>Nome completo</span>
+              <input
+                type="text"
+                autoComplete="name"
+                placeholder="Seu nome"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                className="auth-input"
+              />
+            </label>
+            <label className="auth-field">
+              <span>Email</span>
+              <input
+                type="email"
+                autoComplete="email"
+                placeholder="seu@email.com"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                className="auth-input"
+              />
+            </label>
+            <label className="auth-field">
+              <span>Senha</span>
+              <input
+                type="password"
+                autoComplete="new-password"
+                placeholder="********"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                className="auth-input"
+              />
+            </label>
+            <label className="auth-field">
+              <span>Confirmar senha</span>
+              <input
+                type="password"
+                autoComplete="new-password"
+                placeholder="********"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                className="auth-input"
+              />
+            </label>
+            {error && <p className="auth-error" role="alert">{error}</p>}
+            {success ? (
+              <button type="button" className="auth-submit" onClick={() => router.replace(loginHref)}>
+                Ir para o login
+              </button>
+            ) : (
+              <button type="submit" className="auth-submit" disabled={loading || profileLoading || !profile}>
+                {loading ? 'Salvando...' : 'Criar conta'}
+              </button>
+            )}
+          </form>
+        </>
       )}
 
-      {profile && !isLoading && !isAuthenticated && <div className={`auth-links ${styles.links}`}>
-        <span className="subtle">Já tem conta?</span>
-        <Link href={loginHref} className="auth-link">
-          Entrar
-        </Link>
-      </div>}
       {profile && !isLoading && !isAuthenticated && <div className={`auth-links ${styles.links}`}>
         <Link href="/register-aluno" className="auth-link">
           Criar conta sem convite

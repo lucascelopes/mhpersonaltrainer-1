@@ -15,3 +15,20 @@
   align-items: center;
   min-height: 48px;
 }
+
+.inviteLogin {
+  margin: 16px 0;
+}
+
+.inviteLogin :global(.auth-secondary) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  text-align: center;
+}
+
+.joinHeading {
+  margin: 0;
+  font-size: 1.05rem;
+}
