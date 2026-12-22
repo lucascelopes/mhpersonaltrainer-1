@@ -1,5 +1,9 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Exportação para o Firebase atualmente publicado
+
+Para reproduzir a criação de compromissos já servida pelo Hosting, defina `NEXT_PUBLIC_WEB_BOOKING_MODE=legacy` ao gerar a exportação. O formulário consulta a agenda acessível de cada perfil antes de gravar. A compilação padrão usa a reserva transacional. Essa opção depende de `bookWebAppointment` e dos dois índices compostos da Agenda. A indisponibilidade da função nunca aciona uma gravação direta na mesma tentativa.
+
 ## Nova conferência do pacote completo em 22/12/2026
 
 | Frente | Resultado observado |
