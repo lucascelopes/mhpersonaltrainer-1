@@ -154,6 +154,9 @@ async function registerStudentWithInvite(data) {
         acessoSuspenso: false,
         codigoPersonal: code.numeric,
         personalAccountId: personal.userRef.id,
+        personalAccount: personal.userRef,
+        alunoDesde: FieldValue.serverTimestamp(),
+        personalVinculadoEm: FieldValue.serverTimestamp(),
         nameDoSeuPersonal: cleanText(personalData.display_name || personalData.displayName, 'Personal'),
       });
       transaction.update(personal.userRef, { inviteRosterVersion: FieldValue.increment(1) });
@@ -197,18 +200,31 @@ async function claimPersonalInvite(data, context) {
     if (enabled(student.acessoSuspenso)) {
       throw new functions.https.HttpsError('failed-precondition', 'Seu acesso está suspenso. Fale com o suporte para verificar sua conta.');
     }
-    if (code.variants.includes(student.codigoPersonal) && student.personalAccountId === personal.userRef.id) return;
-    if (!isPremium(personalData)) {
+    const codeMatches = code.variants.includes(student.codigoPersonal);
+    const reference = student.personalAccount;
+    if (codeMatches && student.personalAccountId === personal.userRef.id &&
+        (!reference || reference.path === personal.userRef.path)) return;
+
+    const previousPersonalPath = student.personalAccountId ? `users/${student.personalAccountId}`
+      : reference?.path || (reference?.id ? `users/${reference.id}` : null);
+    const samePersonal = previousPersonalPath ? previousPersonalPath === personal.userRef.path : codeMatches;
+    if ((!samePersonal || !codeMatches) && !isPremium(personalData)) {
       const current = await linkedStudentCount((query) => transaction.get(query), db, code, personal.userRef.id, uid);
       if (current >= FREE_STUDENT_LIMIT) {
         throw new functions.https.HttpsError('resource-exhausted', 'Este personal atingiu o limite de alunos do plano gratuito.');
       }
     }
-    transaction.update(studentRef, {
+    const updates = {
       codigoPersonal: code.numeric,
       personalAccountId: personal.userRef.id,
+      personalAccount: personal.userRef,
       nameDoSeuPersonal: cleanText(personalData.display_name || personalData.displayName, 'Personal'),
-    });
+    };
+    if (!samePersonal) {
+      updates.personalVinculadoEm = FieldValue.serverTimestamp();
+      if (!student.alunoDesde) updates.alunoDesde = FieldValue.serverTimestamp();
+    }
+    transaction.update(studentRef, updates);
     transaction.update(personal.userRef, { inviteRosterVersion: FieldValue.increment(1) });
   });
   return { linked: true };

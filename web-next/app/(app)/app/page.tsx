@@ -356,9 +356,10 @@ export default function DashboardPage() {
     const alunosAtivos =
       dashboard.stats.alunosAtivos ??
       dashboard.alunos.filter((aluno) => aluno.status === 'ativo').length;
-    const novosEsteMes = dashboard.alunos.filter(
-      (aluno) => aluno.alunoDesde && aluno.alunoDesde >= startOfMonth
-    ).length;
+    const novosEsteMes = dashboard.alunos.filter((aluno) => {
+      const since = aluno.personalVinculadoEm || aluno.alunoDesde;
+      return since && since >= startOfMonth && since <= now;
+    }).length;
 
     const workoutLines = recentWorkouts.map(
       (item) => item.treino
@@ -487,9 +488,10 @@ export default function DashboardPage() {
     const alunosAtivos =
       dashboard.stats.alunosAtivos ??
       dashboard.alunos.filter((aluno) => aluno.status === 'ativo').length;
-    const novosEsteMes = dashboard.alunos.filter(
-      (aluno) => aluno.alunoDesde && aluno.alunoDesde >= startOfMonth
-    ).length;
+    const novosEsteMes = dashboard.alunos.filter((aluno) => {
+      const since = aluno.personalVinculadoEm || aluno.alunoDesde;
+      return since && since >= startOfMonth && since <= now;
+    }).length;
     const personalCode = String(personalAccount?.codigoPersonal || user?.codigoPersonal || '--');
     const stripeActive = !!user?.stripeAtivo;
     const hasSubscription = !!user?.assinatura;
