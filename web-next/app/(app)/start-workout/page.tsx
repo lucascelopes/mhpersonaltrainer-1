@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { useUserScope } from '@/lib/firestoreHooks';
+import { useOwnWorkoutDetail } from '@/lib/hooks/useOwnWorkoutDetail';
 import { useAuth } from '@/lib/auth';
-import { fetchAvailableExercises, fetchUserWorkoutById, fetchUserWorkouts, updateUserWorkout } from '@/lib/services/workouts';
+import { fetchAvailableExercises, fetchUserWorkoutById, refreshUserWorkoutsNow, updateUserWorkout } from '@/lib/services/workouts';
 import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
 import { forgetWorkoutExecution, newWorkoutExecution, readWorkoutExecution, rememberWorkoutExecution, type WorkoutExecution } from '@/lib/workoutExecutionDraft';
 import type { UserWorkout } from '@/lib/types/workout';
@@ -94,8 +95,12 @@ export default function StartWorkoutPage() {
     : cachedWorkouts?.[0] || null;
   const [workoutRecord, setWorkoutRecord] = useState<{ scope: string; data: UserWorkout | null }>(() => ({ scope: workoutScope, data: cachedWorkout }));
   const [loadingRecord, setLoadingRecord] = useState(() => ({ scope: workoutScope, loading: !cachedWorkout }));
-  const workout = workoutRecord.scope === workoutScope ? workoutRecord.data : cachedWorkout;
-  const loading = loadingRecord.scope === workoutScope ? loadingRecord.loading : !cachedWorkout;
+  const fallbackWorkout = workoutRecord.scope === workoutScope ? workoutRecord.data : cachedWorkout;
+  const ownWorkoutId = isStudent && targetUserId ? workoutParam || fallbackWorkout?.id || '' : '';
+  const ownWorkout = useOwnWorkoutDetail(isStudent ? ownerUid : '', ownWorkoutId);
+  const workout = ownWorkoutId ? ownWorkout.workout : fallbackWorkout;
+  const loading = ownWorkoutId ? ownWorkout.loading : ownWorkout.online && !workout &&
+    (loadingRecord.scope === workoutScope ? loadingRecord.loading : !cachedWorkout);
   const [completion, setCompletion] = useState<{
     scope: string;
     status: 'saving' | 'saved' | 'error';
@@ -107,7 +112,14 @@ export default function StartWorkoutPage() {
   const saved = completionState?.status === 'saved';
   const [loadError, setLoadError] = useState<{ scope: string; message: string } | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const loadMessage = loadError?.scope === workoutScope ? loadError.message : '';
+  const fallbackLoadError = loadError?.scope === workoutScope ? loadError.message : '';
+  const loadMessage = !ownWorkout.online
+    ? workout ? 'Sem conexão. Você está vendo a última versão disponível deste treino.' : 'Reconecte-se para abrir este treino.'
+    : ownWorkoutId
+      ? ownWorkout.accessDenied ? 'Este treino está indisponível para sua conta.'
+        : ownWorkout.error ? 'Não foi possível atualizar este treino.'
+          : !loading && !workout ? 'Treino não encontrado.' : ''
+      : fallbackLoadError;
   const [session, setSession] = useState<{ key: string; execution: WorkoutExecution } | null>(null);
   const [videoDuration, setVideoDuration] = useState(0);
   const [videoCurrent, setVideoCurrent] = useState(0);
@@ -117,52 +129,49 @@ export default function StartWorkoutPage() {
   const [videoFailed, setVideoFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const completionHeading = useRef<HTMLHeadingElement | null>(null);
+  const [catalogVideos, setCatalogVideos] = useState<Map<string, string> | null>(null);
+  const needsCatalog = Boolean(workout?.treino?.some((name, index) => name && !workout.videoUrls?.[index]));
 
   useEffect(() => {
     let active = true;
-    const resolveVideoUrls = async (workoutData: UserWorkout) => {
-      const stored = workoutData.videoUrls || [];
-      const needsFallback = (workoutData.treino || []).some(
-        (treino, index) => treino && !stored[index]
-      );
-      if (!needsFallback) return stored;
-      const exercisesResult = await fetchAvailableExercises();
+    if (!needsCatalog || !ownWorkout.online || catalogVideos) return;
+    void fetchAvailableExercises().then(({ data }) => {
+      if (!active || !data) return;
       const videoByName = new Map<string, string>();
-      (exercisesResult.data || []).forEach((exercise) => {
+      data.forEach((exercise) => {
         const url = exercise.videoUrl1080 || exercise.videoUrl720 || exercise.videoUrl;
         if (url) {
           videoByName.set(normalizeName(exercise.nomeDoTreino), url);
         }
       });
-      return (workoutData.treino || []).map(
-        (name, index) => stored[index] || videoByName.get(normalizeName(name || '')) || ''
-      );
-    };
+      setCatalogVideos(videoByName);
+    });
+    return () => { active = false; };
+  }, [catalogVideos, needsCatalog, ownWorkout.online]);
+
+  useEffect(() => {
+    if (ownWorkoutId || !ownWorkout.online) return;
+    let active = true;
     const load = async () => {
       if (!targetUserId) {
         setWorkoutRecord({ scope: workoutScope, data: null });
         setLoadingRecord({ scope: workoutScope, loading: false });
         return;
       }
-      setWorkoutRecord({ scope: workoutScope, data: cachedWorkout });
       setLoadingRecord({ scope: workoutScope, loading: !cachedWorkout });
       setLoadError(null);
       try {
         const result = workoutParam
           ? await fetchUserWorkoutById(targetUserId, workoutParam)
-          : await fetchUserWorkouts(targetUserId, false);
+          : await refreshUserWorkoutsNow(targetUserId, false);
         if (!active) return;
         const loaded = Array.isArray(result.data) ? result.data[0] : result.data;
         if (loaded) {
           setWorkoutRecord({ scope: workoutScope, data: loaded });
-          setLoadingRecord({ scope: workoutScope, loading: false });
-          const videoUrls = await resolveVideoUrls(loaded);
-          if (!active) return;
-          setWorkoutRecord({ scope: workoutScope, data: { ...loaded, videoUrls } });
         } else if (!result.error) {
           setWorkoutRecord({ scope: workoutScope, data: null });
         } else {
-          if (/não encontrado|permission|permissão/i.test(result.error)) {
+          if (result.accessDenied || /não encontrado|permission|permissão/i.test(result.error)) {
             setWorkoutRecord({ scope: workoutScope, data: null });
           }
           setLoadError({ scope: workoutScope, message: 'Não foi possível abrir este treino. Tente novamente ou volte à lista.' });
@@ -177,7 +186,7 @@ export default function StartWorkoutPage() {
     return () => {
       active = false;
     };
-  }, [ownerUid, targetUserId, workoutParam, loadAttempt]);
+  }, [targetUserId, workoutScope, workoutParam, loadAttempt, ownWorkoutId, ownWorkout.online]);
 
   const handleVideoToggle = async () => {
     const video = videoRef.current;
@@ -220,9 +229,9 @@ export default function StartWorkoutPage() {
       intervalo: workout.intervalo?.[index],
       sets: workout.seriesValues?.[index],
       setCount: workout.seriesValues?.[index]?.length || Math.max(1, Math.floor(parseMetricValue(workout.seriesRep?.[index], 1))),
-      videoUrl: workout.videoUrls?.[index],
+      videoUrl: workout.videoUrls?.[index] || catalogVideos?.get(normalizeName(String(name || ''))),
     }));
-  }, [workout]);
+  }, [catalogVideos, workout]);
 
   const totalExercises = exerciseItems.length;
   const structure = JSON.stringify(exerciseItems.map((item) => [item.name, item.setCount]));
@@ -376,7 +385,15 @@ export default function StartWorkoutPage() {
   const workoutLoadNotice = loadMessage && (
     <div className="card">
       <p role="status">{loadMessage}</p>
-      <button type="button" className="button secondary" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Tentar carregar novamente</button>
+      {ownWorkout.online && !ownWorkout.accessDenied && (ownWorkout.error || fallbackLoadError) && (
+        <button
+          type="button"
+          className="button secondary"
+          onClick={ownWorkoutId ? ownWorkout.refresh : () => setLoadAttempt((attempt) => attempt + 1)}
+        >
+          Tentar carregar novamente
+        </button>
+      )}
     </div>
   );
 
@@ -432,7 +449,14 @@ export default function StartWorkoutPage() {
         </header>
 
         {workoutLoadNotice}
-        {readyToFinish || saved ? completionPanel : (
+        {loading ? (
+          <p className="card" role="status">Carregando treino…</p>
+        ) : !workout ? (
+          <div className={`card ${styles.completion}`}>
+            {!loadMessage && <p>Nenhum treino ativo encontrado.</p>}
+            <Link href="/workouts" className="button secondary">Voltar para treinos</Link>
+          </div>
+        ) : readyToFinish || saved ? completionPanel : (
         <>
         <div
           className="student-start-progress"
@@ -584,12 +608,7 @@ export default function StartWorkoutPage() {
 
         <div className="student-start-upcoming">
           <h3>Próximos exercícios</h3>
-          {loading ? (
-            <div className="student-loading">
-              <p className="student-home-kicker">Carregando treino</p>
-              <p className="student-home-sub">Preparando exercicios.</p>
-            </div>
-          ) : !workout && loadMessage ? null : exerciseItems.length > currentExerciseIndex + 1 ? (
+          {exerciseItems.length > currentExerciseIndex + 1 ? (
             exerciseItems.slice(currentExerciseIndex + 1).map((exercise, index) => (
               <div key={exercise.id} className="student-start-card">
                 <div className="student-start-index">
