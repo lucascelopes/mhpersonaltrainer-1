@@ -675,7 +675,7 @@ export async function fetchEvaluations(
 
     return { data: merged, error: null };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    return { data: null, error: error.message, code: error.code };
   }
 }
 
