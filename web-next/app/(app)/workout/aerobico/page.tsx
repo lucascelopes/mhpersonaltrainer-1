@@ -8,12 +8,15 @@ import UserScopePicker from '@/components/data/UserScopePicker';
 import { useUserScope, formatDate } from '@/lib/firestoreHooks';
 import { listenToAerobicWorkouts } from '@/lib/services/workouts';
 import { useAuth } from '@/lib/auth';
+import { WORKOUT_SYNC_TIMEOUT_MS } from '@/lib/hooks/useAssignedWorkoutList';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { getCachedAerobicWorkouts, subscribeAerobicWorkouts } from '@/lib/userWorkoutsCache';
 import type { AerobicWorkout } from '@/lib/types/workout';
 import AerobicEditor from '@/components/workout/AerobicEditor';
 import { readAdminStudentId } from '@/lib/adminStudentScope';
 import styles from './page.module.css';
+
+const formatMinutes = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 20 });
 
 export default function AerobicoPage() {
   return (
@@ -122,16 +125,23 @@ function AerobicList({ actor, owner, canEdit, requestedRoutine, editId, onEdit, 
     syncConnection();
     window.addEventListener('online', reconnect);
     window.addEventListener('offline', syncConnection);
+    const reportUnavailable = () => {
+      setLoading(false);
+      setError(true);
+    };
+    const timeout = window.setTimeout(reportUnavailable, WORKOUT_SYNC_TIMEOUT_MS);
     const unsubscribeCache = subscribeAerobicWorkouts(actor, owner, (items, accessDenied) => {
+      window.clearTimeout(timeout);
       setRows(items);
       setLoading(false);
       setError(Boolean(accessDenied));
     });
     const unsubscribe = listenToAerobicWorkouts(actor, owner, () => {
-      setLoading(false);
-      setError(true);
+      window.clearTimeout(timeout);
+      reportUnavailable();
     });
     return () => {
+      window.clearTimeout(timeout);
       window.removeEventListener('online', reconnect);
       window.removeEventListener('offline', syncConnection);
       unsubscribe();
@@ -178,7 +188,7 @@ function AerobicList({ actor, owner, canEdit, requestedRoutine, editId, onEdit, 
           <ol className={styles.activities} aria-label="Atividades">
             {(routine.items || []).map((item, index) => {
               const metrics = [
-                item.duracaoMin !== undefined ? item.duracaoMin + ' min' : '',
+                item.duracaoMin !== undefined ? formatMinutes.format(item.duracaoMin) + ' min' : '',
                 item.intensidade || '',
                 item.series !== undefined ? item.series + ' séries' : '',
                 item.repeticoes !== undefined ? item.repeticoes + ' repetições' : '',

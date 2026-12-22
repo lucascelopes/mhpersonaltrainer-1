@@ -15,7 +15,7 @@ export default function AerobicEditor({ owner, routine, onSaved, onCancel }: {
 }) {
   const initialItems = routine?.items?.length ? routine.items : (routine?.treinos || []).map((nome): AerobicWorkoutItem => ({ nome }));
   const [activities, setActivities] = useState<Activity[]>(() => initialItems.length
-    ? initialItems.map(({ duracaoMin, ...item }, key) => ({ ...item, key, minutes: String(duracaoMin ?? '') }))
+    ? initialItems.map(({ duracaoMin, ...item }, key) => ({ ...item, key, minutes: String(duracaoMin ?? '').replace('.', ',') }))
     : [{ key: 0, nome: '', minutes: '' }]);
   const lastKey = useRef(initialItems.length || 1);
   const pending = useRef(false);
@@ -44,9 +44,10 @@ export default function AerobicEditor({ owner, routine, onSaved, onCancel }: {
         setError('Informe o nome de cada atividade.');
         return;
       }
-      const duration = activity.minutes ? Number(activity.minutes) : null;
-      if (duration !== null && (!Number.isFinite(duration) || duration <= 0)) {
-        setError('A duração precisa ser maior que zero.');
+      const minutes = activity.minutes.trim();
+      const duration = minutes ? Number(minutes.replace(',', '.')) : null;
+      if (duration !== null && (!/^\d+(?:[.,]\d+)?$/.test(minutes) || !Number.isFinite(duration) || duration <= 0)) {
+        setError(`Informe uma duração maior que zero para ${nome}.`);
         return;
       }
       const item: AerobicWorkoutItem = { nome };
@@ -90,7 +91,7 @@ export default function AerobicEditor({ owner, routine, onSaved, onCancel }: {
             </label>
             <div className={styles.metrics}>
               <label>Duração (min)
-                <input type="number" step="any" value={activity.minutes} onChange={(event) => changeActivity(activity.key, { minutes: event.target.value })} />
+                <input inputMode="decimal" value={activity.minutes} onChange={(event) => changeActivity(activity.key, { minutes: event.target.value })} />
               </label>
               <label>Intensidade
                 <input value={activity.intensidade || ''} onChange={(event) => changeActivity(activity.key, { intensidade: event.target.value })} />
