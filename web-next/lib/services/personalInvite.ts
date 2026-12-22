@@ -40,6 +40,23 @@ export function getPendingPersonalInviteHref(
   return !account?.personalAccountId && code !== null ? `/invite?code=${code}` : null;
 }
 
+export type PersonalInviteSetupIssue = { message: string; retryable: boolean };
+
+export function personalInviteSetupIssue(error: unknown): PersonalInviteSetupIssue {
+  const failure = error && typeof error === 'object' ? error as { code?: string; details?: { reason?: string } } : null;
+  const reason = failure?.details?.reason;
+  if (reason === 'invite-code-conflict') {
+    return { message: 'Seu código de convite aparece em outro cadastro. Fale com o suporte para regularizar o código.', retryable: false };
+  }
+  if (reason === 'personal-suspended') {
+    return { message: 'Sua conta de personal está suspensa. Fale com o suporte para verificar o acesso.', retryable: false };
+  }
+  if (reason === 'personal-profile-missing' || failure?.code === 'functions/permission-denied') {
+    return { message: 'O Firebase não confirmou o perfil profissional deste cadastro. Fale com o suporte.', retryable: false };
+  }
+  return { message: 'Não foi possível preparar o convite. Tente novamente.', retryable: true };
+}
+
 export const inviteErrorMessage = (error: unknown) => {
   const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
   if (code === 'functions/permission-denied') return 'Este convite é exclusivo para contas de aluno.';

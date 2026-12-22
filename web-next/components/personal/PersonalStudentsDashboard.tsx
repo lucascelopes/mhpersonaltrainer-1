@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { readStudentListFilters, rememberStudentListFilters, type StudentListStatus } from '@/lib/studentListFilters';
 import { formatStudentAccess } from '@/lib/studentActivity';
+import type { PersonalInviteSetupIssue } from '@/lib/services/personalInvite';
 import './PersonalStudentsDashboard.css';
 
 export type PersonalStudentRow = {
@@ -24,6 +25,7 @@ type PersonalStudentsDashboardProps = {
   inviteLink: string;
   inviteLoading: boolean;
   inviteOnline: boolean;
+  inviteIssue?: PersonalInviteSetupIssue;
   onRetryInvite: () => void;
   loading: boolean;
   initialQuery: string | null;
@@ -69,6 +71,7 @@ export default function PersonalStudentsDashboard({
   inviteLink,
   inviteLoading,
   inviteOnline,
+  inviteIssue,
   onRetryInvite,
   loading,
   initialQuery,
@@ -250,8 +253,10 @@ export default function PersonalStudentsDashboard({
               : !inviteOnline ? <p className="personal-students-feedback" role="status">Reconecte-se para preparar o convite.</p>
               : (
                 <>
-                  <p className="personal-students-feedback" role="status">Não foi possível preparar o convite.</p>
-                  <button type="button" className="personal-students-copy primary" onClick={onRetryInvite}>Tentar novamente</button>
+                  <p className="personal-students-feedback" role="status">{inviteIssue?.message || 'Não foi possível preparar o convite.'}</p>
+                  {inviteIssue?.retryable === false
+                    ? <Link href="/support" className="button secondary">Abrir suporte</Link>
+                    : <button type="button" className="personal-students-copy primary" onClick={onRetryInvite}>Tentar novamente</button>}
                 </>
               )}
             {feedback ? <p className="personal-students-feedback" role="status">{feedback}</p> : null}
