@@ -476,6 +476,8 @@ Alunos cujo cadastro contém um código de personal sem vínculo confirmado pode
 
 Os seletores profissionais que usam o cadastro compartilhado de alunos passaram a acompanhar as alterações confirmadas pelo Firebase. Em Chromium a 390 px, Criar treino, Arquivados, Cárdio e Enviar documento permaneceram abertos enquanto o aluno fictício confirmou o convite na própria sessão. A ficha de treino arquivado e a rotina de cárdio apareceram sem recarga, o nome do treino já digitado permaneceu no formulário e o aluno apareceu no seletor de documentos. Ao remover o vínculo de teste no Firebase local, o seletor de documentos retirou o aluno na aba aberta. O teste não enviou arquivos nem gravou o rascunho de treino.
 
+O formulário de Agenda passou a guardar um rascunho nesta aba, associado à conta, ao papel e ao ponto de entrada do formulário. Em Chromium a 390 px, o personal voltou à página com aluno, data, início, fim e observações e gravou um compromisso fictício no Firebase local. O aluno confirmou o vínculo pelo convite e, ao voltar, manteve a data, o horário e as observações. O administrador recarregou a página, recuperou as duas seleções e descartou o rascunho pela interface. A gravação confirmada e o descarte retiraram o rascunho correspondente. A prévia continua usando o fluxo de gravação compatível com o Firebase publicado.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local

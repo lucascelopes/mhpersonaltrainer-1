@@ -11,10 +11,11 @@ import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions'
 import { bookWebAppointment, getAppointmentTypeLabel } from '@/lib/services/scheduling';
 import { firestoreService } from '@/lib/services/firestoreService';
 import { parseScheduleDate } from '@/lib/scheduleDate';
+import { appointmentTypes, clearScheduleBookingDraft, readScheduleBookingDraft, rememberScheduleBookingDraft, type ScheduleBookingDraft } from '@/lib/scheduleBookingDraft';
+import { getPendingPersonalInviteHref } from '@/lib/services/personalInvite';
 import type { AppointmentType } from '@/lib/types/scheduling';
 import styles from './page.module.css';
 
-const types: AppointmentType[] = ['treino', 'avaliacao', 'consulta', 'acompanhamento', 'online', 'presencial'];
 const isEnabled = (value: unknown) => value === true || value === 'true' || value === 1;
 const validTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 const isUid = (value: string) => Boolean(value && !value.includes('/'));
@@ -103,6 +104,15 @@ export default function ScheduleCreatePage() {
   const { user, role } = useAuth();
   const { userId } = useUserScope();
   const params = useSearchParams();
+  if (!user?.uid || !role) return <PageShell title="Novo compromisso" />;
+  const scope = JSON.stringify([user.uid, role, params.get('date'), params.get('studentId'), role === 'admin' ? userId : '']);
+  return <ScheduleBookingForm key={scope} scope={scope} />;
+}
+
+function ScheduleBookingForm({ scope }: { scope: string }) {
+  const { user, role } = useAuth();
+  const { userId } = useUserScope();
+  const params = useSearchParams();
   const isPersonal = role === 'personal' || role === 'professor';
   const isStudent = role === 'aluno';
   const isAdmin = role === 'admin';
@@ -110,19 +120,42 @@ export default function ScheduleCreatePage() {
   const directory = useCollectionData<DirectoryProfile>(isAdmin ? ['users'] : []);
   const studentProfiles = useMemo(() => directory.data.filter((profile) => directoryRole(profile) === 'aluno'), [directory.data]);
   const personalProfiles = useMemo(() => directory.data.filter((profile) => directoryRole(profile) === 'personal'), [directory.data]);
-  const [type, setType] = useState<AppointmentType>('treino');
-  const [date, setDate] = useState(() => params.get('date') || '');
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
-  const [notes, setNotes] = useState('');
-  const [studentInput, setStudentInput] = useState<string | null>(null);
-  const [personalInput, setPersonalInput] = useState('');
+  const [initialDraft] = useState<ScheduleBookingDraft>(() => ({
+    type: 'treino',
+    date: params.get('date') || '',
+    start: '',
+    end: '',
+    notes: '',
+    studentInput: null,
+    personalInput: '',
+  }));
+  const [restoredDraft] = useState(() => readScheduleBookingDraft(scope));
+  const [draft, setDraft] = useState(() => restoredDraft || initialDraft);
+  const [showRestored, setShowRestored] = useState(Boolean(restoredDraft));
+  const { type, date, start, end, notes, studentInput, personalInput } = draft;
   const [legacyPersonal, setLegacyPersonal] = useState<{ code: string; id: string; name: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [savedId, setSavedId] = useState('');
   const pending = useRef(false);
 
+  const updateDraft = (fields: Partial<ScheduleBookingDraft>) => {
+    setDraft((current) => ({ ...current, ...fields }));
+  };
+
+  useEffect(() => {
+    if (draft !== initialDraft && !savedId) rememberScheduleBookingDraft(scope, draft);
+  }, [scope, draft, initialDraft, savedId]);
+
+  const discardDraft = () => {
+    if (pending.current || !window.confirm('Descartar as alterações deste compromisso?')) return;
+    clearScheduleBookingDraft(scope);
+    setDraft(initialDraft);
+    setShowRestored(false);
+    setError('');
+  };
+
+  const pendingInviteHref = isStudent ? getPendingPersonalInviteHref(user) : null;
   const personalCode = String(user?.codigoPersonal || '').trim();
   const legacy = legacyPersonal?.code === personalCode ? legacyPersonal : null;
   const linkedPersonalId = user?.personalAccountId || legacy?.id || '';
@@ -187,6 +220,7 @@ export default function ScheduleCreatePage() {
         return;
       }
       clearAgendaCache();
+      clearScheduleBookingDraft(scope, draft);
       setSavedId(result.data);
     } catch {
       setError('Não foi possível salvar o compromisso. Tente novamente.');
@@ -212,6 +246,12 @@ export default function ScheduleCreatePage() {
         </section>
       ) : (
         <form className={'card ' + styles.form} onSubmit={handleSubmit}>
+          {draft !== initialDraft && (
+            <div className={styles.draft}>
+              {showRestored && <p role="status">Rascunho recuperado nesta aba.</p>}
+              <button type="button" className="button secondary" disabled={saving} onClick={discardDraft}>Descartar rascunho</button>
+            </div>
+          )}
           {isStudent && (
             <div>
               <strong>{linkedPersonalName}</strong>
@@ -219,18 +259,25 @@ export default function ScheduleCreatePage() {
                 : !personalCode || personalCode === '0' ? 'Vincule um personal para solicitar um horário.'
                 : !legacy ? 'Buscando seu personal…'
                 : 'Não foi possível identificar o personal vinculado. Confira seu vínculo antes de continuar.'}</p>
-              {!linkedPersonalId && (!personalCode || personalCode === '0' || legacy) && <Link href="/personal/change-code">Conferir vínculo</Link>}
+              {pendingInviteHref ? (
+                <Link href={pendingInviteHref}>Confirmar vínculo com personal</Link>
+              ) : !linkedPersonalId && (!personalCode || personalCode === '0' || legacy) && (
+                <Link href="/personal/change-code">Conferir vínculo</Link>
+              )}
             </div>
           )}
           {isPersonal && (
             <div>
               <label>
                 Aluno
-                <select required value={studentId} disabled={saving || !roster.students.length} onChange={(event) => setStudentInput(event.target.value)}>
+                <select required value={studentId} disabled={saving || !roster.students.length} onChange={(event) => updateDraft({ studentInput: event.target.value })}>
                   <option value="">Selecione um aluno</option>
                   {roster.students.map((student) => <option key={student.id} value={student.uid || student.id}>{student.nome}</option>)}
                 </select>
               </label>
+              {requestedStudent && !rosterStudent && !roster.loading && !roster.error && (
+                <p role="status">O aluno deste link está indisponível na sua lista. Selecione outro aluno.</p>
+              )}
               {roster.error && <p role="status">{roster.error} <button type="button" className="button secondary" onClick={roster.retry}>Atualizar lista</button></p>}
               {roster.loading && !roster.students.length && <p role="status">Buscando alunos…</p>}
               {!roster.loading && !roster.error && !roster.students.length && (
@@ -241,23 +288,23 @@ export default function ScheduleCreatePage() {
           {isAdmin && (
             <>
               {directory.loading && !directory.data.length && <p role="status">Buscando usuários…</p>}
-              {directory.error && <p role="alert">Não foi possível atualizar a lista de usuários. <button type="button" className="button secondary" onClick={() => window.location.reload()}>Recarregar página</button></p>}
-              <ParticipantPicker label="Aluno" profiles={studentProfiles} selected={adminStudent} onSelect={setStudentInput} disabled={saving} loading={directory.loading} />
-              <ParticipantPicker label="Personal" profiles={personalProfiles} selected={adminPersonal} onSelect={setPersonalInput} disabled={saving} loading={directory.loading} />
+              {directory.error && <p role="alert">Não foi possível atualizar a lista de usuários. <button type="button" className="button secondary" onClick={directory.refresh}>Atualizar lista</button></p>}
+              <ParticipantPicker label="Aluno" profiles={studentProfiles} selected={adminStudent} onSelect={(studentInput) => updateDraft({ studentInput })} disabled={saving} loading={directory.loading} />
+              <ParticipantPicker label="Personal" profiles={personalProfiles} selected={adminPersonal} onSelect={(personalInput) => updateDraft({ personalInput })} disabled={saving} loading={directory.loading} />
             </>
           )}
           <label>
             Tipo de compromisso
-            <select value={type} onChange={(event) => setType(event.target.value as AppointmentType)} disabled={saving}>
-              {types.map((item) => <option key={item} value={item}>{getAppointmentTypeLabel(item)}</option>)}
+            <select value={type} onChange={(event) => updateDraft({ type: event.target.value as AppointmentType })} disabled={saving}>
+              {appointmentTypes.map((item) => <option key={item} value={item}>{getAppointmentTypeLabel(item)}</option>)}
             </select>
           </label>
-          <label>Data<input type="date" required value={date} disabled={saving} onChange={(event) => setDate(event.target.value)} /></label>
+          <label>Data<input type="date" required value={date} disabled={saving} onChange={(event) => updateDraft({ date: event.target.value })} /></label>
           <div className={styles.times}>
-            <label>Início<input type="time" required value={start} disabled={saving} onChange={(event) => setStart(event.target.value)} /></label>
-            <label>Fim<input type="time" required value={end} disabled={saving} onChange={(event) => setEnd(event.target.value)} /></label>
+            <label>Início<input type="time" required value={start} disabled={saving} onChange={(event) => updateDraft({ start: event.target.value })} /></label>
+            <label>Fim<input type="time" required value={end} disabled={saving} onChange={(event) => updateDraft({ end: event.target.value })} /></label>
           </div>
-          <label>Observações<textarea rows={3} value={notes} disabled={saving} onChange={(event) => setNotes(event.target.value)} /></label>
+          <label>Observações<textarea rows={3} value={notes} disabled={saving} onChange={(event) => updateDraft({ notes: event.target.value })} /></label>
           {error && <p role="alert">{error}</p>}
           <button className="button" type="submit" disabled={saving || !studentId || !personalId}>
             {saving ? 'Salvando…' : isStudent ? 'Solicitar horário' : 'Salvar compromisso'}

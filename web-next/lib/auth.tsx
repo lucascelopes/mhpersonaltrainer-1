@@ -37,6 +37,7 @@ import { clearPersonalStudentsCache } from './personalStudentsCache';
 import { clearFirestoreSnapshotCache } from './firestoreSnapshotCache';
 import { clearDashboardCache } from './dashboardCache';
 import { clearAgendaCache } from './agendaCache';
+import { clearScheduleBookingDraft } from './scheduleBookingDraft';
 import { clearScopedMemoryListCache } from './scopedMemoryListCache';
 import { clearUserWorkoutsCache } from './userWorkoutsCache';
 import { clearWorkoutExecutions } from './workoutExecutionDraft';
@@ -52,6 +53,7 @@ function clearSessionData(): void {
   clearFirestoreSnapshotCache();
   clearDashboardCache();
   clearAgendaCache();
+  clearScheduleBookingDraft();
   clearScopedMemoryListCache();
   clearUserWorkoutsCache();
   clearWorkoutExecutions();
