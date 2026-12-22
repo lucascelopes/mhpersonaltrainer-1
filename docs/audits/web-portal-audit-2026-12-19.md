@@ -403,6 +403,8 @@ O endereço `/students` passou a abrir o diretório completo para o administrado
 
 Em Criar treino, cada destinatário do rascunho tem um identificador de gravação que sobrevive à recarga da aba. Se o Firebase gravar o treino e o formulário perder a resposta, repetir o envio ao mesmo destinatário abre o registro original e preserva suas séries. No Firestore local, a simulação perdeu a confirmação após a gravação e recuperou um único treino para o aluno vinculado. O mesmo teste cobriu duas retomadas simultâneas, criação pelo aluno e pelo administrador e recusa de gravação pelo personal sem vínculo. A rotina geral usa o fluxo anterior.
 
+No editor de treinos existentes, o personal confirmou uma edição após reconectar, com o texto preservado durante a falha e sem perder o foco ao digitar o nome do exercício. No Chromium a 390 px, o administrador tentou gravar uma rotina geral que o cenário removeu do Firebase local. A tela preservou a edição e só confirmou o sucesso depois que a rotina foi restaurada e o envio foi repetido. O teste também verificou que tentar excluir sem conexão manteve a ficha aberta e que a exclusão confirmada pelo Firebase voltou à lista. As contas e os treinos usados eram fictícios.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local
