@@ -3,16 +3,38 @@ import {
   doc,
   getDocs,
   addDoc,
+  runTransaction,
   updateDoc,
   Timestamp,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { PaymentRecord } from '../types/finance';
 import { isPaymentPaid } from '../paymentStatus';
+import { getCachedMemoryList, rememberMemoryList } from '../scopedMemoryListCache';
 
 interface QueryResult<T> {
   data: T | null;
   error: string | null;
+}
+
+type InvoiceAttempt = { id: string; signature: string };
+const invoiceAttemptScope = 'finance:invoice-attempts';
+
+export async function getInvoiceAttempt(ownerUid: string, fields: unknown[]): Promise<InvoiceAttempt> {
+  const bytes = new TextEncoder().encode(JSON.stringify(fields));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const signature = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const attempts = getCachedMemoryList<InvoiceAttempt>(ownerUid, invoiceAttemptScope) ?? [];
+  const previous = attempts.find((attempt) => attempt.signature === signature && /^[a-f\d-]{36}$/i.test(attempt.id));
+  if (previous) return previous;
+  const attempt = { id: crypto.randomUUID(), signature };
+  rememberMemoryList(ownerUid, invoiceAttemptScope, [...attempts, attempt].slice(-12));
+  return attempt;
+}
+
+export function clearInvoiceAttempt(ownerUid: string, attempt: InvoiceAttempt) {
+  const attempts = getCachedMemoryList<InvoiceAttempt>(ownerUid, invoiceAttemptScope) ?? [];
+  rememberMemoryList(ownerUid, invoiceAttemptScope, attempts.filter((item) => item.id !== attempt.id));
 }
 
 const mapPayment = (id: string, data: any): PaymentRecord => ({
@@ -52,11 +74,12 @@ export async function fetchPaymentsForUser(
 
 export async function createPaymentForUser(
   userId: string,
-  data: Omit<PaymentRecord, 'id'>
-): Promise<QueryResult<PaymentRecord>> {
+  data: Omit<PaymentRecord, 'id'>,
+  attempt?: InvoiceAttempt,
+): Promise<QueryResult<PaymentRecord> & { alreadyRecorded?: boolean }> {
   try {
     const ref = collection(db, 'users', userId, 'pagamentos');
-    const docRef = await addDoc(ref, {
+    const fields = {
       valorDaCombranca: data.valorDaCombranca ?? 0,
       todoDiaDoMes: data.todoDiaDoMes ?? null,
       descricao: data.descricao ?? '',
@@ -73,7 +96,21 @@ export async function createPaymentForUser(
       planName: data.planName ?? null,
       createdByAcademy: data.createdByAcademy ?? false,
       academyId: data.academyId ?? null,
-    });
+    };
+    if (attempt) {
+      const docRef = doc(ref, attempt.id);
+      return await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(docRef);
+        const existing = snapshot.data();
+        if (existing) {
+          if (existing.webInvoiceAttempt !== attempt.signature) throw new Error('Identificador de fatura em uso.');
+          return { data: mapPayment(snapshot.id, existing), error: null, alreadyRecorded: true };
+        }
+        transaction.set(docRef, { ...fields, webInvoiceAttempt: attempt.signature });
+        return { data: { id: docRef.id, ...data }, error: null };
+      });
+    }
+    const docRef = await addDoc(ref, fields);
     return { data: { id: docRef.id, ...data }, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
