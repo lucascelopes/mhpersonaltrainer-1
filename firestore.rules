@@ -450,10 +450,27 @@ service cloud.firestore {
     }
 
     match /supporte/{document} {
-      allow read: if canAccessOwnerData(resource.data);
-      allow create: if canWriteOwnerData(request.resource.data);
-      allow update: if canAccessOwnerData(resource.data) || isAdmin();
-      allow delete: if isAdmin();
+      function ownsTicket(data) {
+        return signedIn() && (
+          data.get('userId', '') == request.auth.uid ||
+          data.get('uid', '') == request.auth.uid ||
+          data.get('user', null) == userPath(request.auth.uid)
+        );
+      }
+
+      function newOwnTicket(data) {
+        return ownsTicket(data) &&
+          data.get('userId', request.auth.uid) == request.auth.uid &&
+          data.get('uid', request.auth.uid) == request.auth.uid &&
+          data.get('user', userPath(request.auth.uid)) == userPath(request.auth.uid) &&
+          data.get('status', 'aberto') == 'aberto' &&
+          data.get('resposta', '') == '' &&
+          !data.keys().hasAny(['respostaPor', 'respostaPorNome', 'respostaEm']);
+      }
+
+      allow read: if isAdmin() || ownsTicket(resource.data);
+      allow create: if isAdmin() || newOwnTicket(request.resource.data);
+      allow update, delete: if isAdmin();
     }
 
     match /agendamento_mh_agendamento/{document} {

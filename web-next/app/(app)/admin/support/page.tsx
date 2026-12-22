@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import AdminGate from '@/components/AdminGate';
@@ -10,83 +10,18 @@ import { useAuth } from '@/lib/auth';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
 import { listenToSupportConversations } from '@/lib/services/chat';
 import type { Conversation } from '@/lib/types/chat';
+import {
+  normalizeSupportText, supportDate, supportPriority, supportProtocol, supportQueue, supportStatus,
+  SUPPORT_PRIORITY_LABELS as PRIORITY_LABEL, SUPPORT_QUEUE_LABELS, SUPPORT_STATUS_LABELS as STATUS_LABEL,
+  type SupportTicketRow, type TicketStatus,
+} from '@/lib/supportTickets';
 import styles from './page.module.css';
-
-type TicketStatus = 'aberto' | 'em_andamento' | 'respondido' | 'resolvido';
-
-type SupportTicketRow = {
-  id: string;
-  titulo?: string;
-  texto?: string;
-  categoria?: string;
-  priority?: string;
-  status?: string;
-  resposta?: string;
-  destino?: string;
-  userId?: string;
-  user?: { id?: string } | null;
-  criadoPorNome?: string;
-  respostaPorNome?: string;
-  data?: unknown;
-  d?: unknown;
-  createdAt?: unknown;
-  respostaEm?: unknown;
-};
 
 const PRIORITY_ORDER: Record<string, number> = {
   critica: 4,
   alta: 3,
   media: 2,
   baixa: 1,
-};
-
-const PRIORITY_LABEL = { critica: 'Crítica', alta: 'Alta', media: 'Média', baixa: 'Baixa' };
-const STATUS_LABEL: Record<TicketStatus, string> = {
-  aberto: 'Aberto',
-  em_andamento: 'Em andamento',
-  respondido: 'Respondido',
-  resolvido: 'Resolvido',
-};
-
-const normalizeText = (value?: string | null) =>
-  String(value || '').trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-
-const parseDate = (value: unknown): Date | null => {
-  if (!value) return null;
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-  if (typeof (value as { toDate?: () => Date })?.toDate === 'function') {
-    const parsed = (value as { toDate: () => Date }).toDate();
-    return Number.isNaN(parsed.getTime()) ? null : parsed;
-  }
-  const parsed = new Date(String(value));
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
-
-const normalizePriority = (value?: string | null): keyof typeof PRIORITY_LABEL => {
-  const normalized = normalizeText(value);
-  if (normalized === 'critica') return 'critica';
-  if (normalized === 'alta') return 'alta';
-  if (normalized === 'media') return 'media';
-  return 'baixa';
-};
-
-const normalizeStatus = (ticket: SupportTicketRow): TicketStatus => {
-  const status = String(ticket.status || '')
-    .trim()
-    .toLowerCase();
-  if (status === 'resolvido' || status === 'fechado') return 'resolvido';
-  if (status === 'respondido') return 'respondido';
-  if (status === 'em_andamento' || status === 'em andamento') return 'em_andamento';
-  if (String(ticket.resposta || '').trim()) return 'respondido';
-  return 'aberto';
-};
-
-const queueLabel = (value?: string | null) => {
-  const normalized = normalizeText(value);
-  if (normalized === 'tecnico') return 'Técnico';
-  if (normalized === 'financeiro') return 'Financeiro';
-  if (normalized === 'produto') return 'Produto';
-  return 'Administração';
 };
 
 function SupportConversationQueue() {
@@ -145,8 +80,18 @@ function SupportConversationQueue() {
 }
 
 export default function AdminSupportPage() {
+  return (
+    <PageShell title="Suporte administrativo" breadcrumbs={[{ label: 'Admin', href: '/admin' }, { label: 'Suporte' }]}>
+      <AdminGate>
+        <AdminTicketWorkspace />
+      </AdminGate>
+    </PageShell>
+  );
+}
+
+function AdminTicketWorkspace() {
   const { user } = useAuth();
-  const { data, loading, error } = useCollectionData<SupportTicketRow>(['supporte']);
+  const { data, loading, error, refresh } = useCollectionData<SupportTicketRow>(['supporte']);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | TicketStatus>('all');
   const [queueFilter, setQueueFilter] = useState<'all' | 'administrativo' | 'financeiro' | 'tecnico' | 'produto'>(
@@ -156,17 +101,21 @@ export default function AdminSupportPage() {
   const [responseDrafts, setResponseDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ ticketId: string; text: string; error?: boolean } | null>(null);
+  const pending = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (selectedId) heading.current?.focus();
+  }, [selectedId]);
 
   const normalized = useMemo(() => {
     return data
       .map((ticket) => {
-        const createdDate =
-          parseDate(ticket.data) || parseDate(ticket.d) || parseDate(ticket.createdAt) || null;
         return {
           ...ticket,
-          normalizedPriority: normalizePriority(ticket.priority),
-          normalizedStatus: normalizeStatus(ticket),
-          createdDate,
+          normalizedPriority: supportPriority(ticket),
+          normalizedStatus: supportStatus(ticket),
+          createdDate: supportDate(ticket.data, ticket.d, ticket.createdAt),
         };
       })
       .sort((a, b) => {
@@ -186,20 +135,20 @@ export default function AdminSupportPage() {
   }, [normalized]);
 
   const filtered = useMemo(() => {
-    const term = normalizeText(query);
+    const term = normalizeSupportText(query).replace(/^#/, '');
     return normalized.filter((ticket) => {
       if (statusFilter !== 'all' && ticket.normalizedStatus !== statusFilter) return false;
-      if (queueFilter !== 'all' && normalizeText(ticket.destino || 'administrativo') !== queueFilter) {
+      if (queueFilter !== 'all' && supportQueue(ticket.destino) !== queueFilter) {
         return false;
       }
       if (!term) return true;
-      return [ticket.titulo, ticket.texto, ticket.categoria, ticket.criadoPorNome, ticket.userId, ticket.user?.id]
-        .some((value) => normalizeText(value).includes(term));
+      return [ticket.titulo, ticket.texto, ticket.categoria, ticket.criadoPorNome, ticket.userId, ticket.user?.id, supportProtocol(ticket.id)]
+        .some((value) => normalizeSupportText(value).includes(term));
     });
   }, [normalized, query, statusFilter, queueFilter]);
 
   const selected = useMemo(() => {
-    return filtered.find((ticket) => ticket.id === selectedId) || filtered[0] || null;
+    return filtered.find((ticket) => ticket.id === selectedId) || null;
   }, [filtered, selectedId]);
   const responseText = selected ? (responseDrafts[selected.id] ?? selected.resposta ?? '') : '';
   const ticketFeedback = feedback && feedback.ticketId === selected?.id ? feedback : null;
@@ -212,7 +161,12 @@ export default function AdminSupportPage() {
 
   const updateTicket = async (status: TicketStatus) => {
     const reply = responseText.trim();
-    if (!selected || !user?.uid || saving || (status === 'respondido' && !reply)) return;
+    if (!selected || !user?.uid || pending.current || (status === 'respondido' && !reply)) return;
+    if (!navigator.onLine) {
+      setFeedback({ ticketId: selected.id, text: 'Reconecte-se para atualizar o chamado. Seu texto continua aqui.', error: true });
+      return;
+    }
+    pending.current = true;
     setSaving(true);
     setFeedback(null);
     try {
@@ -235,23 +189,13 @@ export default function AdminSupportPage() {
       console.error('Erro ao atualizar ticket:', errorSave);
       setFeedback({ ticketId: selected.id, text: 'Não foi possível atualizar o chamado agora.', error: true });
     } finally {
+      pending.current = false;
       setSaving(false);
     }
   };
 
   return (
-    <PageShell
-      title="Suporte administrativo"
-      description="Acompanhe chamados, responda aos usuários e atualize o status de cada solicitação."
-      breadcrumbs={[
-        { label: 'Admin', href: '/admin' },
-        { label: 'Suporte' },
-      ]}
-      actions={[{ label: 'Central de suporte', href: '/support' }]}
-    >
-      <AdminGate>
         <section className={styles.wrap}>
-          <SupportConversationQueue />
           <header className={styles.hero}>
             <h2>Chamados de suporte</h2>
             <div className={styles.stats}>
@@ -280,7 +224,7 @@ export default function AdminSupportPage() {
               aria-label="Buscar chamados"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Título, descrição, categoria ou usuário"
+              placeholder="Protocolo, assunto ou usuário"
             />
             <select aria-label="Filtrar por status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>
               <option value="all">Todos os status</option>
@@ -298,7 +242,12 @@ export default function AdminSupportPage() {
             </select>
           </div>
 
-          {error && <p className={styles.error} role="alert">Não foi possível atualizar a lista de chamados.</p>}
+          {error && (
+            <div className={styles.error} role="status">
+              <p>Não foi possível atualizar a lista de chamados.</p>
+              <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+            </div>
+          )}
 
           <div className={styles.grid}>
             <div className={styles.list}>
@@ -318,6 +267,8 @@ export default function AdminSupportPage() {
                     key={ticket.id}
                     type="button"
                     className={`${styles.item} ${selected?.id === ticket.id ? styles.itemActive : ''}`}
+                    aria-pressed={selected?.id === ticket.id}
+                    disabled={saving}
                     onClick={() => selectTicket(ticket)}
                   >
                     <div className={styles.itemTop}>
@@ -326,7 +277,8 @@ export default function AdminSupportPage() {
                     </div>
                     <p>{ticket.texto || 'Sem descrição.'}</p>
                     <div className={styles.itemMeta}>
-                      <span>{queueLabel(ticket.destino)}</span>
+                      <span>#{supportProtocol(ticket.id)}</span>
+                      <span>{SUPPORT_QUEUE_LABELS[supportQueue(ticket.destino)]}</span>
                       <span className={`${styles.badge} ${styles[`status_${status}`]}`}>
                         {STATUS_LABEL[status]}
                       </span>
@@ -348,7 +300,7 @@ export default function AdminSupportPage() {
                 <>
                   <div className={styles.detailHead}>
                     <div>
-                      <h3>{selected.titulo || 'Chamado sem título'}</h3>
+                      <h3 ref={heading} tabIndex={-1}>{selected.titulo || 'Chamado sem título'}</h3>
                       <p>{selected.texto || 'Sem descrição.'}</p>
                     </div>
                     <div className={styles.detailBadges}>
@@ -364,7 +316,7 @@ export default function AdminSupportPage() {
                   <div className={styles.detailMeta}>
                     <div>
                       <span>Fila</span>
-                      <strong>{queueLabel(selected.destino)}</strong>
+                      <strong>{SUPPORT_QUEUE_LABELS[supportQueue(selected.destino)]}</strong>
                     </div>
                     <div>
                       <span>Categoria</span>
@@ -376,14 +328,17 @@ export default function AdminSupportPage() {
                     </div>
                     <div>
                       <span>Solicitante</span>
-                      <strong>{selected.criadoPorNome || selected.userId || selected.user?.id || '-'}</strong>
+                      <strong>{selected.criadoPorNome || selected.userId || selected.user?.id || selected.uid || '-'}</strong>
                     </div>
+                    {selected.impacto && <div><span>Impacto</span><strong>{selected.impacto}</strong></div>}
+                    {selected.contextoLink && <div><span>Referência</span><strong>{selected.contextoLink}</strong></div>}
                   </div>
 
                   <label className={styles.replyLabel}>
                     Resposta do admin
                     <textarea
                       rows={8}
+                      disabled={saving}
                       value={responseText}
                       onChange={(event) => setResponseDrafts((drafts) => ({
                         ...drafts,
@@ -420,16 +375,12 @@ export default function AdminSupportPage() {
                     >
                       Resolver chamado
                     </button>
-                    <Link className="button secondary" href="/chat">
-                      Abrir chat
-                    </Link>
                   </div>
                 </>
               )}
             </aside>
           </div>
+          <SupportConversationQueue />
         </section>
-      </AdminGate>
-    </PageShell>
   );
 }

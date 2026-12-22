@@ -77,6 +77,7 @@ export default function SupportHomePage() {
               </button>
             )}
             <Link href="/support/ticket" className="button secondary">Abrir chamado</Link>
+            {role !== 'admin' && <Link href="/support/ticket?view=history" className="button secondary">Meus chamados</Link>}
           </div>
           {error && <p role="alert">{error}</p>}
         </section>
