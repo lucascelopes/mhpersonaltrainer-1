@@ -53,10 +53,9 @@ const isTreinoDoDia = (treino: Treino, todayKey: string) => {
   });
 };
 
-const isTreinoConcluidoHoje = (treino: Treino) => {
+const isTreinoConcluidoHoje = (treino: Treino, today: Date) => {
   const completed = toDate(treino?.lastCompletedAt);
   if (!completed) return false;
-  const today = new Date();
   return (
     completed.getFullYear() === today.getFullYear() &&
     completed.getMonth() === today.getMonth() &&
@@ -773,10 +772,13 @@ export default function DashboardPage() {
 
   if (role === 'aluno') {
     const { workouts, evaluations } = dashboard.studentSections;
-    const todayKey = getWeekdayKey(new Date());
+    const today = new Date();
+    const todayKey = getWeekdayKey(today);
     const treinosDoDia = dashboard.treinos.filter((treino) => isTreinoDoDia(treino, todayKey));
-    const treinoPrincipal = treinosDoDia[0] || dashboard.treinos[0] || null;
-    const treinoConcluidoHoje = treinoPrincipal ? isTreinoConcluidoHoje(treinoPrincipal) : false;
+    const treinoPrincipal = treinosDoDia.find((treino) => !isTreinoConcluidoHoje(treino, today))
+      || treinosDoDia[0] || dashboard.treinos[0] || null;
+    const treinoConcluidoHoje = treinoPrincipal ? isTreinoConcluidoHoje(treinoPrincipal, today) : false;
+    const outrosTreinos = dashboard.treinos.filter((treino) => treino.id !== treinoPrincipal?.id).slice(0, 3);
     const functionTiles = [
       {
         id: 'avaliacoes',
@@ -797,7 +799,6 @@ export default function DashboardPage() {
       { id: 'feedbacks', label: 'Meus feedbacks', href: '/feedbacks', abbr: 'FB' },
       { id: 'financeiro', label: 'Financeiro', href: '/financeiro/aluno', abbr: 'FI' },
       { id: 'arquivos', label: 'Arquivos', href: '/documents/aluno', abbr: 'AR' },
-      { id: 'notificacoes', label: 'Notificações', href: '/notifications', abbr: 'NO' },
     ];
     const firstName = user?.displayName?.split(' ')[0] || 'Aluno';
     const displayName = user?.displayName || user?.email || 'Aluno';
@@ -827,7 +828,6 @@ export default function DashboardPage() {
             <div className="student-home-title">
               <p className="student-home-kicker">Bem-vindo de volta,</p>
               <h1>{firstName}</h1>
-              <p className="student-home-sub">Veja seu treino e acompanhe seu progresso.</p>
             </div>
             <div className="student-home-actions">
               <Link className="student-home-action" href="/notifications" aria-label="Notificações">
@@ -845,7 +845,12 @@ export default function DashboardPage() {
 
           <div className="student-hero-card">
             {treinoPrincipal ? (
-              <Link href={`/workout/${treinoPrincipal.id}`} className="student-hero-card-link">
+              <Link
+                href={treinoConcluidoHoje
+                  ? '/workout/' + encodeURIComponent(treinoPrincipal.id)
+                  : '/start-workout?workoutId=' + encodeURIComponent(treinoPrincipal.id)}
+                className="student-hero-card-link"
+              >
                 <div className="student-hero-content">
                   <span className="student-hero-kicker">
                     {treinosDoDia.length ? 'Treino de hoje' : 'Seu treino'}
@@ -865,6 +870,9 @@ export default function DashboardPage() {
                       <span className="student-hero-meta-text">{treinoPrincipal.duracao}</span>
                     )}
                   </div>
+                  <span className="student-hero-action">
+                    {treinoConcluidoHoje ? 'Ver treino' : 'Iniciar treino'} <span aria-hidden="true">→</span>
+                  </span>
                 </div>
                 <div className={`student-hero-icon${treinoConcluidoHoje ? ' is-success' : ''}`}>
                   {treinoConcluidoHoje ? <IconCheck /> : <IconClock />}
@@ -968,16 +976,16 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {dashboard.treinos.length > 0 && <section className="student-section">
+        {outrosTreinos.length > 0 && <section className="student-section">
           <div className="student-section-header">
-            <h2>Seus treinos</h2>
+            <h2>Outros treinos</h2>
             <Link href="/workouts" className="student-link">
               Ver todos
             </Link>
           </div>
           <div className="student-treino-list">
-            {dashboard.treinos.slice(0, 4).map((treino) => {
-              const concluidoHoje = isTreinoConcluidoHoje(treino);
+            {outrosTreinos.map((treino) => {
+              const concluidoHoje = isTreinoConcluidoHoje(treino, today);
               return (
                 <div key={treino.id} className="student-treino-card">
                   <div className="student-treino-icon">
