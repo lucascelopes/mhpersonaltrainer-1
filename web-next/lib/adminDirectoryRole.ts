@@ -1,3 +1,5 @@
+import { classifyPersonalProfile } from './profileRole';
+
 export type AdminDirectoryRole = 'admin' | 'academy' | 'personal' | 'aluno';
 
 export type DirectoryAccount = {
@@ -17,11 +19,7 @@ export function getAdminDirectoryRole(account: DirectoryAccount): AdminDirectory
   if (enabled(account.admin)) return 'admin';
   if (enabled(account.academyAccount)) return 'academy';
 
-  const type = typeof account.accountType === 'string' ? account.accountType.trim().toLowerCase() : '';
-  if (type === 'aluno' || account.personalAccountId || account.personalAccount || account.nameDoSeuPersonal) {
-    return 'aluno';
-  }
-  return type === 'personal' || enabled(account.professorAccount) ? 'personal' : 'aluno';
+  return classifyPersonalProfile(account) === 'personal' ? 'personal' : 'aluno';
 }
 
 export const normalizeDirectorySearch = (value: string) =>

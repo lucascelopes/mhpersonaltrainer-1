@@ -35,6 +35,7 @@ import { ensurePersonalIdentity, inviteErrorMessage, registerStudentWithInvite }
 import { academyRegistrationErrorMessage, registerAcademyWithCode } from './services/academyRegistration';
 import { clearPersonalStudentsCache } from './personalStudentsCache';
 import { clearFirestoreSnapshotCache } from './firestoreSnapshotCache';
+import { classifyPersonalProfile } from './profileRole';
 import { clearDashboardCache } from './dashboardCache';
 import { clearAgendaCache } from './agendaCache';
 import { clearScheduleBookingDraft } from './scheduleBookingDraft';
@@ -212,8 +213,7 @@ const mapUserData = (uid: string, data: Record<string, any>): User => ({
   genero: data.genero,
   createdTime: data.created_time?.toDate?.() || new Date(),
   lastActiveTime: data.last_active_time?.toDate?.(),
-  professorAccount: !(String(data.accountType || '').toLowerCase() === 'aluno' || data.personalAccountId || data.personalAccount || data.nameDoSeuPersonal) &&
-    (String(data.accountType || '').toLowerCase() === 'personal' || toBool(data.professorAccount)),
+  professorAccount: classifyPersonalProfile(data) === 'personal',
   admin: toBool(data.admin),
   academyAccount: toBool(data.academyAccount),
   assinatura: toBool(data.assinatura),
@@ -309,9 +309,7 @@ const fetchUserDoc = async (uid: string, fromServer = false): Promise<User | nul
   }
   const data = userDoc.data();
   let user = mapUserData(uid, data);
-  const isStudentAccount = String(data.accountType || '').toLowerCase() === 'aluno' || !!data.personalAccountId ||
-    !!data.personalAccount || !!data.nameDoSeuPersonal;
-  if (!isStudentAccount && !user.professorAccount && !user.admin && !user.academyAccount) {
+  if (classifyPersonalProfile(data) === 'legacy' && !user.admin && !user.academyAccount) {
     try {
       const [nestedPersonal, legacyPersonal] = await Promise.all([
         getDocs(query(collection(db, 'users', uid, 'personalAccount'), limit(1))),

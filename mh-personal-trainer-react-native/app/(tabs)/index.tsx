@@ -2023,10 +2023,7 @@ function PersonalHomeScreen({ padding, refreshing, onRefresh, alunos, stats, err
         setPersonalCode(resolved && resolved !== '0' ? resolved : '');
         const parsed = Number(resolved);
         if (resolved && resolved !== '0' && Number.isFinite(parsed) && parsed > 0) {
-          updateUser({
-            professorAccount: true,
-            codigoPersonal: parsed,
-          });
+          updateUser({ codigoPersonal: parsed });
         }
       })
       .catch(() => {
