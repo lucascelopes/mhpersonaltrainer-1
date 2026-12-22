@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import ProfileInfoEditor from './ProfileInfoEditor';
 import styles from './ProfileEditBottomSheet.module.css';
 
@@ -10,52 +10,43 @@ type ProfileEditBottomSheetProps = {
 };
 
 export default function ProfileEditBottomSheet({ open, onClose }: ProfileEditBottomSheetProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !dialog.current) return;
+    const panel = dialog.current;
+    if (!panel.open) panel.showModal();
     const body = document.body;
     const originalOverflow = body.style.overflow;
     body.style.overflow = 'hidden';
     return () => {
+      panel.close();
       body.style.overflow = originalOverflow;
     };
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   return (
-    <div className={styles.sheet} role="presentation">
-      <button type="button" className={styles.overlay} onClick={onClose} aria-label="Fechar editor de perfil" />
-      <div
-        className={styles.panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="profile-edit-sheet-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className={styles.handle} />
-        <div className={styles.header}>
-          <div>
-            <p className={styles.kicker}>Perfil</p>
-            <h3 id="profile-edit-sheet-title">Editar perfil do personal</h3>
-            <p className="subtle">Atualize dados profissionais e informacoes da sua conta.</p>
-          </div>
-          <button type="button" className="button secondary sm" onClick={onClose}>
-            Fechar
-          </button>
-        </div>
-        <div className={styles.body}>
-          <ProfileInfoEditor includeProfessionalFields initialTab="professional" variant="plain" />
-        </div>
+    <dialog
+      ref={dialog}
+      className={styles.panel}
+      aria-labelledby="profile-edit-sheet-title"
+      onClose={(event) => { if (!event.currentTarget.open) onClose(); }}
+      onClick={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+          event.currentTarget.close();
+        }
+      }}
+    >
+      <div className={styles.header}>
+        <h3 id="profile-edit-sheet-title">Editar perfil profissional</h3>
+        <form method="dialog"><button type="submit" className="button secondary sm">Fechar</button></form>
       </div>
-    </div>
+      <div className={styles.body}>
+        <ProfileInfoEditor includeProfessionalFields initialTab="professional" variant="plain" />
+      </div>
+    </dialog>
   );
 }

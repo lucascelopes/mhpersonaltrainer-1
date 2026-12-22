@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import PageShell from '@/components/PageShell';
-import UserScopePicker from '@/components/data/UserScopePicker';
 import ProfileEditBottomSheet from '@/components/profile/ProfileEditBottomSheet';
-import { formatDate, useDocumentData, useUserScope } from '@/lib/firestoreHooks';
+import { formatDate, useDocumentData } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
 import { portalVersion } from '@/lib/portalVersion';
 import Link from 'next/link';
@@ -90,8 +89,7 @@ const IconLogout = () => (
 
 export default function ProfilePage() {
   const { user, role, logout } = useAuth();
-  const { userId } = useUserScope();
-  const { data } = useDocumentData<any>(['users', userId]);
+  const { data } = useDocumentData(['users', user?.uid]);
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedSheet = searchParams.get('sheet');
@@ -318,7 +316,7 @@ export default function ProfilePage() {
       description: isProfessional
         ? 'Especialidades, registro e redes.'
         : isAcademy
-          ? 'Dados operacionais da academia.'
+          ? 'Localidade e informações adicionais.'
           : 'Troca do codigo de vinculacao.',
     },
     {
@@ -342,10 +340,12 @@ export default function ProfilePage() {
       description: 'Suporte e orientacoes.',
     },
   ];
+  if (role === 'admin') {
+    quickActions.push({ href: '/admin/users', title: 'Diretório de usuários', description: 'Consulte os cadastros no painel administrativo.' });
+  }
 
   return (
     <PageShell title="Perfil" description="Seu perfil, preferencias e atalhos.">
-      <UserScopePicker />
       <section className="profile-panel profile-v3">
         <div className="profile-v3-hero">
           <div className="profile-v3-identity">
