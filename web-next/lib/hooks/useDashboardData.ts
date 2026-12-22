@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/lib/auth';
 import { firestoreService, mapEvaluationToAvaliacao, mapUserWorkoutToTreino, type Treino, type Aluno, type Avaliacao, type DashboardStats } from '@/lib/services/firestoreService';
 import { listenToEvaluationHistory } from '@/lib/services/evaluations';
 import { useAssignedWorkoutList } from '@/lib/hooks/useAssignedWorkoutList';
-import { getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
-import { getCachedDashboard, rememberDashboard, type DashboardSnapshot } from '@/lib/dashboardCache';
+import { clearPersonalStudentsCache, getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
+import { clearDashboardCache, getCachedDashboard, rememberDashboard, type DashboardSnapshot } from '@/lib/dashboardCache';
 import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
 
 const EMPTY_STATS: DashboardStats = {
@@ -91,24 +91,15 @@ export function useDashboardData(enabled = true): DashboardData {
   const [error, setError] = useState<string | null>(null);
   const [studentSections, setStudentSections] = useState(() => getStudentSections(initialSnapshot, initialStudentWorkouts));
   const [evaluationAttempt, setEvaluationAttempt] = useState(0);
-  const realtimeRef = useRef(false);
-  const requestIdRef = useRef(0);
+  const [rosterAttempt, setRosterAttempt] = useState(0);
 
   const isPersonal = role === 'personal' || role === 'professor';
-  const isAdmin = role === 'admin';
-  const isAcademy = role === 'academy';
-
-  useEffect(() => {
-    requestIdRef.current += 1;
-    return () => { requestIdRef.current += 1; };
-  }, [user?.uid, role]);
 
   useEffect(() => {
     if (!user?.uid || !role) return;
     const cached = getCachedDashboard(user.uid, role);
     const cachedStudentWorkouts = role === 'aluno' ? getStudentWorkouts(user.uid, cached) : null;
     const cachedTreinos = role === 'aluno' ? cachedStudentWorkouts || [] : cached?.treinos || [];
-    realtimeRef.current = false;
     setSnapshotUid(user.uid);
     setSnapshotRole(role);
     setError(null);
@@ -132,53 +123,6 @@ export function useDashboardData(enabled = true): DashboardData {
     setHasLoadedOnce(true);
     setLoading(false);
   }, [user?.uid, role]);
-
-  const fetchData = useCallback(async () => {
-    const requestId = ++requestIdRef.current;
-    const isCurrentRequest = () => requestId === requestIdRef.current;
-    if (!user?.uid || !role || isAdmin || isAcademy) {
-      setLoading(false);
-      return;
-    }
-
-    try {
-      setLoading(!getCachedDashboard(user.uid, role || '') && !(isPersonal && getCachedPersonalStudents(user.uid)));
-      setError(null);
-
-      if (isPersonal) {
-        const fetchedAlunos = await firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true });
-        if (!isCurrentRequest()) return;
-        if (!realtimeRef.current) {
-          rememberPersonalStudents(user.uid, fetchedAlunos);
-          setAlunos(fetchedAlunos);
-          const personalStats = await firestoreService.getDashboardStatsForPersonal(user.uid, fetchedAlunos);
-          if (!isCurrentRequest()) return;
-          setStats(personalStats);
-          rememberDashboard(user.uid, role || '', { treinos: [], alunos: fetchedAlunos, avaliacoes: [], stats: personalStats });
-        }
-      }
-    } catch (err) {
-      if (!isCurrentRequest()) return;
-      console.error('Error fetching dashboard data:', err);
-      if ((err as { code?: string })?.code === 'permission-denied') {
-        setAlunos([]);
-        setTreinos([]);
-        setAvaliacoes([]);
-        setStats(EMPTY_STATS);
-      }
-      setError('Erro ao carregar dados. Tente novamente.');
-    } finally {
-      if (!isCurrentRequest()) return;
-      setLoading(false);
-      if (user?.uid) {
-        setHasLoadedOnce(true);
-      }
-    }
-  }, [user?.uid, role, isPersonal, isAdmin, isAcademy]);
-
-  useEffect(() => {
-    void fetchData();
-  }, [fetchData]);
 
   const retryEvaluations = useCallback(() => setEvaluationAttempt((attempt) => attempt + 1), []);
 
@@ -229,68 +173,71 @@ export function useDashboardData(enabled = true): DashboardData {
     return () => { active = false; };
   }, [studentUid, studentList.loading, studentList.workouts, studentList.error]);
 
-  const refresh = useCallback(() => {
+  const retryRoster = useCallback(() => setRosterAttempt((attempt) => attempt + 1), []);
+  const refresh = useCallback(async () => {
     if (studentUid) {
       studentList.retry();
       retryEvaluations();
     }
-    return fetchData();
-  }, [studentUid, studentList.retry, retryEvaluations, fetchData]);
+    if (isPersonal) retryRoster();
+  }, [studentUid, studentList.retry, retryEvaluations, isPersonal, retryRoster]);
 
   useEffect(() => {
-    if (!user?.uid || isAdmin || isAcademy || !isPersonal) {
-      realtimeRef.current = false;
-      return;
-    }
-
+    if (!user?.uid || !isPersonal) return;
+    const uid = user.uid;
     let active = true;
-    let unsubscribe: (() => void) | null = null;
+    let unsubscribe: (() => void) | undefined;
+    const cached = getCachedDashboard(uid, role);
+    let roster = getCachedPersonalStudents(uid) ?? cached?.alunos ?? [];
+    setLoading(!cached && !getCachedPersonalStudents(uid));
+    setError(null);
 
-    const startListener = async () => {
-      try {
-        const stop = await firestoreService.listenToAlunosDoPersonal(
-          user.uid,
-          async (items) => {
-            if (!active) return;
-            realtimeRef.current = true;
-            setError('');
-            rememberPersonalStudents(user.uid, items);
-            setAlunos(items);
-            const personalStats = await firestoreService.getDashboardStatsForPersonal(user.uid, items);
-            if (!active) return;
-            setStats(personalStats);
-            rememberDashboard(user.uid, role || '', { treinos: [], alunos: items, avaliacoes: [], stats: personalStats });
-            setHasLoadedOnce(true);
-          },
-          (err) => {
-            console.warn('Aviso na atualização em tempo real de alunos:', err);
-            if ((err as { code?: string })?.code === 'permission-denied') {
-              setAlunos([]);
-              setStats(EMPTY_STATS);
-              setError('Sem permissão para carregar alunos.');
-            }
-            // Não poluir o painel com tarja vermelha se já temos dados na tela
-          }
-        );
-        if (!active) {
-          stop();
-          return;
-        }
-        unsubscribe = stop;
-      } catch (err) {
-        console.warn('Aviso ao iniciar sincronização em tempo real:', err);
+    const publish = (students: Aluno[]) => {
+      roster = students;
+      const summary = firestoreService.getDashboardStatsForPersonal(students);
+      setAlunos(students);
+      setStats(summary);
+      setHasLoadedOnce(true);
+      return summary;
+    };
+    const reportError = (failure: unknown) => {
+      if (!active) return;
+      const code = (failure as { code?: string })?.code;
+      if (code === 'permission-denied' || code === 'unauthenticated') {
+        clearPersonalStudentsCache();
+        clearDashboardCache();
+        publish([]);
       }
+      setError('Não foi possível atualizar a lista de alunos.');
+      setLoading(false);
     };
 
-    startListener();
+    void firestoreService.listenToAlunosDoPersonal(uid, (students) => {
+      if (!active) return;
+      const summary = publish(students);
+      rememberPersonalStudents(uid, students);
+      rememberDashboard(uid, role, {
+        treinos: [], alunos: students, avaliacoes: [], stats: summary,
+      });
+      setError(null);
+      setLoading(false);
+    }, reportError, (linked) => {
+      if (!active) return;
+      const merged = new Map(roster.map((student) => [student.id, student]));
+      for (const student of linked) merged.set(student.id, student);
+      publish([...merged.values()]);
+    }).then((stop) => {
+      if (active) unsubscribe = stop;
+      else stop();
+    }, reportError);
 
+    window.addEventListener('online', retryRoster);
     return () => {
       active = false;
-      if (unsubscribe) {
-        unsubscribe();
-      }
+      unsubscribe?.();
+      window.removeEventListener('online', retryRoster);
     };
-  }, [user?.uid, role, isAdmin, isAcademy, isPersonal]);
+  }, [user?.uid, role, isPersonal, rosterAttempt, retryRoster]);
 
   const isCurrentUser = snapshotUid === user?.uid && snapshotRole === role;
   return {
@@ -298,7 +245,7 @@ export function useDashboardData(enabled = true): DashboardData {
     alunos: isCurrentUser ? alunos : [],
     avaliacoes: isCurrentUser ? avaliacoes : [],
     stats: isCurrentUser ? stats : EMPTY_STATS,
-    loading: !isCurrentUser || (role === 'aluno' ? studentSections.workouts === 'loading' : loading),
+    loading: !isCurrentUser || (role === 'aluno' ? studentSections.workouts === 'loading' : isPersonal && loading),
     hasLoadedOnce: isCurrentUser && (role === 'aluno'
       ? studentSections.workouts === 'ready' || treinos.length > 0
       : hasLoadedOnce),

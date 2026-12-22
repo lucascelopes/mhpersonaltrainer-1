@@ -955,7 +955,7 @@ async function getDashboardStatsForAluno(uid: string, treinos: Treino[]): Promis
   };
 }
 
-async function getDashboardStatsForPersonal(uid: string, alunos: Aluno[]): Promise<DashboardStats> {
+function getDashboardStatsForPersonal(alunos: Aluno[]): DashboardStats {
   const alunosAtivos = alunos.filter(a => a.status === 'ativo').length;
 
   return {
