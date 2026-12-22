@@ -101,7 +101,7 @@ export default function NotificationsProfilePage() {
         <form className={styles.form} onSubmit={save}>
           <fieldset className={styles.card} disabled={saving}>
             <legend>Avisos no portal</legend>
-            <Preference checked={form.notificationsEnabled} label="Avisos na tela" hint="Alertas de segurança continuam visíveis." onChange={(value) => change('notificationsEnabled', value)} />
+            <Preference checked={form.notificationsEnabled} label="Avisos na tela" hint="Controla os avisos no portal e no navegador. Alertas de segurança continuam visíveis." onChange={(value) => change('notificationsEnabled', value)} />
             <fieldset className={styles.choices} disabled={!form.notificationsEnabled} aria-label="Tipos de aviso">
               <Preference checked={form.notificationsWorkout} label="Treinos" hint={isStudent ? 'Avisos sobre seus treinos.' : 'Avisos relacionados aos treinos.'} onChange={(value) => change('notificationsWorkout', value)} />
               <Preference checked={form.notificationsAgenda} label="Agenda" hint={isStudent ? 'Avisos sobre seus compromissos.' : 'Avisos da sua agenda de atendimentos.'} onChange={(value) => change('notificationsAgenda', value)} />

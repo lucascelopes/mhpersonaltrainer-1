@@ -45,11 +45,15 @@ export function isNotificationQuietTime(preferences: NotificationPreferences, no
   return start < end ? time >= start && time < end : time >= start || time < end;
 }
 
-export function allowsNotificationType(preferences: NotificationPreferences, type?: string) {
+function preferenceForType(type?: string) {
   const normalized = type?.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  if (normalized === 'treino') return preferences.notificationsWorkout;
-  if (normalized === 'agenda') return preferences.notificationsAgenda;
-  if (normalized === 'promocoes' || normalized === 'chamada pro app') return preferences.notificationsProduct;
-  if (normalized === 'sistema') return preferences.notificationsSystem;
-  return true;
+  if (normalized === 'treino' || normalized === 'treinos') return 'notificationsWorkout';
+  if (normalized === 'agenda') return 'notificationsAgenda';
+  if (normalized === 'promocao' || normalized === 'promocoes' || normalized === 'chamada pro app') return 'notificationsProduct';
+  if (normalized === 'sistema') return 'notificationsSystem';
+}
+
+export function allowsNotificationType(preferences: NotificationPreferences, type?: string, audience?: string) {
+  const field = preferenceForType(type) ?? preferenceForType(audience);
+  return field ? preferences[field] : true;
 }
