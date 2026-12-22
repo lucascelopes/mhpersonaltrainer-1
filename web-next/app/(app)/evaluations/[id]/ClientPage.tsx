@@ -14,6 +14,8 @@ import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib
 import {
   confirmPersonalizedEvaluation,
   fetchEvaluationById,
+  forgetEvaluationHistorySnapshot,
+  getCachedEvaluationFromHistory,
   getEvaluationStatusColor,
   getEvaluationStatusLabel,
   getEvaluationTypeLabel,
@@ -32,6 +34,13 @@ import type {
 } from '@/lib/types/evaluation';
 
 const evaluationTypes: EvaluationType[] = ['online', 'postural', 'personalizada', 'fisica'];
+
+type EvaluationResult = {
+  scope: string;
+  evaluation: PhysicalEvaluation | null;
+  error: string;
+  refreshing: boolean;
+};
 
 const isEvaluationType = (value: string | null): value is EvaluationType =>
   value === 'online' || value === 'postural' || value === 'personalizada' || value === 'fisica';
@@ -229,76 +238,89 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   const scopedUserId = role === 'admin' || role === 'personal' || role === 'professor'
     ? requestedUserId || userId
     : userId;
-  const cacheScope = user?.uid && scopedUserId && evaluationId
-    ? `evaluation-detail:${user.uid}:${scopedUserId}:${requestedType || 'any'}:${evaluationId}`
+  const validScope = Boolean(user?.uid && scopedUserId && !scopedUserId.includes('/') && evaluationId && !evaluationId.includes('/'));
+  const cacheScope = validScope
+    ? JSON.stringify(['evaluation-detail', user?.uid, scopedUserId, requestedType, evaluationId])
     : '';
-  const cachedEvaluation = user?.uid && cacheScope
-    ? getCachedMemoryList<PhysicalEvaluation>(user.uid, cacheScope)?.[0] || null
-    : null;
-
-  const [resolvedEvaluation, setEvaluation] = useState<PhysicalEvaluation | null>(cachedEvaluation);
-  const [resolvedScope, setResolvedScope] = useState(cacheScope);
-  const [isFetching, setLoading] = useState(!cachedEvaluation);
-  const [fetchError, setError] = useState('');
-  const evaluation = resolvedScope === cacheScope ? resolvedEvaluation : cachedEvaluation;
-  const loading = resolvedScope === cacheScope ? isFetching : !cachedEvaluation;
-  const error = resolvedScope === cacheScope ? fetchError : '';
+  const ownerUid = user?.uid || '';
+  const [result, setResult] = useState<EvaluationResult | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt((current) => current + 1);
+  const current = result?.scope === cacheScope ? result : null;
+  const cachedEvaluation = useMemo(() => {
+    if (!ownerUid || !cacheScope) return null;
+    return getCachedMemoryList<PhysicalEvaluation>(ownerUid, cacheScope)?.[0] ||
+      (requestedType ? getCachedEvaluationFromHistory(ownerUid, scopedUserId, evaluationId, requestedType) : null);
+  }, [cacheScope, ownerUid, requestedType, scopedUserId, evaluationId]);
+  const evaluation = current ? current.evaluation : cachedEvaluation;
+  const refreshing = current?.refreshing ?? true;
+  const loading = refreshing && !evaluation;
+  const error = current?.error || '';
 
   useEffect(() => {
     let active = true;
+    let needsConnection = false;
     const load = async () => {
       if (authLoading) return;
-      if (!scopedUserId || !evaluationId) {
-        setResolvedScope(cacheScope);
-        setEvaluation(null);
-        setError(scopedUserId ? 'Avaliação não encontrada.' : 'Nenhum aluno selecionado.');
-        setLoading(false);
+      if (!cacheScope) {
+        setResult({ scope: cacheScope, evaluation: null, refreshing: false, error: scopedUserId ? 'Avaliação não encontrada.' : 'Nenhum aluno selecionado.' });
         return;
       }
 
-      const cached = user?.uid && cacheScope
-        ? getCachedMemoryList<PhysicalEvaluation>(user.uid, cacheScope)?.[0] || null
-        : null;
-      setResolvedScope(cacheScope);
-      setEvaluation(cached);
-      setLoading(!cached);
-      setError('');
+      const cached = getCachedMemoryList<PhysicalEvaluation>(ownerUid, cacheScope)?.[0] ||
+        (requestedType ? getCachedEvaluationFromHistory(ownerUid, scopedUserId, evaluationId, requestedType) : null);
+      setResult({ scope: cacheScope, evaluation: cached, refreshing: true, error: '' });
+
+      if (!navigator.onLine) {
+        needsConnection = true;
+        setResult({ scope: cacheScope, evaluation: cached, refreshing: false, error: 'Sem conexão para atualizar esta avaliação.' });
+        return;
+      }
 
       const typesToTry = requestedType ? [requestedType] : evaluationTypes;
-      let lastError = '';
       let allNotFound = true;
+      let accessDenied = false;
 
       for (const type of typesToTry) {
-        const result = await fetchEvaluationById(evaluationId, type, scopedUserId, {
+        const response = await fetchEvaluationById(evaluationId, type, scopedUserId, {
           allowLegacyLookup: !isStudent,
         });
         if (!active) return;
-        if (result.data) {
-          setEvaluation(result.data);
-          if (user?.uid && cacheScope) rememberMemoryList(user.uid, cacheScope, [result.data]);
-          setLoading(false);
+        if (response.data) {
+          rememberMemoryList(ownerUid, cacheScope, [response.data]);
+          setResult({ scope: cacheScope, evaluation: response.data, refreshing: false, error: '' });
           return;
         }
-        if (result.error) {
-          lastError = result.error;
-          if (result.error !== 'Avaliação não encontrada') allNotFound = false;
+        allNotFound &&= response.code === 'not-found';
+        const denied = response.code === 'permission-denied' || response.code === 'unauthenticated';
+        accessDenied ||= denied;
+        if (denied || response.code === 'not-found' && cached?.type === type) forgetEvaluationHistorySnapshot(ownerUid, scopedUserId, type);
+        if (response.code === 'unavailable') {
+          needsConnection = true;
+          break;
         }
       }
 
-      const accessDenied = /permission|permissão|acesso negado/i.test(lastError);
       if (allNotFound || accessDenied) {
-        if (user?.uid && cacheScope) forgetMemoryList(user.uid, cacheScope);
-        setEvaluation(null);
+        forgetMemoryList(ownerUid, cacheScope);
       }
-      setError(allNotFound || accessDenied || !cached ? lastError || 'Avaliação não encontrada.' : '');
-      setLoading(false);
+      setResult({
+        scope: cacheScope, evaluation: allNotFound || accessDenied ? null : cached, refreshing: false,
+        error: accessDenied ? 'Não foi possível consultar esta avaliação.' : allNotFound
+          ? 'Avaliação não encontrada.' : 'Não foi possível atualizar esta avaliação.',
+      });
     };
 
-    load();
+    void load();
+    const reconnect = () => {
+      if (needsConnection) setAttempt((current) => current + 1);
+    };
+    window.addEventListener('online', reconnect);
     return () => {
       active = false;
+      window.removeEventListener('online', reconnect);
     };
-  }, [authLoading, cacheScope, evaluationId, isStudent, requestedType, scopedUserId, user?.uid]);
+  }, [attempt, authLoading, cacheScope, evaluationId, isStudent, ownerUid, requestedType, scopedUserId]);
 
   const typeLabel = evaluation ? getEvaluationTypeLabel(evaluation.type) : '';
   const statusLabel = evaluation ? getEvaluationStatusLabel(evaluation.status) : '';
@@ -336,10 +358,11 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
     : 0;
   const personalizedQuestions = personalizedData?.perguntas?.length || 0;
   const expired = Boolean(personalizedData?.prazoResposta && personalizedData.prazoResposta.getTime() <= Date.now());
-  const canAnswer = isStudent && personalizedData && personalizedData.userId === user?.uid
+  const confirmed = !refreshing && !error;
+  const canAnswer = confirmed && isStudent && personalizedData && personalizedData.userId === user?.uid
     && personalizedQuestions > 0 && !expired && !personalizedData.respondeu
     && !['concluida', 'cancelada', 'nao_realizada'].includes(personalizedData.status);
-  const canReview = (role === 'personal' || role === 'professor' || role === 'admin') &&
+  const canReview = confirmed && (role === 'personal' || role === 'professor' || role === 'admin') &&
     personalizedData && personalizedData.userId === scopedUserId && personalizedData.userId !== user?.uid &&
     personalizedData.respondeu && personalizedAnswered > 0 &&
     !['concluida', 'cancelada', 'nao_realizada'].includes(personalizedData.status);
@@ -347,7 +370,7 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   function rememberPersonalizedChanges(changes: Partial<PersonalizedEvaluation>) {
     if (!personalizedData || !user?.uid) return;
     const updated = { ...personalizedData, ...changes, updatedAt: new Date() };
-    setEvaluation(updated);
+    setResult({ scope: cacheScope, evaluation: updated, refreshing: false, error: '' });
     if (cacheScope) rememberMemoryList(user.uid, cacheScope, [updated]);
   }
 
@@ -586,6 +609,13 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
     </div>
   );
 
+  const updateNotice = error && (
+    <div className="card" role="status">
+      <p className="subtle">{evaluation ? `${error} Mostrando a última versão disponível.` : error}</p>
+      <button type="button" className="button secondary" onClick={retry}>Tentar novamente</button>
+    </div>
+  );
+
   if (authLoading) {
     return (
       <PageShell title="Avaliação" description="Carregando seu perfil de acesso.">
@@ -608,19 +638,19 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
           </button>
           <div className="student-eval-detail-title">
             <p>Avaliações</p>
-            <h1>{loading ? 'Carregando…' : evaluation ? `Avaliação ${typeLabel}` : 'Avaliação'}</h1>
-            {!loading && evaluation && <span>{evaluationDate}</span>}
+            <h1>{evaluation ? `Avaliação ${typeLabel}` : 'Avaliação'}</h1>
+            {evaluation && <span>{evaluationDate}</span>}
           </div>
         </header>
 
+        {updateNotice}
         {loading ? (
           <div className="student-loading">
             <p className="student-home-kicker">Carregando avaliação</p>
             <p className="student-home-sub">Buscando detalhes completos.</p>
           </div>
-        ) : error || !evaluation ? (
+        ) : !evaluation ? (
           <div className="student-empty-state">
-            <p>{error || 'Avaliação não encontrada.'}</p>
             <button type="button" className="student-inline-button" onClick={handleBack}>
               Voltar às avaliações
             </button>
@@ -638,15 +668,10 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
       description="Detalhes da avaliação e indicadores do aluno."
       breadcrumbs={[{ label: 'Avaliações', href: '/evaluations' }]}
     >
+      {updateNotice}
       {loading ? (
         <p className="subtle">Carregando avaliação…</p>
-      ) : error || !evaluation ? (
-        <div className="portal-empty">
-          <strong>{error || 'Avaliação não encontrada.'}</strong>
-        </div>
-      ) : (
-        body
-      )}
+      ) : evaluation ? body : null}
     </PageShell>
   );
 }

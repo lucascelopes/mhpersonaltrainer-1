@@ -4,7 +4,7 @@ import {
   doc,
   getDocs,
   getDocsFromServer,
-  getDoc,
+  getDocFromServer,
   addDoc,
   updateDoc,
   deleteDoc,
@@ -17,6 +17,7 @@ import {
   DocumentData,
 } from 'firebase/firestore';
 import { db, getFirebaseAuth } from './firebase';
+import { forgetCollection, forgetPersistedCollection, getCachedCollection, getPersistedCollection } from '../firestoreSnapshotCache';
 import {
   PhysicalEvaluation,
   OnlineEvaluation,
@@ -42,6 +43,7 @@ import {
 interface QueryResult<T> {
   data: T | null;
   error: string | null;
+  code?: string;
 }
 
 const COLLECTION_MAP: Record<EvaluationType, string> = {
@@ -59,6 +61,23 @@ const LEGACY_COLLECTION_MAP: Record<EvaluationType, string> = {
 };
 
 const PERSONALIZED_QUESTIONS = 'perguntasDasAvaliacoesPersonalizadas';
+
+export function getCachedEvaluationFromHistory(
+  ownerUid: string, userId: string, evaluationId: string, type: EvaluationType
+): PhysicalEvaluation | null {
+  // The history snapshot does not contain the personalized question subcollection.
+  if (type === 'personalizada') return null;
+  const path = `users/${userId}/${COLLECTION_MAP[type]}`;
+  const entries = getCachedCollection(ownerUid, collection(db, 'users', userId, COLLECTION_MAP[type])) ??
+    getPersistedCollection(ownerUid, path);
+  const match = entries?.find((item) => item.id === evaluationId);
+  return match ? mapEvaluationDoc(type, evaluationId, match, userId) : null;
+}
+
+export function forgetEvaluationHistorySnapshot(ownerUid: string, userId: string, type: EvaluationType) {
+  forgetCollection(ownerUid, collection(db, 'users', userId, COLLECTION_MAP[type]));
+  forgetPersistedCollection(ownerUid, `users/${userId}/${COLLECTION_MAP[type]}`);
+}
 
 type SkinfoldKey = keyof SkinFolds;
 
@@ -555,9 +574,9 @@ function mergePersonalizedQuestions(
   return { perguntas, respostas: [...answers.values()] };
 }
 
-async function fetchPersonalizedQuestions(userId: string, evaluationId: string, data: DocumentData) {
+async function fetchPersonalizedQuestions(userId: string, evaluationId: string, data: DocumentData, fromServer = false) {
   const ref = collection(db, 'users', userId, COLLECTION_MAP.personalizada, evaluationId, PERSONALIZED_QUESTIONS);
-  const snapshot = await getDocs(ref);
+  const snapshot = await (fromServer ? getDocsFromServer(ref) : getDocs(ref));
   return mergePersonalizedQuestions(evaluationId, data, snapshot.docs.map((item) => ({ id: item.id, data: item.data() })));
 }
 
@@ -681,10 +700,10 @@ export async function fetchEvaluationById(
 
     if (userId) {
       const docRef = doc(db, 'users', userId, collectionName, evaluationId);
-      const snapshot = await getDoc(docRef);
+      const snapshot = await getDocFromServer(docRef);
       if (snapshot.exists()) {
         if (type === 'personalizada') {
-          const { perguntas, respostas } = await fetchPersonalizedQuestions(userId, snapshot.id, snapshot.data());
+          const { perguntas, respostas } = await fetchPersonalizedQuestions(userId, snapshot.id, snapshot.data(), true);
           return {
             data: mapEvaluationDoc(
               type,
@@ -705,14 +724,14 @@ export async function fetchEvaluationById(
     }
 
     if (options?.allowLegacyLookup === false) {
-      return { data: null, error: 'Avaliação não encontrada' };
+      return { data: null, error: 'Avaliação não encontrada', code: 'not-found' };
     }
 
     const legacyName = LEGACY_COLLECTION_MAP[type];
     const docRef = doc(db, legacyName, evaluationId);
-    const legacySnapshot = await getDoc(docRef);
+    const legacySnapshot = await getDocFromServer(docRef);
     if (!legacySnapshot.exists()) {
-      return { data: null, error: 'Avaliação não encontrada' };
+      return { data: null, error: 'Avaliação não encontrada', code: 'not-found' };
     }
 
     return {
@@ -720,7 +739,7 @@ export async function fetchEvaluationById(
       error: null,
     };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    return { data: null, error: error.message, code: error.code };
   }
 }
 
