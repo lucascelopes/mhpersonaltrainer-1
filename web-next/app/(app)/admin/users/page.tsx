@@ -53,12 +53,15 @@ export default function AdminUsersPage() {
 }
 
 function AdminUsersContent() {
-  const { data, loading, error } = useCollectionData<RawUserRow>(['users']);
-  const [search, setSearch] = useState('');
-  const requestedRole = useSearchParams().get('role');
+  const { data, loading, error, hasSnapshot, online, refresh } = useCollectionData<RawUserRow>(['users']);
+  const searchParams = useSearchParams();
+  const requestedSearch = searchParams.get('search') || '';
+  const [search, setSearch] = useState(requestedSearch);
+  const requestedRole = searchParams.get('role');
   const initialRole = requestedRole === 'personal' || requestedRole === 'admin' ||
     requestedRole === 'academy' || requestedRole === 'aluno' ? requestedRole : 'all';
   const [roleFilter, setRoleFilter] = useState<'all' | UserRow['role']>(initialRole);
+  useEffect(() => { setSearch(requestedSearch); }, [requestedSearch]);
   useEffect(() => { setRoleFilter(initialRole); }, [initialRole]);
   const [accessFilter, setAccessFilter] = useState<'all' | UserRow['status']>('all');
   const { savingId, feedback, canChangeStatus, changeStatus } = useAdminAccountStatus();
@@ -127,14 +130,28 @@ function AdminUsersContent() {
       title="Usuários"
       description="Visão completa de cadastros, perfis e status."
       breadcrumbs={[{ label: 'Admin', href: '/admin' }]}
+      actions={[{ label: 'Gerenciar alunos', href: '/admin/manage-students' }]}
     >
+      {!online || error ? (
+        <div className="card">
+          {online ? (
+            <>
+              <p role="alert">{hasSnapshot
+                ? 'Não foi possível atualizar os usuários. Consulte a última lista salva.'
+                : 'Não foi possível carregar os usuários.'}</p>
+              <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+            </>
+          ) : (
+            <p role="status">{hasSnapshot
+              ? 'Sem conexão. Você está vendo a última lista de usuários salva.'
+              : 'Sem conexão. Reconecte-se para carregar os usuários.'}</p>
+          )}
+        </div>
+      ) : null}
       {loading ? (
         <p className="card" role="status">Buscando usuários…</p>
-      ) : error && rows.length === 0 ? (
-        <p className="card" role="alert">Não foi possível carregar os usuários. Atualize a página para tentar novamente.</p>
-      ) : (
+      ) : hasSnapshot && (
       <>
-        {error && <p className="card" role="alert">Não foi possível atualizar a lista. Os dados exibidos podem estar desatualizados.</p>}
         <div className={`grid admin-users-summary ${styles.summary}`}>
           <div className="card">
             <h3>Total</h3>
