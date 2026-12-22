@@ -19,6 +19,7 @@ import {
   serverTimestamp,
   setDoc,
   type DocumentData,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { auth, firestoreEmulator } from '@/lib/firebaseClient';
@@ -674,6 +675,36 @@ export function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout 
   return workout;
 }
 
+function assignedWorkoutsFromSnapshot(snapshot: QuerySnapshot, archived: boolean): UserWorkout[] {
+  return snapshot.docs
+    .map((item) => mapAssignedWorkout(item.id, item.data()))
+    .filter((workout) => Boolean(workout.arquivos) === archived)
+    .sort((left, right) => right.nomeDoTreino.toLowerCase().localeCompare(left.nomeDoTreino.toLowerCase(), 'pt-BR'));
+}
+
+export function listenToUserWorkouts(
+  ownerUid: string,
+  targetUid: string,
+  archived: boolean,
+  onError: () => void,
+) {
+  return onSnapshot(
+    collection(db, 'users', targetUid, 'createTreinos'),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (auth.currentUser?.uid !== ownerUid || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+      const key = workoutCacheKey(ownerUid, targetUid, archived);
+      workoutVersions.set(key, (workoutVersions.get(key) || 0) + 1);
+      rememberUserWorkouts(ownerUid, targetUid, archived, assignedWorkoutsFromSnapshot(snapshot, archived));
+    },
+    (error) => {
+      if (auth.currentUser?.uid !== ownerUid) return;
+      if (isWorkoutAccessDenied(error.code)) invalidateWorkoutLists(targetUid, true);
+      onError();
+    },
+  );
+}
+
 async function fetchUserWorkoutsFromServer(
   userId: string,
   archived = false
@@ -682,11 +713,7 @@ async function fetchUserWorkoutsFromServer(
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
     // Firestore orderBy omits older documents that do not have nomeDoTreino.
     const snapshot = await getDocsFromServer(workoutsRef);
-    const workouts = snapshot.docs
-      .map((item) => mapAssignedWorkout(item.id, item.data()))
-      .filter((workout) => Boolean(workout.arquivos) === archived)
-      .sort((left, right) => right.nomeDoTreino.toLowerCase().localeCompare(left.nomeDoTreino.toLowerCase(), 'pt-BR'));
-    return { data: workouts, error: null };
+    return { data: assignedWorkoutsFromSnapshot(snapshot, archived), error: null };
   } catch (error: any) {
     return { data: null, error: error.message, accessDenied: isWorkoutAccessDenied(error.code) };
   }
@@ -699,7 +726,10 @@ const refreshUserWorkouts = (ownerUid: string, targetUid: string, archived: bool
   const version = workoutVersions.get(key) || 0;
   const request = fetchUserWorkoutsFromServer(targetUid, archived).then((result) => {
     if (auth.currentUser?.uid !== ownerUid) return changedWorkoutSession;
-    if (version !== (workoutVersions.get(key) || 0)) return refreshUserWorkouts(ownerUid, targetUid, archived);
+    if (version !== (workoutVersions.get(key) || 0)) {
+      const current = getCachedUserWorkouts(ownerUid, targetUid, archived);
+      return current ? { data: current.items, error: null } : refreshUserWorkouts(ownerUid, targetUid, archived);
+    }
     if (result.accessDenied) invalidateWorkoutLists(targetUid, true);
     else if (result.data) rememberUserWorkouts(ownerUid, targetUid, archived, result.data);
     return result;
@@ -1042,6 +1072,8 @@ export function listenToAerobicWorkouts(
     { includeMetadataChanges: true },
     (snapshot) => {
       if (auth.currentUser?.uid !== ownerUid || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+      const key = workoutCacheKey(ownerUid, targetUid, false);
+      aerobicVersions.set(key, (aerobicVersions.get(key) || 0) + 1);
       rememberAerobicWorkouts(ownerUid, targetUid, snapshot.docs.map((item) => mapAerobicWorkout(item.id, item.data())));
     },
     (error) => {
@@ -1059,7 +1091,10 @@ const refreshAerobicWorkouts = (ownerUid: string, targetUid: string): Promise<Qu
   const version = aerobicVersions.get(key) || 0;
   const request = fetchAerobicWorkoutsFromServer(targetUid).then((result) => {
     if (auth.currentUser?.uid !== ownerUid) return changedWorkoutSession;
-    if (version !== (aerobicVersions.get(key) || 0)) return refreshAerobicWorkouts(ownerUid, targetUid);
+    if (version !== (aerobicVersions.get(key) || 0)) {
+      const current = getCachedAerobicWorkouts(ownerUid, targetUid);
+      return current ? { data: current.items, error: null } : refreshAerobicWorkouts(ownerUid, targetUid);
+    }
     if (result.accessDenied) invalidateAerobicLists(targetUid, true);
     else if (result.data) rememberAerobicWorkouts(ownerUid, targetUid, result.data);
     return result;

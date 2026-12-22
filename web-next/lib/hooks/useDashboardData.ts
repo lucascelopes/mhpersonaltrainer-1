@@ -61,8 +61,9 @@ interface DashboardData {
   refresh: () => Promise<void>;
 }
 
-export function useDashboardData(): DashboardData {
-  const { user, role } = useAuth();
+export function useDashboardData(enabled = true): DashboardData {
+  const { user, role: accountRole } = useAuth();
+  const role = enabled ? accountRole : null;
   const initialSnapshot = user?.uid && role ? getCachedDashboard(user.uid, role) : null;
   const initialPersonalRoster = user?.uid && (role === 'personal' || role === 'professor')
     ? getCachedPersonalStudents(user.uid)
@@ -131,7 +132,7 @@ export function useDashboardData(): DashboardData {
   const fetchData = useCallback(async () => {
     const requestId = ++requestIdRef.current;
     const isCurrentRequest = () => requestId === requestIdRef.current;
-    if (!user?.uid || isAdmin || isAcademy) {
+    if (!user?.uid || !role || isAdmin || isAcademy) {
       setLoading(false);
       return;
     }
