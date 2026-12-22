@@ -34,6 +34,11 @@ import {
   watchWorkoutPartyPresence,
 } from '../src/services/workoutParty';
 
+interface WorkoutRest {
+  seconds: number;
+  nextExercise: boolean;
+}
+
 interface ActiveWorkout {
   id: string;
   name: string;
@@ -50,6 +55,7 @@ const hasValidPersonalCode = (code?: string | number | null) => {
   return false;
 };
 
+const WORKOUT_LOAD_TIMEOUT_MS = 8000;
 const PARTY_MAX_DISTANCE_METERS = 450;
 const PARTY_STALE_SECONDS = 90;
 const PARTY_SYNC_INTERVAL_MS = 12000;
@@ -90,18 +96,21 @@ const getPartyFloatingDefault = () => {
 
 export default function StartWorkoutScreen() {
   const { colors } = useTheme();
-  const { user, role } = useAuthStore();
+  const { user, role, isLoading: authLoading } = useAuthStore();
   const { workoutId, id, studentId } = useLocalSearchParams<{ workoutId?: string; id?: string; studentId?: string }>();
 
   const [workout, setWorkout] = useState<ActiveWorkout | null>(null);
   const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
   const [currentSetIndex, setCurrentSetIndex] = useState(0);
   const [exerciseProgress, setExerciseProgress] = useState<Map<string, ExerciseProgress>>(new Map());
-  const [showRestTimer, setShowRestTimer] = useState(false);
+  const [rest, setRest] = useState<WorkoutRest | null>(null);
+  const activeRest = useRef<WorkoutRest | null>(null);
   const [workoutStartTime, setWorkoutStartTime] = useState<number | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [rating, setRating] = useState(0);
   const [feedbackText, setFeedbackText] = useState('');
@@ -229,85 +238,121 @@ export default function StartWorkoutScreen() {
   }, [partyParticipants.length, showPartyRankingModal]);
 
   useEffect(() => {
+    if (authLoading) return;
+    activeRest.current = null;
+    setRest(null);
+    setWorkout(null);
+    setWorkoutStartTime(null);
+    workoutStartTimeRef.current = null;
+    setCurrentExerciseIndex(0);
+    setCurrentSetIndex(0);
+    setExerciseProgress(new Map());
+    setExtraSeriesByExercise({});
+    setIsPaused(false);
+    setLoadError('');
+
+    if (!resolvedWorkoutId || !targetUserId) {
+      setLoadError('Abra um treino na lista para começar.');
+      setIsLoading(false);
+      return;
+    }
+
+    let active = true;
+    setIsLoading(true);
+    const timeout = setTimeout(() => {
+      if (!active) return;
+      setLoadError('Não foi possível carregar o treino.');
+      setIsLoading(false);
+    }, WORKOUT_LOAD_TIMEOUT_MS);
+
     const loadWorkout = async () => {
-      if (!resolvedWorkoutId || !targetUserId) {
+      const result = await fetchUserWorkoutById(targetUserId, resolvedWorkoutId);
+      if (!active) return;
+      clearTimeout(timeout);
+      const loadedWorkout = result.data;
+      if (!loadedWorkout) {
+        setLoadError(result.error === 'Treino não encontrado' ? 'Treino não encontrado.' : 'Não foi possível carregar o treino.');
         setIsLoading(false);
         return;
       }
-      const result = await fetchUserWorkoutById(targetUserId, resolvedWorkoutId);
-      const loadedWorkout = result.data;
-      if (loadedWorkout) {
-        const storedVideoUrls = loadedWorkout.videoUrls || [];
-        const storedExerciseConfigs = loadedWorkout.exerciseConfigs || [];
-        let videoUrlByName = new Map<string, string>();
-        const needsVideoFallback = (loadedWorkout.treino || []).some(
-          (treino, index) =>
-            !storedExerciseConfigs[index]?.videoUrl &&
-            !storedVideoUrls[index] &&
-            treino
-        );
-        if (needsVideoFallback) {
-          const exercisesResult = await fetchAvailableExercises();
-          if (exercisesResult.data) {
-            exercisesResult.data.forEach((exercise) => {
-              const resolvedUrl =
-                exercise.videoUrl1080 || exercise.videoUrl720 || exercise.videoUrl;
-              if (resolvedUrl) {
-                videoUrlByName.set(normalizeName(exercise.nomeDoTreino), resolvedUrl);
-              }
-            });
-          }
-        }
-        const exercises: WorkoutExercise[] = (loadedWorkout.treino || []).map((name, index) => {
-          const storedConfig = storedExerciseConfigs[index];
-          return {
-            videoUrl:
-              storedConfig?.videoUrl ||
-              storedVideoUrls[index] ||
-              videoUrlByName.get(normalizeName(name)) ||
-              undefined,
-            gifUrl: storedConfig?.gifUrl,
-            mediaType: storedConfig?.mediaType,
-            exerciseId: storedConfig?.exerciseId || `${loadedWorkout.id}-${index}`,
-            nome: storedConfig?.nome || name,
-            series: coerceMetricValue(storedConfig?.series ?? loadedWorkout.seriesRep?.[index], 3),
-            repeticoes: coerceMetricValue(
-              storedConfig?.repeticoes ?? loadedWorkout.repeticoes?.[index],
-              12
-            ),
-            carga: coerceMetricValue(storedConfig?.carga ?? loadedWorkout.carga?.[index], 0),
-            intervalo: coerceMetricValue(
-              storedConfig?.intervalo ?? loadedWorkout.intervalo?.[index],
-              60
-            ),
-            seriesDetalhes: Array.isArray(storedConfig?.seriesDetalhes)
-              ? storedConfig.seriesDetalhes
-              : undefined,
-            observacao: storedConfig?.observacao,
-            extraFields: storedConfig?.extraFields || [],
-          };
-        });
-        const initialOverrides = exercises.reduce<Record<string, number>>((acc, exercise) => {
-          acc[exercise.exerciseId] = normalizeWeight(toNumericMetric(exercise.carga, 0));
-          return acc;
-        }, {});
-        persistedWorkoutLoadRef.current = initialOverrides;
-        setExerciseWeightOverrides(initialOverrides);
-        setWorkout({ id: loadedWorkout.id, name: loadedWorkout.nomeDoTreino, exercises });
-        if (role === 'aluno') {
-          void markWorkoutNotificationsAsSeen(targetUserId, loadedWorkout.id);
-        }
-        const startTime = Date.now();
-        workoutStartTimeRef.current = startTime;
-        pausedAtRef.current = null;
-        pausedTotalMsRef.current = 0;
-        setElapsedSeconds(0);
-        setWorkoutStartTime(startTime);
+      const exerciseNames = loadedWorkout.treino;
+      if (!Array.isArray(exerciseNames) || !exerciseNames.length) {
+        setLoadError('Este treino ainda não tem exercícios.');
+        setIsLoading(false);
+        return;
       }
+      setLoadError('');
+      const storedVideoUrls = loadedWorkout.videoUrls || [];
+      const storedExerciseConfigs = loadedWorkout.exerciseConfigs || [];
+      const exercises: WorkoutExercise[] = exerciseNames.map((name, index) => {
+        const storedConfig = storedExerciseConfigs[index];
+        return {
+          videoUrl:
+            storedConfig?.videoUrl ||
+            storedVideoUrls[index] ||
+            undefined,
+          gifUrl: storedConfig?.gifUrl,
+          mediaType: storedConfig?.mediaType,
+          exerciseId: storedConfig?.exerciseId || `${loadedWorkout.id}-${index}`,
+          nome: storedConfig?.nome || name,
+          series: coerceMetricValue(storedConfig?.series ?? loadedWorkout.seriesRep?.[index], 3),
+          repeticoes: coerceMetricValue(
+            storedConfig?.repeticoes ?? loadedWorkout.repeticoes?.[index],
+            12
+          ),
+          carga: coerceMetricValue(storedConfig?.carga ?? loadedWorkout.carga?.[index], 0),
+          intervalo: coerceMetricValue(
+            storedConfig?.intervalo ?? loadedWorkout.intervalo?.[index],
+            60
+          ),
+          seriesDetalhes: Array.isArray(storedConfig?.seriesDetalhes)
+            ? storedConfig.seriesDetalhes
+            : undefined,
+          observacao: storedConfig?.observacao,
+          extraFields: storedConfig?.extraFields || [],
+        };
+      });
+      const initialOverrides = exercises.reduce<Record<string, number>>((acc, exercise) => {
+        acc[exercise.exerciseId] = normalizeWeight(toNumericMetric(exercise.carga, 0));
+        return acc;
+      }, {});
+      persistedWorkoutLoadRef.current = initialOverrides;
+      setExerciseWeightOverrides(initialOverrides);
+      setWorkout({ id: loadedWorkout.id, name: loadedWorkout.nomeDoTreino, exercises });
+      if (role === 'aluno') {
+        void markWorkoutNotificationsAsSeen(targetUserId, loadedWorkout.id);
+      }
+      const startTime = Date.now();
+      workoutStartTimeRef.current = startTime;
+      pausedAtRef.current = null;
+      pausedTotalMsRef.current = 0;
+      setElapsedSeconds(0);
+      setWorkoutStartTime(startTime);
       setIsLoading(false);
+
+      if (exercises.some((exercise) => !exercise.videoUrl && !exercise.gifUrl)) {
+        const media = await fetchAvailableExercises();
+        if (!active || !media.data?.length) return;
+        const videoByName = new Map<string, string>();
+        for (const exercise of media.data) {
+          const url = exercise.videoUrl1080 || exercise.videoUrl720 || exercise.videoUrl;
+          if (url && typeof exercise.nomeDoTreino === 'string') videoByName.set(normalizeName(exercise.nomeDoTreino), url);
+        }
+        setWorkout((current) => current?.id === loadedWorkout.id ? {
+          ...current,
+          exercises: current.exercises.map((exercise) => exercise.videoUrl || exercise.gifUrl ? exercise : {
+            ...exercise,
+            videoUrl: videoByName.get(normalizeName(exercise.nome)),
+          }),
+        } : current);
+      }
     };
-    loadWorkout();
-  }, [targetUserId, resolvedWorkoutId]);
+    void loadWorkout();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+    };
+  }, [authLoading, loadAttempt, targetUserId, resolvedWorkoutId, role]);
 
   useEffect(() => {
     isPausedRef.current = isPaused;
@@ -461,11 +506,6 @@ export default function StartWorkoutScreen() {
   const previewObservation = previewExercise?.observacao?.trim() || '';
   const previewExtraFields = (previewExercise?.extraFields || []).filter(
     (field) => formatMetricText(field.value).trim().length > 0
-  );
-  const currentIntervalLabel = formatMetricText(currentExercise?.intervalo);
-  const currentIntervalSeconds = toNumericMetric(
-    currentSetDetail?.intervalo ?? currentExercise?.intervalo,
-    currentIntervalLabel ? 0 : 60
   );
   const completedSetCount = Array.from(exerciseProgress.values()).reduce(
     (total, progressItem) => total + progressItem.sets.length,
@@ -714,7 +754,7 @@ export default function StartWorkoutScreen() {
   }, [currentExercise]);
 
   const handleCompleteSet = useCallback(() => {
-    if (!currentExercise) return;
+    if (!currentExercise || activeRest.current) return;
 
     const exerciseId = currentExercise.exerciseId;
     const setDetail = currentExercise.seriesDetalhes?.[currentSetIndex];
@@ -757,17 +797,19 @@ export default function StartWorkoutScreen() {
     setExerciseProgress(updatedProgressMap);
     void syncPartyPresenceNow();
 
-    if (isExerciseComplete) {
-      if (currentExerciseIndex < totalExercises - 1) {
-        setShowRestTimer(true);
-      } else {
-        handleFinishWorkout(updatedProgressMap);
-      }
-    } else {
-      setCurrentSetIndex((prev) => prev + 1);
-      if (restSeconds > 0) {
-        setShowRestTimer(true);
-      }
+    if (isExerciseComplete && currentExerciseIndex >= totalExercises - 1) {
+      handleFinishWorkout(updatedProgressMap);
+      return;
+    }
+
+    if (!isExerciseComplete) setCurrentSetIndex((prev) => prev + 1);
+    if (restSeconds > 0) {
+      const nextRest = { seconds: restSeconds, nextExercise: isExerciseComplete };
+      activeRest.current = nextRest;
+      setRest(nextRest);
+    } else if (isExerciseComplete) {
+      setCurrentExerciseIndex((prev) => prev + 1);
+      setCurrentSetIndex(0);
     }
   }, [
     currentExercise,
@@ -782,10 +824,12 @@ export default function StartWorkoutScreen() {
   ]);
 
   const handleRestComplete = () => {
-    setShowRestTimer(false);
-    const currentProgress = exerciseProgress.get(currentExercise?.exerciseId || '');
+    const completed = activeRest.current;
+    if (!completed) return;
+    activeRest.current = null;
+    setRest(null);
 
-    if (currentProgress?.completed && currentExerciseIndex < totalExercises - 1) {
+    if (completed.nextExercise) {
       setCurrentExerciseIndex((prev) => prev + 1);
       setCurrentSetIndex(0);
     }
@@ -985,12 +1029,25 @@ export default function StartWorkoutScreen() {
   };
 
   if (isLoading || !workout) {
+    const waiting = authLoading || isLoading;
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: colors.primaryBackground }]}>
         <View style={styles.loadingContainer}>
-          <Text style={[styles.loadingText, { color: colors.primaryText }]}>
-            Carregando treino...
+          <Text
+            accessibilityRole={waiting ? undefined : 'alert'}
+            accessibilityLiveRegion="polite"
+            style={[styles.loadingText, { color: colors.primaryText }]}
+          >
+            {waiting ? 'Buscando treino…' : loadError}
           </Text>
+          {!waiting && (
+            <>
+              {resolvedWorkoutId && targetUserId && (
+                <Button title="Tentar novamente" onPress={() => setLoadAttempt((value) => value + 1)} />
+              )}
+              <Button title="Voltar para treinos" variant="outline" onPress={() => router.replace('/(tabs)/workouts')} />
+            </>
+          )}
         </View>
       </SafeAreaView>
     );
@@ -1521,33 +1578,35 @@ export default function StartWorkoutScreen() {
         </TouchableWithoutFeedback>
       </Modal>
 
-      <Modal
-        visible={showRestTimer}
-        animationType="slide"
-        presentationStyle="formSheet"
-        onRequestClose={handleRestComplete}
-      >
-        <SafeAreaView style={[styles.restModal, { backgroundColor: colors.primaryBackground }]}>
-          <View style={styles.restModalContent}>
-            <Text style={[styles.restTitle, { color: colors.primaryText }]}>Tempo de descanso</Text>
-            <Text style={[styles.restSubtitle, { color: colors.secondaryText }]}>
-              Prepare-se para a próxima série
-            </Text>
+      {rest && (
+        <Modal
+          visible
+          animationType="slide"
+          presentationStyle="formSheet"
+          onRequestClose={handleRestComplete}
+        >
+          <SafeAreaView style={[styles.restModal, { backgroundColor: colors.primaryBackground }]}>
+            <View style={styles.restModalContent}>
+              <Text style={[styles.restTitle, { color: colors.primaryText }]}>Tempo de descanso</Text>
+              <Text style={[styles.restSubtitle, { color: colors.secondaryText }]}>
+                {rest.nextExercise ? 'Prepare-se para o próximo exercício' : 'Prepare-se para a próxima série'}
+              </Text>
 
-            <View style={styles.timerContainer}>
-              <WorkoutTimer
-                initialSeconds={currentIntervalSeconds}
-                onComplete={handleRestComplete}
-                autoStart
-                size="large"
-                mode="countdown"
-              />
+              <View style={styles.timerContainer}>
+                <WorkoutTimer
+                  initialSeconds={rest.seconds}
+                  onComplete={handleRestComplete}
+                  autoStart
+                  size="large"
+                  mode="countdown"
+                />
+              </View>
+
+              <Button title="Pular descanso" onPress={handleRestComplete} variant="outline" fullWidth />
             </View>
-
-            <Button title="Pular descanso" onPress={handleRestComplete} variant="outline" fullWidth />
-          </View>
-        </SafeAreaView>
-      </Modal>
+          </SafeAreaView>
+        </Modal>
+      )}
 
       <Modal
         visible={showWeightEditModal}

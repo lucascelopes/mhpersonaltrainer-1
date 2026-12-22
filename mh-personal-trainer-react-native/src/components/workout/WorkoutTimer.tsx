@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
+  AppState,
+  Platform,
   View,
   Text,
   StyleSheet,
@@ -31,11 +33,14 @@ export function WorkoutTimer({
   size = 'medium',
 }: WorkoutTimerProps) {
   const { colors } = useTheme();
-  const [seconds, setSeconds] = useState(mode === 'countdown' ? initialSeconds : 0);
-  const [isRunning, setIsRunning] = useState(autoStart);
-  const [isPaused, setIsPaused] = useState(false);
+  const countdown = mode === 'countdown';
+  const initialMs = countdown && Number.isFinite(initialSeconds) ? Math.max(0, initialSeconds * 1000) : 0;
+  const initialDisplay = Math.ceil(initialMs / 1000);
+  const [seconds, setSeconds] = useState(initialDisplay);
+  const [phase, setPhase] = useState<'idle' | 'running' | 'paused'>('idle');
   const pulseAnim = useRef(new Animated.Value(1)).current;
-  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const clock = useRef<{ valueMs: number; startedAt: number | null }>({ valueMs: initialMs, startedAt: null });
+  const shownSeconds = useRef(initialDisplay);
   const onCompleteRef = useRef(onComplete);
   const onTimeUpdateRef = useRef(onTimeUpdate);
 
@@ -45,98 +50,89 @@ export function WorkoutTimer({
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const startPulse = useCallback(() => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.1,
-          duration: 500,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 500,
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-  }, [pulseAnim]);
-
-  const stopPulse = useCallback(() => {
-    pulseAnim.stopAnimation();
-    pulseAnim.setValue(1);
-  }, [pulseAnim]);
-
   useEffect(() => {
     onCompleteRef.current = onComplete;
     onTimeUpdateRef.current = onTimeUpdate;
   }, [onComplete, onTimeUpdate]);
 
   useEffect(() => {
-    setSeconds(mode === 'countdown' ? initialSeconds : 0);
-  }, [initialSeconds, mode]);
+    const startNow = autoStart && (!countdown || initialMs > 0);
+    clock.current = { valueMs: initialMs, startedAt: startNow ? Date.now() : null };
+    shownSeconds.current = initialDisplay;
+    setSeconds(initialDisplay);
+    setPhase(startNow ? 'running' : 'idle');
+  }, [autoStart, countdown, initialDisplay, initialMs]);
+
+  const readClock = useCallback(() => {
+    const { startedAt, valueMs } = clock.current;
+    if (startedAt === null) return valueMs;
+    const elapsed = Math.max(0, Date.now() - startedAt);
+    return countdown ? Math.max(0, valueMs - elapsed) : valueMs + elapsed;
+  }, [countdown]);
+
+  const showValue = useCallback((valueMs: number) => {
+    const value = countdown ? Math.ceil(valueMs / 1000) : Math.floor(valueMs / 1000);
+    if (shownSeconds.current === value) return;
+    shownSeconds.current = value;
+    setSeconds(value);
+    onTimeUpdateRef.current?.(value);
+  }, [countdown]);
+
+  const tick = useCallback(() => {
+    if (clock.current.startedAt === null) return null;
+    const value = readClock();
+    if (countdown && value === 0) {
+      clock.current = { valueMs: 0, startedAt: null };
+      setPhase('idle');
+      showValue(0);
+      if (Platform.OS !== 'web') Vibration.vibrate([0, 500, 200, 500]);
+      onCompleteRef.current?.();
+      return null;
+    }
+    showValue(value);
+    return value;
+  }, [countdown, readClock, showValue]);
 
   useEffect(() => {
-    if (isRunning && !isPaused) {
-      startPulse();
-      intervalRef.current = setInterval(() => {
-        setSeconds((prev) => {
-          const newValue = mode === 'countdown' ? prev - 1 : prev + 1;
-          onTimeUpdateRef.current?.(newValue);
-
-          if (mode === 'countdown' && newValue <= 0) {
-            clearInterval(intervalRef.current!);
-            setIsRunning(false);
-            stopPulse();
-            Vibration.vibrate([0, 500, 200, 500]);
-            onCompleteRef.current?.();
-            return 0;
-          }
-
-          return newValue;
-        });
-      }, 1000);
-    } else {
-      stopPulse();
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
-    }
-
+    if (phase !== 'running') return;
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, { toValue: 1.1, duration: 500, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 1, duration: 500, useNativeDriver: true }),
+      ])
+    );
+    pulse.start();
+    const timer = setInterval(tick, 250);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') tick();
+    });
     return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
-      }
+      clearInterval(timer);
+      subscription.remove();
+      pulse.stop();
+      pulseAnim.setValue(1);
     };
-  }, [isRunning, isPaused, mode, startPulse, stopPulse]);
+  }, [phase, pulseAnim, tick]);
 
   const handleStart = () => {
-    setIsRunning(true);
-    setIsPaused(false);
+    if (countdown && initialMs === 0) return;
+    const value = phase === 'paused' ? clock.current.valueMs : initialMs;
+    clock.current = { valueMs: value, startedAt: Date.now() };
+    showValue(value);
+    setPhase('running');
   };
 
   const handlePause = () => {
-    setIsPaused(true);
-  };
-
-  const handleResume = () => {
-    setIsPaused(false);
+    const value = tick();
+    if (value === null) return;
+    clock.current = { valueMs: value, startedAt: null };
+    setPhase('paused');
   };
 
   const handleReset = () => {
-    setIsRunning(false);
-    setIsPaused(false);
-    setSeconds(mode === 'countdown' ? initialSeconds : 0);
-  };
-
-  const handleSkip = () => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-    }
-    setIsRunning(false);
-    setIsPaused(false);
-    stopPulse();
-    onComplete?.();
+    clock.current = { valueMs: initialMs, startedAt: null };
+    showValue(initialMs);
+    setPhase('idle');
   };
 
   const getTimerSize = () => {
@@ -164,7 +160,7 @@ export function WorkoutTimer({
             width: timerSize.container,
             height: timerSize.container,
             backgroundColor: isLowTime ? colors.error + '20' : colors.surface,
-            borderColor: isRunning && !isPaused 
+            borderColor: phase === 'running'
               ? (isLowTime ? colors.error : colors.primary)
               : colors.border,
             transform: [{ scale: pulseAnim }],
@@ -189,44 +185,23 @@ export function WorkoutTimer({
 
       {showControls && (
         <View style={styles.controls}>
-          {!isRunning ? (
-            <TouchableOpacity
-              style={[styles.controlButton, { backgroundColor: colors.primary }]}
-              onPress={handleStart}
-            >
-              <Ionicons name="play" size={24} color="#fff" />
-            </TouchableOpacity>
-          ) : isPaused ? (
-            <TouchableOpacity
-              style={[styles.controlButton, { backgroundColor: colors.primary }]}
-              onPress={handleResume}
-            >
-              <Ionicons name="play" size={24} color="#fff" />
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              style={[styles.controlButton, { backgroundColor: colors.warning }]}
-              onPress={handlePause}
-            >
-              <Ionicons name="pause" size={24} color="#fff" />
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={phase === 'running' ? 'Pausar cronômetro' : phase === 'paused' ? 'Retomar cronômetro' : 'Iniciar cronômetro'}
+            style={[styles.controlButton, { backgroundColor: phase === 'running' ? colors.warning : colors.primary }]}
+            onPress={phase === 'running' ? handlePause : handleStart}
+          >
+            <Ionicons name={phase === 'running' ? 'pause' : 'play'} size={24} color="#fff" />
+          </TouchableOpacity>
 
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Reiniciar cronômetro"
             style={[styles.controlButton, { backgroundColor: colors.surface }]}
             onPress={handleReset}
           >
             <Ionicons name="refresh" size={24} color={colors.text} />
           </TouchableOpacity>
-
-          {mode === 'countdown' && isRunning && (
-            <TouchableOpacity
-              style={[styles.controlButton, { backgroundColor: colors.success }]}
-              onPress={handleSkip}
-            >
-              <Ionicons name="play-skip-forward" size={24} color="#fff" />
-            </TouchableOpacity>
-          )}
         </View>
       )}
     </View>
