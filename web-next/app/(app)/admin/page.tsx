@@ -138,11 +138,13 @@ function AdminDashboard() {
     data: errorRows,
     loading: errorsLoading,
     error: errorsError,
+    refresh: refreshErrors,
   } = useCollectionData<AppErrorRow>(['appErrors'], errorConstraints);
   const {
     data: notificationRows,
     loading: notificationsLoading,
     error: notificationsError,
+    refresh: refreshNotifications,
   } = useCollectionData<NotificationRow>(['notificacao'], notificationConstraints);
 
   const roleChartData = useMemo(() => {
@@ -154,24 +156,6 @@ function AdminDashboard() {
       { name: 'Alunos', total: overview.totalAlunos },
     ];
   }, [overview]);
-
-  const signupsChartData = useMemo(() => {
-    const grouped = new Map<string, { day: string; total: number; timestamp: number }>();
-    recentUsers.forEach((user) => {
-      const date = parseDate(user.createdAt);
-      if (!date) return;
-      const key = date.toDateString();
-      const label = date.toLocaleDateString('pt-BR');
-      const timestamp = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-      const existing = grouped.get(key);
-      if (existing) {
-        existing.total += 1;
-      } else {
-        grouped.set(key, { day: label, total: 1, timestamp });
-      }
-    });
-    return Array.from(grouped.values()).sort((a, b) => a.timestamp - b.timestamp);
-  }, [recentUsers]);
 
   const totalUsers = overview?.totalUsers ?? 0;
   const totalAdmins = overview?.totalAdmins ?? 0;
@@ -395,16 +379,15 @@ function AdminDashboard() {
             <div className="admin-overview-card">
               <div className="admin-overview-card-header">
                 <div>
-                  <h3>Cadastros recentes</h3>
-                  <p className="subtle">Distribuição dos últimos cadastros com data registrada.</p>
+                  <h3>Cadastros por dia</h3>
                 </div>
-                <span className="admin-overview-pill">Até 10 cadastros</span>
+                <span className="admin-overview-pill">Últimos 30 dias</span>
               </div>
               <div className="admin-overview-chart">
-                {signupsChartData.length ? (
+                {overview && overview.signupCounts.count30 > 0 ? (
                   <ResponsiveContainer>
-                    <LineChart data={signupsChartData}>
-                      <XAxis dataKey="day" hide />
+                    <LineChart data={overview.signupSeries} accessibilityLayer>
+                      <XAxis dataKey="day" minTickGap={24} tick={{ fill: chartAxisColor, fontSize: 11 }} />
                       <YAxis
                         allowDecimals={false}
                         axisLine={{ stroke: chartAxisColor }}
@@ -416,11 +399,14 @@ function AdminDashboard() {
                         labelStyle={tooltipLabelStyle}
                         itemStyle={tooltipItemStyle}
                       />
-                      <Line type="monotone" dataKey="total" stroke={signupLineColor} strokeWidth={2} />
+                      <Line name="Cadastros" type="linear" dataKey="total" stroke={signupLineColor}
+                        strokeWidth={2} dot={false} isAnimationActive={false} />
                     </LineChart>
                   </ResponsiveContainer>
                 ) : (
-                  <p className="subtle">Sem dados para exibir.</p>
+                  <p className="subtle" role="status">
+                    {overview ? 'Nenhum cadastro no período.' : error ? 'Dados de cadastro indisponíveis.' : 'Buscando cadastros…'}
+                  </p>
                 )}
               </div>
               <div className="admin-overview-foot">
@@ -468,7 +454,7 @@ function AdminDashboard() {
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
-                  <p className="subtle">Sem dados para exibir.</p>
+                  <p className="subtle" role="status">{error ? 'Dados de cadastro indisponíveis.' : 'Buscando perfis…'}</p>
                 )}
               </div>
               <div className="admin-overview-bars">
@@ -514,8 +500,13 @@ function AdminDashboard() {
                 <span className={`admin-overview-pill ${errorStatusClass}`}>{errorStatusLabel}</span>
               </div>
               <div className="admin-overview-chart">
-                {errorsError ? null : errorsLoading ? (
-                  <p className="subtle">Carregando alertas...</p>
+                {errorsError ? (
+                  <div>
+                    <p className="admin-overview-inline-alert" role="status">Não foi possível atualizar os alertas.</p>
+                    <button className="button secondary sm" type="button" onClick={refreshErrors}>Tentar novamente</button>
+                  </div>
+                ) : errorsLoading ? (
+                  <p className="subtle" role="status">Buscando alertas…</p>
                 ) : (
                   <ResponsiveContainer>
                     <LineChart data={errorChartData}>
@@ -536,11 +527,6 @@ function AdminDashboard() {
                   </ResponsiveContainer>
                 )}
               </div>
-              {errorsError && (
-                <p className="admin-overview-inline-alert">
-                  Não foi possível carregar os alertas.
-                </p>
-              )}
               {topErrors.length ? (
                 <div className="admin-overview-alert-list">
                   {topErrors.map((item) => (
@@ -580,8 +566,13 @@ function AdminDashboard() {
                 <span className="admin-overview-pill">Ultimos 30 dias</span>
               </div>
               <div className="admin-overview-chart">
-                {notificationsError ? null : notificationsLoading ? (
-                  <p className="subtle">Carregando notificacoes...</p>
+                {notificationsError ? (
+                  <div>
+                    <p className="admin-overview-inline-alert" role="status">Não foi possível atualizar as notificações.</p>
+                    <button className="button secondary sm" type="button" onClick={refreshNotifications}>Tentar novamente</button>
+                  </div>
+                ) : notificationsLoading ? (
+                  <p className="subtle" role="status">Buscando notificações…</p>
                 ) : (
                   <ResponsiveContainer>
                     <LineChart data={notificationChartData}>
@@ -607,11 +598,6 @@ function AdminDashboard() {
                   </ResponsiveContainer>
                 )}
               </div>
-              {notificationsError && (
-                <p className="admin-overview-inline-alert">
-                  Não foi possível carregar as notificações.
-                </p>
-              )}
               <div className="admin-overview-note">
                 Para todos: <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.broadcast30}</strong> | Diretos:{' '}
                 <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.direct30}</strong>

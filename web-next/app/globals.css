@@ -33189,6 +33189,11 @@
     padding: 12px 14px;
   }
 
+  .admin-overview-foot > div {
+    display: grid;
+    gap: 4px;
+  }
+
   .admin-overview-foot span {
     font-size: 0.78rem;
     color: var(--overview-muted);

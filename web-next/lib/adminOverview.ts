@@ -29,11 +29,15 @@ export function summarizeAdminDirectory(rows: readonly AdminDirectoryRow[], now 
   const totals = { admin: 0, academy: 0, personal: 0, aluno: 0 };
   const month = { admin: 0, academy: 0, personal: 0, aluno: 0 };
   const recentUsers: RecentAccount[] = [];
-  const start7 = new Date(now);
-  const start30 = new Date(now);
+  const days = Array.from({ length: 30 }, (_, index) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29 + index)
+  );
+  const signupsByDay = new Map(days.map((day) => [day.getTime(), {
+    day: day.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+    total: 0,
+  }]));
+  const start7 = days[days.length - 7];
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  start7.setDate(start7.getDate() - 7);
-  start30.setDate(start30.getDate() - 30);
   let count7 = 0;
   let count30 = 0;
   let monthTotal = 0;
@@ -43,8 +47,13 @@ export function summarizeAdminDirectory(rows: readonly AdminDirectoryRow[], now 
     totals[role] += 1;
     const createdAt = readDirectoryDate(row.created_time) || readDirectoryDate(row.createdTime);
     if (!createdAt || createdAt > now) continue;
+    const signupDay = new Date(createdAt.getFullYear(), createdAt.getMonth(), createdAt.getDate());
+    const bucket = signupsByDay.get(signupDay.getTime());
+    if (bucket) {
+      bucket.total += 1;
+      count30 += 1;
+    }
     if (createdAt >= start7) count7 += 1;
-    if (createdAt >= start30) count30 += 1;
     if (createdAt >= monthStart) {
       month[role] += 1;
       monthTotal += 1;
@@ -63,6 +72,7 @@ export function summarizeAdminDirectory(rows: readonly AdminDirectoryRow[], now 
     totalAcademies: totals.academy,
     totalAlunos: totals.aluno,
     recentUsers: recentUsers.slice(0, 10),
+    signupSeries: Array.from(signupsByDay.values()),
     signupCounts: { count7, count30 },
     monthSignups: {
       total: monthTotal, personals: month.personal, alunos: month.aluno,
