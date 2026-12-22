@@ -70,6 +70,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
   const router = useRouter();
   const { data, loading, error, online, refresh } = useDocumentData<StudentDoc>(['users', studentId]);
   const isPersonal = role === 'personal' || role === 'professor';
+  const accessDenied = error && 'code' in error && error.code === 'permission-denied';
   const [personalPhotoFile, setPersonalPhotoFile] = useState<File | null>(null);
   const [personalPhotoPreview, setPersonalPhotoPreview] = useState<string | null>(null);
   const [personalPhotoError, setPersonalPhotoError] = useState('');
@@ -245,9 +246,15 @@ function StudentProfile({ studentId }: { studentId: string }) {
       {!loading && !data && (
         <div className="card">
           <p className="subtle" role={error ? 'alert' : 'status'}>
-            {!online ? 'Conecte-se à internet para abrir esta ficha.' : error ? 'Não foi possível abrir a ficha.' : 'Aluno não encontrado.'}
+            {!online ? 'Conecte-se à internet para abrir esta ficha.' : accessDenied ? 'Sua conta não tem acesso a esta ficha.' : error ? 'Não foi possível abrir a ficha.' : 'Aluno não encontrado.'}
           </p>
-          {error && online && <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>}
+          {online && accessDenied && isPersonal && (
+            <>
+              <p>Se o aluno só aparece pelo código antigo, compartilhe seu convite e peça que ele confirme o vínculo na própria conta.</p>
+              <Link className="button secondary" href="/students#convite">Abrir convite em Alunos</Link>
+            </>
+          )}
+          {error && online && !accessDenied && <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>}
         </div>
       )}
       {!loading && data && (
