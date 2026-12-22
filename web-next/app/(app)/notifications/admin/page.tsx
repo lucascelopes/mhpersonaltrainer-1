@@ -11,6 +11,7 @@ import { isPremiumUserRecord } from '@/lib/services/aiAccess';
 import { createNotification } from '@/lib/services/notificationCenter';
 import { doc, getDocFromServer, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebaseClient';
+import { clearNotificationDraft, readNotificationDraft, rememberNotificationDraft, type NotificationDraft } from '@/lib/notificationDraft';
 
 interface NotificationRow {
   id: string;
@@ -126,22 +127,27 @@ export default function AdminNotificationsPage() {
   return (
     <PageShell title="Notificações admin" breadcrumbs={[{ label: 'Notificações', href: '/notifications' }]}>
       <AdminGate>
-        <NotificationComposer />
+        <NotificationComposerRoute />
       </AdminGate>
     </PageShell>
   );
 }
 
-function NotificationComposer() {
+function NotificationComposerRoute() {
   const { user } = useAuth();
-  const searchParams = useSearchParams();
-  const linkedUserId = searchParams.get('userId')?.trim() || '';
+  const linkedUserId = useSearchParams().get('userId')?.trim() || '';
+  const draftKey = JSON.stringify([user?.uid, linkedUserId]);
+  return user?.uid ? <NotificationComposer key={draftKey} draftKey={draftKey} linkedUserId={linkedUserId} /> : null;
+}
+
+function NotificationComposer({ draftKey, linkedUserId }: { draftKey: string; linkedUserId: string }) {
+  const { user } = useAuth();
   const { data, loading, error: historyError } = useCollectionData<NotificationRow>(['notificacao']);
-  const [titulo, setTitulo] = useState('');
-  const [descricao, setDescricao] = useState('');
-  const [para, setPara] = useState(linkedUserId);
-  const [paraTodos, setParaTodos] = useState(false);
-  const [tipo, setTipo] = useState('Sistema');
+  const [emptyDraft] = useState<NotificationDraft>(() => ({
+    titulo: '', descricao: '', para: linkedUserId, paraTodos: false, tipo: 'Sistema', attempts: [],
+  }));
+  const [draft, setDraft] = useState(() => readNotificationDraft(draftKey) ?? emptyDraft);
+  const { titulo, descricao, para, paraTodos, tipo } = draft;
   const [saving, setSaving] = useState(false);
   const [review, setReview] = useState<NotificationRecipient | null>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -178,13 +184,6 @@ function NotificationComposer() {
     const parsed = new Date(value);
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   }, []);
-
-  useEffect(() => {
-    setPara(linkedUserId);
-    setParaTodos(false);
-    setReview(null);
-    setSendFeedback(null);
-  }, [linkedUserId]);
 
   useEffect(() => {
     if (review) reviewHeading.current?.focus();
@@ -251,11 +250,15 @@ function NotificationComposer() {
     });
   }, [sortedRows, search, tableScope]);
 
-  const handleApplyDraft = (draft: AssistantDraft) => {
+  const changeDraft = (patch: Partial<NotificationDraft>) => {
+    const next = { ...draft, ...patch };
+    rememberNotificationDraft(draftKey, next);
+    setDraft(next);
+  };
+
+  const handleApplyDraft = (example: AssistantDraft) => {
     if (review || sending.current) return;
-    setTitulo(draft.titulo);
-    setDescricao(draft.descricao);
-    setTipo(draft.tipo);
+    changeDraft({ titulo: example.titulo, descricao: example.descricao, tipo: example.tipo });
     setSendFeedback(null);
   };
 
@@ -286,11 +289,8 @@ function NotificationComposer() {
   };
 
   const handleClear = () => {
-    setTitulo('');
-    setDescricao('');
-    setPara(linkedUserId);
-    setParaTodos(false);
-    setTipo('Sistema');
+    clearNotificationDraft(draftKey);
+    setDraft(emptyDraft);
     setReview(null);
     setSendFeedback(null);
   };
@@ -363,15 +363,23 @@ function NotificationComposer() {
     setSaving(true);
     setSendFeedback(null);
     try {
-      if (!navigator.onLine) throw new Error('Sem conexão');
-      const result = await createNotification({
+      if (!navigator.onLine) {
+        setSendFeedback({ text: 'Sem conexão. Reconecte-se para registrar o comunicado.', error: true });
+        return;
+      }
+      const payload = {
         titulo: titulo.trim(),
         descricao: descricao.trim(),
         para: review.kind === 'user' ? review.uid : undefined,
         paraTodos: broadcast,
         tipo,
         publico: broadcast ? 'Todos' : 'Direto',
-      });
+      };
+      const signature = JSON.stringify(payload);
+      const savedAttempt = draft.attempts.find((attempt) => attempt.signature === signature);
+      const notificationId = savedAttempt?.id ?? crypto.randomUUID();
+      if (!savedAttempt) changeDraft({ attempts: [...draft.attempts, { signature, id: notificationId }].slice(-8) });
+      const result = await createNotification(payload, notificationId);
       if (!result.data || result.error) throw new Error(result.error || 'Envio não registrado');
       handleClear();
       setSendFeedback({
@@ -454,7 +462,7 @@ function NotificationComposer() {
                         className="notifications-admin-input"
                         type="text"
                         value={titulo}
-                        onChange={(event) => setTitulo(event.target.value)}
+                        onChange={(event) => changeDraft({ titulo: event.target.value })}
                         placeholder="Ex: Treino liberado hoje"
                       />
                     </label>
@@ -465,7 +473,7 @@ function NotificationComposer() {
                       className="notifications-admin-textarea"
                       rows={4}
                       value={descricao}
-                      onChange={(event) => setDescricao(event.target.value)}
+                      onChange={(event) => changeDraft({ descricao: event.target.value })}
                       placeholder="Explique rapidamente o que muda ou qual acao o usuario precisa tomar."
                     />
                   </label>
@@ -480,7 +488,7 @@ function NotificationComposer() {
                             type="button"
                             className={`notifications-admin-chip ${tipo === option.value ? 'is-active' : ''}`}
                             aria-pressed={tipo === option.value}
-                            onClick={() => setTipo(option.value)}
+                            onClick={() => changeDraft({ tipo: option.value })}
                           >
                             {option.label}
                           </button>
@@ -494,7 +502,7 @@ function NotificationComposer() {
                           type="button"
                           className={paraTodos ? 'is-active' : ''}
                           aria-pressed={paraTodos}
-                          onClick={() => setParaTodos(true)}
+                          onClick={() => changeDraft({ paraTodos: true })}
                         >
                           Para todos
                         </button>
@@ -502,7 +510,7 @@ function NotificationComposer() {
                           type="button"
                           className={!paraTodos ? 'is-active' : ''}
                           aria-pressed={!paraTodos}
-                          onClick={() => setParaTodos(false)}
+                          onClick={() => changeDraft({ paraTodos: false })}
                         >
                           Um usuário
                         </button>
@@ -516,7 +524,7 @@ function NotificationComposer() {
                       className="notifications-admin-input"
                       type="text"
                       value={para}
-                      onChange={(event) => setPara(event.target.value)}
+                      onChange={(event) => changeDraft({ para: event.target.value })}
                       required
                       placeholder="Cole o UID do usuário"
                     />
