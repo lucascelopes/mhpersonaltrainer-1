@@ -7962,6 +7962,29 @@
     padding: 6px 0;
   }
 
+  .chat-search { display: grid; gap: 6px; }
+  .chat-search input { min-height: 44px; min-width: 0; }
+
+  .chat-portal-thread {
+    display: grid;
+    gap: 12px;
+    max-height: min(60dvh, 640px);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .chat-sync-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-block: 8px;
+  }
+
+  .chat-sync-notice p { margin: 0; color: var(--portal-muted); }
+  .chat-latest-button { align-self: center; margin-block: 8px; }
+  .chat-sync-notice button, .chat-latest-button { min-height: 44px; }
+
   .chat-message-card {
     background: rgba(255, 255, 255, 0.95);
   }

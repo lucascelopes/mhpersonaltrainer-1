@@ -95,7 +95,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       {isPersonal ? <PersonalBottomNav /> : null}
       {role === 'academy' ? <RoleBottomNav role="academy" /> : null}
       {isAdmin ? <RoleBottomNav role="admin" /> : null}
-      <ChatWidget />
+      {!pathname.startsWith('/chat/') && <ChatWidget />}
       <ToastCenter />
       {isAdmin ? <AdminProfileCompletionSheet /> : null}
     </div>

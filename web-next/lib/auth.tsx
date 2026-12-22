@@ -43,6 +43,7 @@ import { clearSupportDrafts } from './supportDraft';
 import { clearWorkoutPlanDrafts } from './workoutPlanDraft';
 import { clearStudentListFilters } from './studentListFilters';
 import { clearExerciseLibraryFilters } from './exerciseCatalogCache';
+import { clearChatInputs } from './chatSession';
 
 function clearSessionData(): void {
   clearPersonalStudentsCache();
@@ -56,6 +57,7 @@ function clearSessionData(): void {
   clearWorkoutPlanDrafts();
   clearStudentListFilters();
   clearExerciseLibraryFilters();
+  clearChatInputs();
 }
 
 interface AuthContextValue extends AuthState {

@@ -7,6 +7,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { firestoreHelpers, useCollectionData } from '@/lib/firestoreHooks';
+import { readChatInput, rememberChatInput } from '@/lib/chatSession';
+import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import { fetchConversation, markConversationAsRead, sendMessage } from '@/lib/services/chat';
 
 interface MessageRow {
@@ -71,15 +73,26 @@ const IconSend = () => (
 );
 
 export default function ChatDetailPage({ params }: { params: { id: string } }) {
+  const pathname = usePathname();
+  const { user } = useAuth();
+  const conversationId = exportedRouteId(pathname, '/chat', params.id);
+  return <ConversationDetail key={JSON.stringify([user?.uid, conversationId])} conversationId={conversationId} />;
+}
+
+function ConversationDetail({ conversationId }: { conversationId: string }) {
   const { user, role } = useAuth();
   const router = useRouter();
-  const pathname = usePathname();
   const isStudent = role === 'aluno';
-  const conversationId = exportedRouteId(pathname, '/chat', params.id);
+  const uid = user?.uid || '';
+  const draftKey = uid && conversationId ? JSON.stringify(['chat-draft', uid, conversationId]) : '';
+  const threadScope = `chat:messages:${conversationId}`;
 
   const messagesQuery = useMemo(() => [firestoreHelpers.orderBy('createdAt', 'asc')], []);
-  const { data, loading, error } = useCollectionData<MessageRow>(['conversations', conversationId, 'messages'], messagesQuery);
-  const [message, setMessage] = useState('');
+  const { data, loading, error, online, hasSnapshot, pendingWrites, refresh } = useCollectionData<MessageRow>(['conversations', conversationId, 'messages'], messagesQuery);
+  const denied = Boolean(error && 'code' in error && (error.code === 'permission-denied' || error.code === 'unauthenticated'));
+  const [cached] = useState(() => getCachedMemoryList<MessageRow>(uid, threadScope) || []);
+  const messages = denied ? [] : hasSnapshot ? data : cached;
+  const [message, setMessage] = useState(() => readChatInput(draftKey));
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState('');
   const [header, setHeader] = useState<{ scope: string; name: string; avatar?: string; support: boolean } | null>(null);
@@ -89,7 +102,17 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
   const waitingForAdminContact = role === 'admin' && header?.scope !== scope;
   const isSupportAnswer = role === 'admin' && header?.scope === scope && header.support;
   const threadRef = useRef<HTMLDivElement>(null);
+  const atLatest = useRef(true);
+  const [hasNewer, setHasNewer] = useState(false);
   const pending = useRef(false);
+  const latestId = messages.at(-1)?.id;
+  const canSend = online && !error && hasSnapshot && !waitingForAdminContact;
+
+  const changeMessage = (value: string) => {
+    setMessage(value);
+    rememberChatInput(draftKey, value);
+    setSendError('');
+  };
 
   useEffect(() => {
     if (!user?.uid || !conversationId) return;
@@ -107,19 +130,48 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
   }, [conversationId, user?.uid, scope, role]);
 
   useEffect(() => {
-    if (!user?.uid || !conversationId) return;
-    if (role === 'admin' && header?.scope !== scope) return;
-    void markConversationAsRead(conversationId, isSupportAnswer ? 'support' : user.uid);
-  }, [conversationId, data.length, user?.uid, isSupportAnswer, role, header?.scope, scope]);
+    if (!uid || !conversationId) return;
+    if (denied) {
+      forgetMemoryList(uid, threadScope);
+      return;
+    }
+    if (hasSnapshot && !error && !pendingWrites) {
+      rememberMemoryList(uid, threadScope, data.slice(-25).map((row) => ({
+        id: row.id, senderId: row.senderId, senderName: row.senderName,
+        content: row.content, createdAt: resolveDate(row.createdAt),
+      })));
+    }
+  }, [conversationId, data, denied, error, hasSnapshot, pendingWrites, threadScope, uid]);
 
   useEffect(() => {
+    if (!user?.uid || !conversationId || !online || !hasSnapshot || error || hasNewer || !atLatest.current) return;
+    if (role === 'admin' && header?.scope !== scope) return;
+    void markConversationAsRead(conversationId, isSupportAnswer ? 'support' : user.uid);
+  }, [conversationId, latestId, user?.uid, isSupportAnswer, role, header?.scope, scope, online, hasSnapshot, error, hasNewer]);
+
+  const goToLatest = () => {
     if (!threadRef.current) return;
     threadRef.current.scrollTop = threadRef.current.scrollHeight;
-  }, [data.length]);
+    atLatest.current = true;
+    setHasNewer(false);
+  };
+
+  const trackScroll = () => {
+    const thread = threadRef.current;
+    if (!thread) return;
+    atLatest.current = thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 56;
+    if (atLatest.current) setHasNewer(false);
+  };
+
+  useEffect(() => {
+    if (!latestId || !threadRef.current) return;
+    if (atLatest.current) goToLatest();
+    else setHasNewer(true);
+  }, [latestId]);
 
   const handleSend = async (event: FormEvent) => {
     event.preventDefault();
-    if (!user?.uid || !message.trim() || pending.current || waitingForAdminContact) return;
+    if (!user?.uid || !message.trim() || pending.current || !canSend) return;
     if (!navigator.onLine) {
       setSendError('Sem conexão. Sua mensagem continua no campo.');
       return;
@@ -135,7 +187,8 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
         senderPhoto: isSupportAnswer ? undefined : user.photoUrl,
         content: message.trim(),
       });
-      setMessage('');
+      changeMessage('');
+      goToLatest();
     } catch {
       setSendError('Não foi possível enviar. Sua mensagem continua no campo.');
     } finally {
@@ -143,6 +196,17 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
       setSending(false);
     }
   };
+
+  const syncNotice = (error || !online) && (
+    <div className="chat-sync-notice" role="status">
+      <p>{!online ? 'Sem conexão para atualizar esta conversa.' : 'Não foi possível atualizar as mensagens.'}
+        {messages.length > 0 && ' Mostrando as últimas mensagens disponíveis.'}</p>
+      <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+    </div>
+  );
+  const newerAction = hasNewer && (
+    <button type="button" className="button secondary chat-latest-button" onClick={goToLatest}>Ver mensagens recentes</button>
+  );
 
   if (isStudent) {
     return (
@@ -160,16 +224,17 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
           </div>
           <div className="student-chat-detail-meta">
             <strong>{headerName}</strong>
-            <span>Conversa em tempo real</span>
+            <span>{online ? 'Conversa em tempo real' : 'Sem conexão'}</span>
           </div>
         </header>
 
-        <div className="student-chat-detail-thread" ref={threadRef}>
-          {data.length ? (
-            data.map((row, index) => {
+        {syncNotice}
+        <div className="student-chat-detail-thread" ref={threadRef} onScroll={trackScroll}>
+          {messages.length ? (
+            messages.map((row, index) => {
               const createdAt = resolveDate(row.createdAt);
               const dayKey = buildDayKey(createdAt);
-              const previousDate = resolveDate(data[index - 1]?.createdAt);
+              const previousDate = resolveDate(messages[index - 1]?.createdAt);
               const previousKey = buildDayKey(previousDate);
               const showDay = index === 0 || dayKey !== previousKey;
               const isOwn = row.senderId === user?.uid;
@@ -184,15 +249,16 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
                 </Fragment>
               );
             })
-          ) : (
+          ) : !error && online && (
             <div className="student-empty-state">
-              <p role={error ? 'alert' : loading ? 'status' : undefined}>
-                {error ? 'Não foi possível abrir as mensagens.' : loading ? 'Buscando mensagens…' : 'Nenhuma mensagem ainda.'}
+              <p role={loading ? 'status' : undefined}>
+                {loading ? 'Buscando mensagens…' : 'Nenhuma mensagem ainda.'}
               </p>
             </div>
           )}
         </div>
 
+        {newerAction}
         {sendError && <p role="alert">{sendError}</p>}
         <form className="student-chat-compose" onSubmit={handleSend}>
           <input
@@ -200,10 +266,10 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
             placeholder="Digite sua mensagem..."
             aria-label="Mensagem"
             value={message}
-            disabled={sending || Boolean(error)}
-            onChange={(event) => setMessage(event.target.value)}
+            disabled={sending || denied}
+            onChange={(event) => changeMessage(event.target.value)}
           />
-          <button type="submit" aria-label="Enviar mensagem" disabled={sending || Boolean(error) || !message.trim()}>
+          <button type="submit" aria-label="Enviar mensagem" disabled={sending || !canSend || !message.trim()}>
             <IconSend />
           </button>
         </form>
@@ -216,12 +282,13 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
       title={headerName}
       breadcrumbs={[isSupportAnswer ? { label: 'Suporte', href: '/admin/support' } : { label: 'Chat', href: '/chat' }]}
     >
-      <div className="card" style={{ display: 'grid', gap: 12 }}>
-        {data.length ? (
-          data.map((item, index) => {
+      {syncNotice}
+      <div className="card chat-portal-thread" ref={threadRef} onScroll={trackScroll}>
+        {messages.length ? (
+          messages.map((item, index) => {
             const createdAt = resolveDate(item.createdAt);
             const dayKey = buildDayKey(createdAt);
-            const previousDate = resolveDate(data[index - 1]?.createdAt);
+            const previousDate = resolveDate(messages[index - 1]?.createdAt);
             const previousKey = buildDayKey(previousDate);
             const showDay = index === 0 || dayKey !== previousKey;
             return (
@@ -239,12 +306,13 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
               </Fragment>
             );
           })
-        ) : (
-          <p className="subtle" role={error ? 'alert' : loading ? 'status' : undefined}>
-            {error ? 'Não foi possível abrir as mensagens.' : loading ? 'Buscando mensagens…' : 'Sem mensagens ainda.'}
+        ) : !error && online && (
+          <p className="subtle" role={loading ? 'status' : undefined}>
+            {loading ? 'Buscando mensagens…' : 'Sem mensagens ainda.'}
           </p>
         )}
       </div>
+      {newerAction}
       {sendError && <p role="alert">{sendError}</p>}
       <form style={{ marginTop: 16, display: 'flex', flexWrap: 'wrap', gap: 12 }} onSubmit={handleSend}>
         <input
@@ -252,11 +320,11 @@ export default function ChatDetailPage({ params }: { params: { id: string } }) {
           placeholder="Digite sua mensagem"
           aria-label="Mensagem"
           value={message}
-          disabled={sending || Boolean(error) || waitingForAdminContact}
-          onChange={(event) => setMessage(event.target.value)}
+          disabled={sending || denied}
+          onChange={(event) => changeMessage(event.target.value)}
           style={{ flex: '1 1 12rem', minWidth: 0, padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
         />
-        <button className="button" type="submit" disabled={sending || Boolean(error) || waitingForAdminContact || !message.trim()}>
+        <button className="button" type="submit" disabled={sending || !canSend || !message.trim()}>
           {sending ? 'Enviando...' : 'Enviar'}
         </button>
       </form>

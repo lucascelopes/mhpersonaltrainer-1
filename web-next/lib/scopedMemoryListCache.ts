@@ -10,7 +10,7 @@ type StoredEntry = { ownerUid: string; scope: string; savedAt: number; items: un
 const persistsInSession = (scope: string) =>
   scope === 'notifications:history' || scope.startsWith('feedback:') || scope.startsWith('evaluations:') ||
   scope === 'chat:personal-conversations' || scope === 'chat:student-conversations' ||
-  scope.startsWith('chat:personal:') || scope === 'academy:plans' ||
+  scope.startsWith('chat:personal:') || scope.startsWith('chat:messages:') || scope === 'academy:plans' ||
   scope === 'academy:personal-directory' || scope.startsWith('academy:agenda:') ||
   /^academy:[^:]+:(roster|invoices)$/.test(scope) ||
   scope === 'agenda-fit:directory' || scope === 'agenda-fit:appointments';
