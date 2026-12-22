@@ -8,7 +8,7 @@ import { useAuth } from '@/lib/auth';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { confirmLinkedStudent } from '@/lib/services/firestoreService';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
-import { createPaymentForUser, updatePaymentForUser } from '@/lib/services/financeiro';
+import { clearInvoiceAttempt, createPaymentForUser, getInvoiceAttempt, updatePaymentForUser } from '@/lib/services/financeiro';
 import {
   createStripeCheckoutSession,
   fetchStripeConnectStatus,
@@ -187,16 +187,19 @@ export default function FinanceiroPersonalPage() {
         roster.retry();
         return;
       }
-      const result = await createPaymentForUser(studentId, payload);
+      const attempt = await getInvoiceAttempt(ownerUid, [
+        studentId, amount, description, dueDay, recurringValue, manualCheckoutUrl, invoiceAutoStripe, user?.codigoPersonal,
+      ]);
+      const result = await createPaymentForUser(studentId, payload, attempt);
       if (result.error || !result.data) {
         notify('Não foi possível criar a fatura. Tente novamente.');
         return;
       }
       invoiceCreated = true;
 
-      let checkoutUrl = manualCheckoutUrl;
-      let checkoutFailed = false;
-      if (invoiceAutoStripe && stripeConnected && stripeReady && !checkoutUrl && user?.uid) {
+      let checkoutUrl = result.data.checkoutUrl || manualCheckoutUrl;
+      let checkoutFailed = Boolean(result.alreadyRecorded && invoiceAutoStripe && !checkoutUrl);
+      if (!result.alreadyRecorded && invoiceAutoStripe && stripeConnected && stripeReady && !checkoutUrl && user?.uid) {
         const stripeAmount = Math.round(amount * 100);
         const feeAmount = Math.round(stripeAmount * STRIPE_FEE_RATE);
         try {
@@ -227,14 +230,16 @@ export default function FinanceiroPersonalPage() {
         }
       }
 
+      const confirmation = result.alreadyRecorded ? 'Fatura já registrada.' : 'Fatura registrada.';
       notify(
         checkoutFailed
-          ? 'Fatura criada. Confira o link do Stripe na cobrança antes de reenviar.'
+          ? `${confirmation} O link do Stripe ficou indisponível. Consulte a cobrança na lista.`
           : checkoutUrl
-          ? 'Fatura criada e pronta para pagamento.'
-          : 'Fatura criada. O aluno pode consultá-la no Financeiro.',
-        false,
+          ? `${confirmation} O link de pagamento está disponível.`
+          : `${confirmation} O aluno pode consultá-la no Financeiro.`,
+        checkoutFailed,
       );
+      clearInvoiceAttempt(ownerUid, attempt);
       setInvoiceDraft(null);
     } catch {
       notify(
