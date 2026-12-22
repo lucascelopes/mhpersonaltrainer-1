@@ -63,6 +63,7 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
   const [restored, setRestored] = useState(Boolean(recoveredDraft));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [saveConflict, setSaveConflict] = useState<{ targetId: string; workoutId: string } | null>(null);
   const { nome, objetivo, duracao, dias, selectedExercises, scope, targetUserId, templateId } = draft;
   const selectedStudentId = draft.pickedStudentId ?? entryStudentId;
 
@@ -83,6 +84,7 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
     setDraft(initialDraft);
     setRestored(false);
     setError('');
+    setSaveConflict(null);
   };
 
   const selectedStudent = visibleStudents.find((aluno) => aluno.id === selectedStudentId);
@@ -100,7 +102,10 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
     });
   };
 
-  const handleSubmit = async (event: FormEvent) => {
+  const activeTargetId = isPersonal ? selectedStudentId : isAdmin ? targetUserId.trim() : user?.uid || '';
+  const currentSaveConflict = scope === 'user' && activeTargetId === saveConflict?.targetId ? saveConflict : null;
+
+  const handleSubmit = async (event: FormEvent, createAnother = false) => {
     event.preventDefault();
     if (savingWorkout.current) return;
     if (!user?.uid) {
@@ -126,6 +131,7 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
     savingWorkout.current = true;
     setLoading(true);
     setError('');
+    setSaveConflict(null);
 
     try {
       const seriesValues = selectedExercises.map((exercise) =>
@@ -180,11 +186,15 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
           throw new Error('O vínculo com este aluno não pôde ser confirmado. Selecione outro aluno.');
         }
       }
-      const targetId = isPersonal ? selectedStudentId : isAdmin ? targetUserId.trim() : user.uid;
-      let workoutId = draft.saveAttempts?.find((attempt) => attempt.targetId === targetId)?.workoutId;
+      const targetId = activeTargetId;
+      const recentAttempts = draft.saveAttempts || [];
+      let workoutId = createAnother ? undefined : recentAttempts.find((attempt) => attempt.targetId === targetId)?.workoutId;
       if (!workoutId) {
         workoutId = crypto.randomUUID();
-        const nextDraft = { ...draft, saveAttempts: [...(draft.saveAttempts || []), { targetId, workoutId }] };
+        const nextDraft = {
+          ...draft,
+          saveAttempts: [...recentAttempts.filter((attempt) => attempt.targetId !== targetId), { targetId, workoutId }],
+        };
         setDraft(nextDraft);
         writeWorkoutPlanDraft(draftKey, nextDraft);
       }
@@ -203,6 +213,7 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
         diasDaSemana: dias,
         arquivos: false,
       }, workoutId);
+      if (result.differentSavedWorkout) setSaveConflict({ targetId, workoutId });
       if (result.error || !result.data) {
         throw new Error(result.error || 'Erro ao criar treino.');
       }
@@ -242,7 +253,7 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
               </div>
               <span className="pill">Novo treino</span>
             </div>
-            <form id="workout-create-form" className="workout-create-form" onSubmit={handleSubmit}>
+            <form id="workout-create-form" className="workout-create-form" onSubmit={(event) => void handleSubmit(event)}>
               {(isPersonal || isAdmin) && (
                 <fieldset className="workout-create-destination">
                   <legend>Onde salvar o treino?</legend>
@@ -439,6 +450,16 @@ function WorkoutCreateForm({ draftKey, entryStudentId, entryTemplate }: {
             <p className="workout-create-finish-summary">{nome.trim() || 'Dê um nome ao treino'} · {selectedExercises.length} {selectedExercises.length === 1 ? 'exercício' : 'exercícios'}</p>
           </div>
           {error && <p className="workout-create-error" role="alert">{error}</p>}
+          {currentSaveConflict && (
+            <div className="workout-create-draft">
+              <Link className="button secondary" href={`/workout/${encodeURIComponent(currentSaveConflict.workoutId)}?studentId=${encodeURIComponent(currentSaveConflict.targetId)}`}>
+                Abrir treino salvo
+              </Link>
+              <button type="button" className="button secondary" disabled={submitDisabled} onClick={(event) => void handleSubmit(event, true)}>
+                Salvar como outro treino
+              </button>
+            </div>
+          )}
           {missingStudent && (
             <p id="workout-create-submit-hint" className="workout-create-helper" role="status">
               {roster.error && !visibleStudents.length
