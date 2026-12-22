@@ -35,6 +35,8 @@ function subscribeToConnection(onChange: () => void) {
 const isOnline = () => navigator.onLine;
 const assumeOnline = () => true;
 
+export const useBrowserConnection = () => useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
+
 const buildPath = (segments: FirestorePath) => {
   if (segments.some((segment) => segment === '' || segment === undefined || segment === null)) {
     return [] as string[];
@@ -60,7 +62,7 @@ export const useCollectionData = <T extends DocumentData>(
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   const ownerUid = user?.uid || '';
-  const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
+  const online = useBrowserConnection();
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
   const isUserDirectory = pathKey === 'users';
   const useDocumentId = usesCanonicalCollectionId(pathKey);
@@ -170,7 +172,7 @@ export const useDocumentData = <T extends DocumentData>(path: FirestorePath) => 
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   const ownerUid = user?.uid || '';
-  const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
+  const online = useBrowserConnection();
   const pathKey = useMemo(() => ownerUid ? buildPath(path).join('/') : '', [ownerUid, path]);
   type DocumentResult = {
     pathKey: string;

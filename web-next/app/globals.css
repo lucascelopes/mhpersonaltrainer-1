@@ -13817,6 +13817,26 @@
     }
   }
 
+  .personal-workout-sync {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--portal-border);
+    border-radius: 12px;
+    color: var(--portal-muted);
+  }
+
+  .personal-workout-sync p {
+    margin: 0;
+    flex: 1 1 200px;
+  }
+
+  .personal-workout-sync .button {
+    min-height: 44px;
+  }
+
   .personal-empty {
     display: grid;
     gap: 8px;
