@@ -464,6 +464,8 @@ O Início do aluno agora acompanha as avaliações no mesmo fluxo do histórico.
 
 No histórico de Feedbacks, a resposta do personal passou a usar o identificador do documento do Firebase. O histórico aguarda a confirmação de gravação antes de exibir a resposta. Em Chromium a 390 px, o personal abriu um feedback fictício com um identificador legado diferente, perdeu a conexão e conservou o texto digitado. Ao reconectar, repetiu o envio e gravou a resposta no documento correto. Aluno e administrador abriram a mesma resposta e a remoção do registro de teste atualizou o estado vazio no administrador. As três telas couberam na largura do teste.
 
+Em Admin → Academias, os seis alunos recentes são selecionados depois de filtrar o diretório pelo perfil Aluno. O resumo de cadastros e essa lista ganharam prioridade visual. A amostra geral de cobranças dependia de uma consulta de grupo indisponível para o painel administrativo e foi substituída pelo atalho para consultar cobranças por usuário no Financeiro. Em Chromium a 390 e 1280 px, com Firebase isolado, doze cadastros profissionais mais novos não esconderam o aluno anterior. Uma nova aluna apareceu no topo do painel aberto e saiu após a remoção. O administrador abriu o Financeiro pelo atalho, selecionou o aluno e conferiu uma cobrança fictícia de R$ 120,50 nas duas larguras. As telas couberam sem rolagem horizontal.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local
