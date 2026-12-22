@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { listenToUserWorkouts } from '@/lib/services/workouts';
 import type { UserWorkout } from '@/lib/types/workout';
 import { getCachedUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
@@ -11,11 +11,17 @@ type ListState = {
   error: 'access' | 'unavailable' | null;
 };
 
+const EMPTY_WORKOUTS: UserWorkout[] = [];
+
 export function useAssignedWorkoutList(viewerId: string, targetId: string, archived = false) {
   const scope = viewerId && targetId ? JSON.stringify([viewerId, targetId, archived]) : '';
   const [state, setState] = useState<ListState | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [offline, setOffline] = useState(false);
+  const retry = useCallback(() => {
+    setState(null);
+    setAttempt((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     if (!scope) return;
@@ -52,13 +58,10 @@ export function useAssignedWorkoutList(viewerId: string, targetId: string, archi
   const cached = scope ? getCachedUserWorkouts(viewerId, targetId, archived) : null;
   const current = state?.scope === scope ? state : null;
   return {
-    workouts: current?.workouts ?? cached?.items ?? [],
+    workouts: current?.workouts ?? cached?.items ?? EMPTY_WORKOUTS,
     loading: Boolean(scope && !current && !cached),
     error: current?.error ?? null,
     offline: Boolean(scope && offline),
-    retry: () => {
-      setState(null);
-      setAttempt((value) => value + 1);
-    },
+    retry,
   };
 }

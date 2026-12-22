@@ -3,10 +3,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/lib/auth';
 import { firestoreService, mapUserWorkoutToTreino, type Treino, type Aluno, type Avaliacao, type DashboardStats } from '@/lib/services/firestoreService';
-import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
+import { useAssignedWorkoutList } from '@/lib/hooks/useAssignedWorkoutList';
 import { getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
 import { getCachedDashboard, rememberDashboard, type DashboardSnapshot } from '@/lib/dashboardCache';
-import { getCachedUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
 
 const EMPTY_STATS: DashboardStats = {
   totalTreinos: 0,
@@ -58,12 +58,15 @@ interface DashboardData {
   hasLoadedOnce: boolean;
   error: string | null;
   studentSections: StudentSections;
+  studentWorkoutsOffline: boolean;
   refresh: () => Promise<void>;
 }
 
 export function useDashboardData(enabled = true): DashboardData {
   const { user, role: accountRole } = useAuth();
   const role = enabled ? accountRole : null;
+  const studentUid = role === 'aluno' ? user?.uid || '' : '';
+  const studentList = useAssignedWorkoutList(studentUid, studentUid);
   const initialSnapshot = user?.uid && role ? getCachedDashboard(user.uid, role) : null;
   const initialPersonalRoster = user?.uid && (role === 'personal' || role === 'professor')
     ? getCachedPersonalStudents(user.uid)
@@ -88,7 +91,6 @@ export function useDashboardData(enabled = true): DashboardData {
   const [studentSections, setStudentSections] = useState(() => getStudentSections(initialSnapshot, initialStudentWorkouts));
   const realtimeRef = useRef(false);
   const requestIdRef = useRef(0);
-  const workoutRequestRef = useRef<number | null>(null);
 
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
@@ -155,38 +157,16 @@ export function useDashboardData(enabled = true): DashboardData {
       } else if (role === 'aluno') {
         const uid = user.uid;
         const cached = getCachedDashboard(uid, role);
-        setStudentSections(getStudentSections(cached, getStudentWorkouts(uid, cached)));
-        workoutRequestRef.current = requestId;
-
-        const loadWorkouts = async () => {
-          try {
-            const result = await refreshUserWorkoutsNow(uid);
-            if (result.error || !result.data) throw new Error(result.error || 'Treinos indisponíveis.');
-            const items = result.data.map(mapUserWorkoutToTreino);
-            const nextStats = await firestoreService.getDashboardStatsForAluno(uid, items);
-            if (!isCurrentRequest()) return;
-            setTreinos(items);
-            setStats(nextStats);
-            updateStudentCache(uid, { treinos: items, stats: nextStats });
-            setStudentSections((current) => ({ ...current, workouts: 'ready' }));
-          } catch {
-            if (isCurrentRequest()) setStudentSections((current) => ({ ...current, workouts: 'error' }));
-          } finally {
-            if (workoutRequestRef.current === requestId) workoutRequestRef.current = null;
-          }
-        };
-        const loadEvaluations = async () => {
-          try {
-            const items = await firestoreService.getAvaliacoesDoAluno(uid);
-            if (!isCurrentRequest()) return;
-            setAvaliacoes(items);
-            updateStudentCache(uid, { avaliacoes: items });
-            setStudentSections((current) => ({ ...current, evaluations: 'ready' }));
-          } catch {
-            if (isCurrentRequest()) setStudentSections((current) => ({ ...current, evaluations: 'error' }));
-          }
-        };
-        await Promise.all([loadWorkouts(), loadEvaluations()]);
+        setStudentSections((current) => ({ ...current, evaluations: getStudentSections(cached).evaluations }));
+        try {
+          const items = await firestoreService.getAvaliacoesDoAluno(uid);
+          if (!isCurrentRequest()) return;
+          setAvaliacoes(items);
+          updateStudentCache(uid, { avaliacoes: items });
+          setStudentSections((current) => ({ ...current, evaluations: 'ready' }));
+        } catch {
+          if (isCurrentRequest()) setStudentSections((current) => ({ ...current, evaluations: 'error' }));
+        }
       }
     } catch (err) {
       if (!isCurrentRequest()) return;
@@ -216,37 +196,34 @@ export function useDashboardData(enabled = true): DashboardData {
   }, [fetchData, role]);
 
   useEffect(() => {
-    if (!user?.uid || role !== 'aluno') return;
+    if (!studentUid || studentList.loading) return;
     let active = true;
-    let latestUpdate = 0;
-    const uid = user.uid;
-    const unsubscribe = subscribeUserWorkouts(uid, uid, false, async (items, accessDenied) => {
-      const update = ++latestUpdate;
-      if (!active) return;
-      if (accessDenied) {
+    if (studentList.error) {
+      if (studentList.error === 'access') {
         setTreinos([]);
         setStats(EMPTY_STATS);
-        updateStudentCache(uid, { treinos: [], stats: EMPTY_STATS });
-        setStudentSections((current) => ({ ...current, workouts: 'error' }));
-        return;
+        updateStudentCache(studentUid, { treinos: [], stats: EMPTY_STATS });
       }
-      if (workoutRequestRef.current !== null) return;
-      const generation = requestIdRef.current;
-      const isCurrent = () => active && generation === requestIdRef.current && update === latestUpdate;
-      try {
-        const updatedTreinos = items.map(mapUserWorkoutToTreino);
-        const updatedStats = await firestoreService.getDashboardStatsForAluno(uid, updatedTreinos);
-        if (!isCurrent()) return;
-        setTreinos(updatedTreinos);
-        setStats(updatedStats);
-        updateStudentCache(uid, { treinos: updatedTreinos, stats: updatedStats });
-        setStudentSections((current) => ({ ...current, workouts: 'ready' }));
-      } catch {
-        if (isCurrent()) setStudentSections((current) => ({ ...current, workouts: 'error' }));
-      }
+      setStudentSections((current) => ({ ...current, workouts: 'error' }));
+      return;
+    }
+    const updatedTreinos = studentList.workouts.map(mapUserWorkoutToTreino);
+    void firestoreService.getDashboardStatsForAluno(studentUid, updatedTreinos).then((updatedStats) => {
+      if (!active) return;
+      setTreinos(updatedTreinos);
+      setStats(updatedStats);
+      updateStudentCache(studentUid, { treinos: updatedTreinos, stats: updatedStats });
+      setStudentSections((current) => ({ ...current, workouts: 'ready' }));
+    }).catch(() => {
+      if (active) setStudentSections((current) => ({ ...current, workouts: 'error' }));
     });
-    return () => { active = false; unsubscribe(); };
-  }, [user?.uid, role]);
+    return () => { active = false; };
+  }, [studentUid, studentList.loading, studentList.workouts, studentList.error]);
+
+  const refresh = useCallback(() => {
+    if (studentUid) studentList.retry();
+    return fetchData();
+  }, [studentUid, studentList.retry, fetchData]);
 
   useEffect(() => {
     if (!user?.uid || isAdmin || isAcademy || !isPersonal) {
@@ -317,6 +294,7 @@ export function useDashboardData(enabled = true): DashboardData {
       ? role === 'aluno' && studentSections.workouts === 'error' ? 'Não foi possível atualizar seus treinos.' : error
       : null,
     studentSections: isCurrentUser ? studentSections : getStudentSections(null),
-    refresh: fetchData,
+    studentWorkoutsOffline: isCurrentUser && studentList.offline,
+    refresh,
   };
 }
