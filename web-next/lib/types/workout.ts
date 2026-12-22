@@ -50,6 +50,8 @@ export interface UserWorkout {
   diasDaSemana?: string[];
   data?: Date;
   lastCompletedAt?: Date;
+  lastSessionAt?: Date;
+  lastSessionStatus?: 'completed' | 'partial' | 'not_completed';
   createdAt?: Date;
   updatedAt?: Date;
 }

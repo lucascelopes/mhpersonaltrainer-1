@@ -30,6 +30,7 @@ import {
   fetchUserWorkouts,
   fetchWorkoutById,
   fetchUserWorkoutById,
+  recordAssignedWorkoutSession,
   refreshUserWorkoutsNow,
   updateUserWorkout,
   updateWorkout,
@@ -952,7 +953,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     try {
       const lastCompletedAt = new Date();
       const result = source === 'user' && targetUserId
-        ? await updateUserWorkout(targetUserId, workout.id, { lastCompletedAt })
+        ? await recordAssignedWorkoutSession(targetUserId, workout.id)
         : await updateWorkout(workout.id, { lastCompletedAt } as any);
       if (result.error) throw new Error(result.error);
       setWorkout((prev) => (prev?.id === workout.id ? { ...prev, lastCompletedAt } : prev));

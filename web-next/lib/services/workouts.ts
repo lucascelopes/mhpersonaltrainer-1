@@ -15,12 +15,13 @@ import {
   Timestamp,
   writeBatch,
   runTransaction,
+  serverTimestamp,
   setDoc,
   type DocumentData,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { auth } from '@/lib/firebaseClient';
-import { readAssignedWorkoutMedia, readAssignedWorkoutSets, readWorkoutSets, serializeNativeWorkoutExercises, serializeWorkoutSets, workoutExerciseLayout, type WorkoutExerciseOrder } from '@/lib/workoutSets';
+import { readAssignedWorkoutExerciseIds, readAssignedWorkoutMedia, readAssignedWorkoutSets, readWorkoutSets, serializeNativeWorkoutExercises, serializeWorkoutSets, workoutExerciseLayout, type WorkoutExerciseOrder } from '@/lib/workoutSets';
 import { clearExerciseCatalog, getCachedExerciseCatalog, rememberExerciseCatalog, shouldRefreshExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, rejectAerobicWorkoutAccess, rejectUserWorkoutAccess, rememberAerobicWorkouts, rememberUserWorkouts, shouldRefreshUserWorkouts } from '@/lib/userWorkoutsCache';
 import {
@@ -589,6 +590,8 @@ export function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout 
     diasDaSemana: data.diasDaSemana || [],
     data: coerceDate(data.data),
     lastCompletedAt: coerceDate(data.lastCompletedAt),
+    lastSessionAt: coerceDate(data.lastSessionAt),
+    lastSessionStatus: data.lastSessionStatus,
     createdAt: coerceDate(data.createdAt),
     updatedAt: coerceDate(data.updatedAt),
   };
@@ -760,6 +763,46 @@ export async function updateUserWorkout(
     return { data: undefined, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
+  }
+}
+
+export async function recordAssignedWorkoutSession(
+  userId: string,
+  workoutId: string,
+  execution?: { layout: string; completedExercises: number[] },
+): Promise<QueryResult<void>> {
+  try {
+    const ref = doc(db, 'users', userId, 'createTreinos', workoutId);
+    const error = await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      const data = snapshot.data();
+      if (!data) return 'Este treino não está mais disponível.';
+      const workout = mapAssignedWorkout(snapshot.id, data);
+      if (workout.arquivos) return 'Este treino não está mais disponível.';
+      if (execution && execution.layout !== workoutExerciseLayout(workout)) {
+        return 'Os exercícios foram atualizados. Confira o treino antes de registrar a execução.';
+      }
+      const completed = new Set(execution?.completedExercises);
+      const skipped = execution
+        ? readAssignedWorkoutExerciseIds(workout, data.exerciseConfigs).filter((_, index) => !completed.has(index))
+        : [];
+      const sessionAt = serverTimestamp();
+      transaction.update(ref, {
+        lastSessionAt: sessionAt,
+        lastSessionStatus: skipped.length ? 'partial' : 'completed',
+        lastSessionRemainingExercises: skipped.length,
+        lastSessionSkippedExercisesCount: skipped.length,
+        lastSessionSkippedExerciseIds: skipped,
+        ...(skipped.length ? {} : { lastCompletedAt: sessionAt }),
+        updatedAt: sessionAt,
+      });
+      return null;
+    });
+    if (error) return { data: null, error };
+    invalidateWorkoutLists(userId);
+    return { data: undefined, error: null };
+  } catch {
+    return { data: null, error: 'Não foi possível registrar a execução. Seu progresso continua nesta tela.' };
   }
 }
 
