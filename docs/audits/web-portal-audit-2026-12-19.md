@@ -682,3 +682,9 @@ Com a consulta do histórico retida, uma conversa legada ofereceu nova tentativa
 O Hosting respondia com página inexistente para endereços como `/app/`, `/workouts/`, `/admin/` e `/login/`. A configuração passou a redirecionar páginas estáticas com barra final para os endereços correspondentes, preservando os parâmetros. As fichas usam as reescritas de rotas dinâmicas e continuam abrindo com barra final.
 
 O emulador verificou 11 redirecionamentos, 38 respostas HTML e dez arquivos de navegação. WebKit e Chromium seguiram o redirecionamento da página de entrada preservando o destino, e uma visita sem sessão ao Início mostrou a entrada com o endereço original. A versão `7c45070857d987b5` da prévia confirmou os seis novos redirecionamentos, as respostas HTML e o arquivo de navegação conferidos, além do 404 para rota inexistente. O Hosting oficial segue na versão `1bc5249e478c81f8`.
+
+#### Reprodução alternativa nas fichas de exercício
+
+A ficha do exercício passa à próxima versão de vídeo compatível quando a primeira falha. Se os arquivos disponíveis no player falharem, a ficha oferece o endereço externo em nova aba. Enquanto o Firebase confirma o cadastro, a ficha mantém o nome já exibido na biblioteca e oferece nova tentativa após oito segundos.
+
+No Chromium a 390 px, o aluno localizou o exercício pela busca sem acentos e pela coleção, reproduziu um WebM sintético na segunda versão após um 404 na primeira e voltou à busca anterior. Depois de simular falha nas duas versões, o link externo continuou disponível. O personal manteve o título durante uma consulta retida e recuperou o vídeo após tentar novamente. O administrador abriu o mesmo cadastro pelo gerenciador a 1280 px. As contas e o exercício eram fictícios no Firebase local. A prévia `38bdd1d7d1814e19` serviu os mesmos três HTMLs e os mesmos 31 arquivos JavaScript e CSS do build. A reprodução com contas reais na prévia e em aparelhos físicos permanece pendente.
