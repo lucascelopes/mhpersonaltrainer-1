@@ -501,7 +501,7 @@ export default function StudentEvolutionScreen() {
         </View>
 
         <View style={{ paddingHorizontal: padding, marginTop: themeSpacing.md }}>
-          <LinearGradient colors={colors.gradient.primary} style={styles.heroCard}>
+          <LinearGradient colors={colors.gradient.primary as [string, string]} style={styles.heroCard}>
             <View style={styles.heroContent}>
               <Text style={[styles.heroTitle, { color: colors.info }]}>
                 {student?.displayName || 'Aluno'}

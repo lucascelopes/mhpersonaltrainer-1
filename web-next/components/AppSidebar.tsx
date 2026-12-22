@@ -5,10 +5,9 @@ import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
 import BrandLockup from '@/components/BrandLockup';
 import { useAuth } from '@/lib/auth';
-import ThemeToggle from '@/components/ThemeToggle';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
 import type { UserRole } from '@/lib/types/user';
-import { Star } from '@phosphor-icons/react';
+import { Barbell, Bell, BookOpen, Buildings, CalendarDots, ChartBar, ChatCircleDots, ClipboardText, CreditCard, CurrencyDollar, FileText, GearSix, Heart, House, Lifebuoy, Sparkle, SquaresFour, Star, UserCircle, UsersThree } from '@phosphor-icons/react';
 
 type SidebarItem = {
   href: string;
@@ -23,31 +22,40 @@ type SidebarSection = {
 
 const personalSections: SidebarSection[] = [
   {
-    title: 'Principal',
+    title: 'Dia a dia',
     items: [
-      { href: '/app', label: 'Dashboard' },
-      { href: '/workouts', label: 'Treinos' },
+      { href: '/app', label: 'Início' },
       { href: '/students', label: 'Alunos' },
-      { href: '/profile', label: 'Perfil' },
+      { href: '/schedule', label: 'Agenda' },
+      { href: '/workouts', label: 'Treinos' },
+      { href: '/evaluations', label: 'Avaliações' },
+      { href: '/workout/aerobico', label: 'Cardio' },
     ],
   },
   {
-    title: 'Gestão',
+    title: 'Seu trabalho',
     items: [
-      { href: '/schedule', label: 'Agenda' },
-      { href: '/evaluations', label: 'Avaliações' },
+      { href: '/workout/categories', label: 'Biblioteca de exercícios' },
+      { href: '/feedbacks', label: 'Feedbacks' },
       { href: '/documents', label: 'Documentos' },
       { href: '/financeiro', label: 'Financeiro' },
-      { href: '/notifications', label: 'Notificações' },
     ],
   },
   {
-    title: 'IA + Extra',
+    title: 'Sua conta',
+    items: [
+      { href: '/profile', label: 'Meu perfil' },
+      { href: '/profile/subscription', label: 'Assinatura' },
+      { href: '/settings', label: 'Configurações' },
+      { href: '/help', label: 'Ajuda e suporte' },
+    ],
+  },
+  {
+    title: 'Ferramentas',
     items: [
       { href: '/ai', label: 'MH Assistente', premium: true },
       { href: '/ai/assistant', label: 'Assistente' },
-      { href: '/ai/image-analysis', label: 'Analise de imagem', premium: true },
-      { href: '/support', label: 'Suporte' },
+      { href: '/ai/image-analysis', label: 'Análise de imagem', premium: true },
     ],
   },
 ];
@@ -137,6 +145,30 @@ function SidebarPremiumStar() {
   return <Star weight="fill" aria-hidden="true" />;
 }
 
+function SidebarIcon({ href }: { href: string }) {
+  const Icon = href.includes('workout/categories') ? BookOpen
+    : href.includes('aerobico') ? Heart
+    : href.includes('workout') ? Barbell
+    : href.includes('student') ? UsersThree
+    : href.includes('academy') ? Buildings
+    : href.includes('schedule') || href.includes('agenda') ? CalendarDots
+    : href.includes('evaluation') ? ClipboardText
+    : href.includes('document') ? FileText
+    : href.includes('financeiro') || href.includes('billing') ? CurrencyDollar
+    : href.includes('notification') ? Bell
+    : href.includes('feedback') ? Star
+    : href.includes('chat') ? ChatCircleDots
+    : href.includes('support') || href.includes('help') ? Lifebuoy
+    : href.includes('/ai') ? Sparkle
+    : href.includes('settings') ? GearSix
+    : href.includes('subscription') ? CreditCard
+    : href.includes('progress') || href.includes('dashboard') ? ChartBar
+    : href.includes('profile') ? UserCircle
+    : href === '/app' || href === '/admin' ? House
+    : SquaresFour;
+  return <Icon size={18} weight="duotone" aria-hidden="true" />;
+}
+
 export default function AppSidebar() {
   const pathname = usePathname();
   const { user, role: rawRole, logout } = useAuth();
@@ -200,7 +232,7 @@ export default function AppSidebar() {
       <div className="sidebar-top">
         <div className="sidebar-brand-row">
           <Link href={isAcademy ? '/academy' : isAdmin ? '/admin' : '/app'} className="sidebar-brand" aria-label="MH Personal Trainer, início">
-            <BrandLockup width={184} height={52} surface="dark" priority />
+            <BrandLockup width={184} height={52} surface={showPersonalCode ? 'light' : 'dark'} priority />
           </Link>
           {showMiniAiStatus ? (
             <Link
@@ -258,9 +290,10 @@ export default function AppSidebar() {
                 const isSupportItem = item.href === '/support';
                 const isActive = isSupportItem
                   ? pathname === '/support' || pathname.startsWith('/support/')
-                  : pathname === item.href;
+                  : pathname === item.href || (item.href === '/students' && pathname.startsWith('/students/'));
                 return (
                   <Link key={item.href} href={item.href} className={clsx('sidebar-link', { active: isActive })}>
+                    <span className="sidebar-link-icon"><SidebarIcon href={item.href} /></span>
                     <span>{item.label}</span>
                     {item.premium && !hasPremium ? (
                       <span className="sidebar-link-premium" title="Recurso premium">
@@ -278,10 +311,9 @@ export default function AppSidebar() {
         <button className="button ghost sidebar-logout" type="button" onClick={() => logout()}>
           Sair
         </button>
-        <ThemeToggle compact iconOnly className="sidebar-theme-toggle" />
       </div>
       <div className="sidebar-footer">
-        <span>Versao 8.9.42+111</span>
+        <span>Versão web 8.9.74</span>
         <span>Desenvolvido por Nagazaki Software</span>
       </div>
     </aside>

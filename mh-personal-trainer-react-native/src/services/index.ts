@@ -1,5 +1,15 @@
 export * from './firebase';
-export * from './database';
+export {
+  fetchExercises,
+  saveEvaluation,
+  fetchEvaluationHistory,
+  saveWorkoutLog,
+  fetchWorkoutLogs,
+  saveProgress,
+  fetchProgressHistory,
+  fetchPaymentHistory,
+  fetchWorkoutTemplates,
+} from './database';
 export * from './ai';
 export * from './workouts';
 export * from './evaluations';

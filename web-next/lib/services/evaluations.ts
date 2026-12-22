@@ -655,11 +655,17 @@ export async function fetchEvaluations(
       : (['online', 'personalizada', 'postural', 'fisica'] as EvaluationType[]);
 
     for (const evalType of typesToFetch) {
-      const [current, legacy] = await Promise.all([
-        fetchCollectionByUser(userId, evalType),
-        fetchLegacyCollectionByUser(userId, evalType),
-      ]);
-      evaluations.push(...current, ...legacy);
+      const current = await fetchCollectionByUser(userId, evalType);
+      evaluations.push(...current);
+
+      // Legacy root collections are optional. A denied legacy query must not
+      // hide evaluations stored in the user's current subcollections.
+      try {
+        const legacy = await fetchLegacyCollectionByUser(userId, evalType);
+        evaluations.push(...legacy);
+      } catch (error: any) {
+        if (error?.code !== 'permission-denied') throw error;
+      }
     }
 
     const unique = new Map<string, PhysicalEvaluation>();
@@ -685,7 +691,7 @@ export async function fetchEvaluationsForStudents(
     const results = await Promise.all(studentIds.map((id) => fetchEvaluations(id, type)));
     const evaluations = results.flatMap((result) => result.data || []);
     evaluations.sort((a, b) => b.date.getTime() - a.date.getTime());
-    return { data: evaluations, error: null };
+    return { data: evaluations, error: results.find((result) => result.error)?.error || null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }

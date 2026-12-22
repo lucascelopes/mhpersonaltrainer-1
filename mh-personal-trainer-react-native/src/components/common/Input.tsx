@@ -104,6 +104,7 @@ export function Input({
             inputStyle,
           ]}
           placeholder={placeholder}
+          accessibilityLabel={label || placeholder}
           placeholderTextColor={colors.textMuted}
           value={value}
           onChangeText={onChangeText}
@@ -121,6 +122,9 @@ export function Input({
           <TouchableOpacity
             onPress={() => setShowPassword(!showPassword)}
             style={styles.eyeIcon}
+            accessibilityRole="button"
+            accessibilityLabel={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+            accessibilityState={{ expanded: showPassword }}
           >
             <Ionicons
               name={showPassword ? 'eye-off-outline' : 'eye-outline'}
@@ -147,6 +151,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   inputContainer: {
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
@@ -163,6 +168,10 @@ const styles = StyleSheet.create({
   },
   eyeIcon: {
     padding: spacing.sm,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   error: {
     fontSize: 12,

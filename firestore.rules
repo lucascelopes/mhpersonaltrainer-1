@@ -81,10 +81,10 @@ service cloud.firestore {
     }
 
     function isExplicitPersonalData(data) {
-      return hasField(data, 'professorAccount') &&
-        isTruthy(data.professorAccount) &&
-        !hasStudentLink(data) &&
+      return !hasStudentLink(data) &&
         !(hasField(data, 'accountType') && data.accountType == 'aluno') &&
+        ((hasField(data, 'professorAccount') && isTruthy(data.professorAccount)) ||
+          (hasField(data, 'accountType') && data.accountType == 'personal')) &&
         (
           (hasField(data, 'accountType') && data.accountType == 'personal') ||
           !hasStudentProfileData(data) ||
@@ -124,28 +124,8 @@ service cloud.firestore {
         (
           (hasString(data, 'personalAccountId') && data.personalAccountId == request.auth.uid) ||
           (hasNestedPersonalId(data) && data.personalAccount.id == request.auth.uid) ||
-          (hasPersonalReference(data) && data.personalAccount == userPath(request.auth.uid)) ||
-          currentPersonalListsData(data)
+          (hasPersonalReference(data) && data.personalAccount == userPath(request.auth.uid))
         );
-    }
-
-    function currentPersonalListHas(values) {
-      return signedIn() &&
-        userExists(request.auth.uid) &&
-        hasField(userData(request.auth.uid), 'alunos') &&
-        userData(request.auth.uid).alunos is list &&
-        userData(request.auth.uid).alunos.hasAny(values);
-    }
-
-    function currentPersonalListsUser(uid) {
-      return isExplicitPersonal(request.auth.uid) &&
-        currentPersonalListHas([uid, userPath(uid)]);
-    }
-
-    function currentPersonalListsData(data) {
-      return isExplicitPersonal(request.auth.uid) &&
-        hasString(data, 'uid') &&
-        currentPersonalListHas([data.uid, userPath(data.uid)]);
     }
 
     function canAccessUser(uid) {
@@ -153,7 +133,6 @@ service cloud.firestore {
         (
           request.auth.uid == uid ||
           isAdmin() ||
-          currentPersonalListsUser(uid) ||
           (userExists(uid) && linkedToCurrentPersonal(userData(uid)))
         );
     }
@@ -228,6 +207,10 @@ service cloud.firestore {
         request.auth.uid == uid &&
         request.resource.data.uid == uid &&
         !isTruthy(request.resource.data.admin) &&
+        !isTruthy(request.resource.data.assinatura) &&
+        !isTruthy(request.resource.data.planoChatGPT) &&
+        !(hasField(request.resource.data, 'stripeSubscriptionStatus') &&
+          request.resource.data.stripeSubscriptionStatus in ['active', 'trialing', 'past_due']) &&
         !(
           isTruthy(request.resource.data.professorAccount) &&
           (
@@ -241,7 +224,12 @@ service cloud.firestore {
     function safeOwnUserUpdate(uid) {
       return signedIn() &&
         request.auth.uid == uid &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['admin']) &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'admin', 'academyAccount', 'assinatura', 'planoChatGPT', 'subscriptionStatus',
+          'statusAssinatura', 'stripeSubscriptionStatus', 'stripeCustomerId', 'customer',
+          'customerId', 'subscribeId', 'subscriptionId', 'stripePriceId',
+          'stripeCurrentPeriodEnd', 'stripeCancelAtPeriodEnd', 'stripeAtivo'
+        ]) &&
         !(
           request.resource.data.diff(resource.data).affectedKeys().hasAny(['accountType']) &&
           request.resource.data.accountType == 'personal' &&
@@ -257,7 +245,11 @@ service cloud.firestore {
     function safeManagedUserUpdate() {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
         'admin',
-        'professorAccount'
+        'professorAccount', 'accountType', 'academyAccount', 'assinatura',
+        'planoChatGPT', 'subscriptionStatus', 'statusAssinatura',
+        'stripeSubscriptionStatus', 'stripeCustomerId', 'customer', 'customerId',
+        'subscribeId', 'subscriptionId', 'stripePriceId', 'stripeCurrentPeriodEnd',
+        'stripeCancelAtPeriodEnd', 'stripeAtivo'
       ]);
     }
 

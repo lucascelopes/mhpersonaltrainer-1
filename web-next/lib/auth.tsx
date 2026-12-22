@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   GoogleAuthProvider,
   OAuthProvider,
@@ -30,8 +30,23 @@ import { auth, db } from './firebaseClient';
 import type { AuthState, User, UserRole } from './types/user';
 import { firestoreService } from './services/firestoreService';
 import { notifyUserLoginSecurityAlert } from './services/notificationCenter';
-import { inviteErrorMessage, registerStudentWithInvite } from './services/personalInvite';
+import { ensurePersonalIdentity, inviteErrorMessage, registerStudentWithInvite } from './services/personalInvite';
 import { academyRegistrationErrorMessage, registerAcademyWithCode } from './services/academyRegistration';
+import { clearPersonalStudentsCache } from './personalStudentsCache';
+import { clearFirestoreSnapshotCache } from './firestoreSnapshotCache';
+import { clearDashboardCache } from './dashboardCache';
+import { clearAgendaCache } from './agendaCache';
+import { clearScopedMemoryListCache } from './scopedMemoryListCache';
+import { clearUserWorkoutsCache } from './userWorkoutsCache';
+
+function clearSessionData(): void {
+  clearPersonalStudentsCache();
+  clearFirestoreSnapshotCache();
+  clearDashboardCache();
+  clearAgendaCache();
+  clearScopedMemoryListCache();
+  clearUserWorkoutsCache();
+}
 
 interface AuthContextValue extends AuthState {
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
@@ -186,7 +201,8 @@ const mapUserData = (uid: string, data: Record<string, any>): User => ({
   genero: data.genero,
   createdTime: data.created_time?.toDate?.() || new Date(),
   lastActiveTime: data.last_active_time?.toDate?.(),
-  professorAccount: toBool(data.professorAccount),
+  professorAccount: !(String(data.accountType || '').toLowerCase() === 'aluno' || data.personalAccountId || data.personalAccount || data.nameDoSeuPersonal) &&
+    (String(data.accountType || '').toLowerCase() === 'personal' || toBool(data.professorAccount)),
   admin: toBool(data.admin),
   academyAccount: toBool(data.academyAccount),
   assinatura: toBool(data.assinatura),
@@ -281,6 +297,27 @@ const fetchUserDoc = async (uid: string): Promise<User | null> => {
   }
   const data = userDoc.data();
   let user = mapUserData(uid, data);
+  const isStudentAccount = data.accountType === 'aluno' || !!data.personalAccountId ||
+    !!data.personalAccount || !!data.nameDoSeuPersonal;
+  if (!isStudentAccount && !user.professorAccount) {
+    try {
+      const [nestedPersonal, legacyPersonal] = await Promise.all([
+        getDocs(query(collection(db, 'users', uid, 'personalAccount'), limit(1))),
+        getDocs(query(collection(db, 'professorAccount'), where('uid', '==', uid), limit(1))),
+      ]);
+      if (!legacyPersonal.empty) {
+        user = { ...user, professorAccount: true };
+        const legacyCode = nestedPersonal.docs[0]?.data()?.codigoPersonal ??
+          legacyPersonal.docs[0]?.data()?.codigoPersonal;
+        if (isMissingCode(user.codigoPersonal) && !isMissingCode(legacyCode)) {
+          user = { ...user, codigoPersonal: legacyCode };
+        }
+        await ensurePersonalIdentity();
+      }
+    } catch (error) {
+      console.warn('Could not resolve legacy personal account:', error);
+    }
+  }
   if (user.professorAccount) {
     const resolved = await resolvePersonalCode(uid, data.codigoPersonal);
     if (resolved.code !== null) {
@@ -311,6 +348,7 @@ const getAuthErrorMessage = (code: string): string => {
 };
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const observedUid = useRef<string | null>(null);
   const [state, setState] = useState<AuthState>({
     user: null,
     isAuthenticated: false,
@@ -331,7 +369,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const current = auth.currentUser;
     if (!current?.uid) return;
     const userData = await fetchUserDoc(current.uid);
-    if (userData) {
+    if (userData && auth.currentUser?.uid === current.uid) {
       setUserState(userData);
     }
   }, [setUserState]);
@@ -340,14 +378,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let mounted = true;
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (!mounted) return;
+      const nextUid = firebaseUser?.uid ?? null;
+      if (nextUid && observedUid.current && observedUid.current !== nextUid) {
+        clearSessionData();
+        setState({ user: null, isAuthenticated: false, isLoading: true, role: null });
+      }
+      observedUid.current = nextUid;
       if (!firebaseUser) {
+        clearSessionData();
         setUserState(null);
         return;
       }
 
       try {
         const userData = await fetchUserDoc(firebaseUser.uid);
-        if (!mounted) return;
+        if (!mounted || observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
         if (userData) {
           const updates: Record<string, any> = {
             last_active_time: serverTimestamp(),
@@ -366,15 +411,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             nextUser = { ...nextUser, codigoPersonal: personalCode };
           }
 
+          if (observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
           setUserState(nextUser);
           await updateDoc(doc(db, 'users', firebaseUser.uid), updates);
         } else {
           await ensureUserDocument(firebaseUser);
           const refreshed = await fetchUserDoc(firebaseUser.uid);
-          if (!mounted) return;
+          if (!mounted || observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
           setUserState(refreshed);
         }
       } catch (error) {
+        if (!mounted || observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
         console.error('Error fetching user data:', error);
         setUserState(null);
       }
@@ -577,6 +624,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await signOut(auth);
+      observedUid.current = null;
+      clearSessionData();
       setUserState(null);
       return { success: true };
     } catch (error: any) {

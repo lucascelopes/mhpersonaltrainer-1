@@ -7,6 +7,7 @@ import PageShell from '@/components/PageShell';
 import { formatDate } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
 import { fetchNotificationsForUser, respondToSecurityLoginAlert } from '@/lib/services/notificationCenter';
+import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 
 interface NotificationRow {
   id: string;
@@ -22,8 +23,9 @@ interface NotificationRow {
 export default function NotificationsPage() {
   const { user, role, resetPassword, logout } = useAuth();
   const router = useRouter();
-  const [rows, setRows] = useState<NotificationRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState<NotificationRow[]>(() => user?.uid ? getCachedMemoryList<NotificationRow>(user.uid, 'notifications') || [] : []);
+  const [rowsOwner, setRowsOwner] = useState(user?.uid || '');
+  const [loading, setLoading] = useState(() => !(user?.uid && getCachedMemoryList(user.uid, 'notifications')));
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'all' | 'recent'>('all');
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
@@ -33,13 +35,21 @@ export default function NotificationsPage() {
     let active = true;
     const load = async () => {
       if (!user?.uid) {
+        setRows([]);
+        setRowsOwner('');
         setLoading(false);
         return;
       }
-      setLoading(true);
+      const cached = getCachedMemoryList<NotificationRow>(user.uid, 'notifications');
+      setRows(cached || []);
+      setRowsOwner(user.uid);
+      setLoading(!cached);
       const result = await fetchNotificationsForUser(user.uid);
       if (!active) return;
-      setRows(result.data || []);
+      if (result.data) {
+        setRows(result.data);
+        rememberMemoryList(user.uid, 'notifications', result.data);
+      }
       setLoading(false);
     };
     load();
@@ -100,13 +110,15 @@ export default function NotificationsPage() {
         decision,
       });
 
-      setRows((prev) =>
-        prev.map((item) =>
+      setRows((prev) => {
+        const updated = prev.map((item) =>
           item.id === row.id
             ? { ...item, securityStatus: decision, securityResolvedAt: new Date() }
             : item
-        )
-      );
+        );
+        rememberMemoryList(user.uid, 'notifications', updated);
+        return updated;
+      });
 
       if (decision === 'denied') {
         if (user.email) {
@@ -177,14 +189,14 @@ export default function NotificationsPage() {
           </div>
 
           <div className="notifications-list">
-            {loading && <p className="subtle">Carregando notificacoes...</p>}
-            {!loading && !filteredRows.length && (
+            {(loading || rowsOwner !== (user?.uid || '')) && <p className="subtle">Carregando notificacoes...</p>}
+            {!loading && rowsOwner === (user?.uid || '') && !filteredRows.length && (
               <div className="notifications-empty">
                 <h4>Nenhuma notificacao encontrada</h4>
                 <p className="subtle">Assim que houver novidades, elas aparecem aqui.</p>
               </div>
             )}
-            {!loading &&
+            {!loading && rowsOwner === (user?.uid || '') &&
               filteredRows.map((row) => (
                 <div key={row.id} className="notifications-item">
                   <div>

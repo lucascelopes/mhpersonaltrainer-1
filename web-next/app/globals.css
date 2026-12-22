@@ -1,5 +1,22 @@
 @layer reset, base, components, utilities;
 
+/* Shared controls and navigation on phones and desktop. */
+.app-content :is(button, select, input:not([type='checkbox']):not([type='radio'])) {
+  min-height: 40px;
+}
+.app-content :is(button, a, input, select, textarea):focus-visible,
+.app-shell nav a:focus-visible {
+  outline: 2px solid var(--brand, #338ddd);
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .app-content :is(button, select, input:not([type='checkbox']):not([type='radio'])) {
+    min-height: 44px;
+  }
+  .app-content :is(input, select, textarea) { font-size: 16px; }
+  .app-content details { overflow-wrap: anywhere; }
+}
+
 @layer reset {
   *,
   *::before,
@@ -13353,6 +13370,38 @@
     gap: 20px;
   }
 
+  .workout-create-flow {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .workout-create-flow span {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    padding: 11px 13px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: #fff;
+    color: var(--portal-ink);
+    font-size: 0.85rem;
+    font-weight: 650;
+  }
+
+  .workout-create-flow b {
+    display: grid;
+    flex: 0 0 25px;
+    width: 25px;
+    height: 25px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--brand-deep);
+    color: #fff;
+    font-size: 0.76rem;
+  }
+
   .workout-create-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
@@ -13375,6 +13424,97 @@
   .workout-create-form {
     display: grid;
     gap: 14px;
+  }
+
+  .workout-create-destination {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .workout-create-destination legend {
+    margin-bottom: 9px;
+    color: var(--portal-ink);
+    font-size: 0.94rem;
+    font-weight: 700;
+  }
+
+  .workout-create-destination label {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    min-width: 0;
+    padding: 13px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: #fff;
+    cursor: pointer;
+  }
+
+  .workout-create-destination label.is-selected {
+    border-color: var(--portal-accent-strong);
+    background: #f1f8fd;
+    box-shadow: 0 0 0 2px rgb(29 111 191 / 10%);
+  }
+
+  .workout-create-destination input {
+    flex: 0 0 auto;
+    margin-top: 3px;
+    accent-color: var(--portal-accent-strong);
+  }
+
+  .workout-create-destination label span {
+    display: grid;
+    gap: 4px;
+  }
+
+  .workout-create-destination small {
+    color: var(--portal-muted);
+    font-size: 0.8rem;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  .workout-create-step-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .workout-create-step-heading h3,
+  .workout-create-finish h3 {
+    margin: 0 0 4px;
+    color: var(--portal-ink);
+  }
+
+  .workout-create-step-heading p {
+    margin: 0;
+    color: var(--portal-muted);
+    font-size: 0.9rem;
+  }
+
+  .workout-create-step-heading > span {
+    flex: 0 0 auto;
+    color: var(--portal-accent-strong);
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+
+  .workout-create-finish {
+    display: grid;
+    gap: 14px;
+  }
+
+  .workout-create-finish-summary {
+    margin: 8px 0 0;
+    color: var(--portal-ink);
+    font-size: 0.91rem;
+    font-weight: 700;
   }
 
   .workout-create-label {
@@ -13564,6 +13704,46 @@
   @media (max-width: 1000px) {
     .workout-create-grid {
       grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .workout-create-grid {
+      display: contents;
+    }
+
+    .workout-create-flow { order: 0; }
+    .workout-create-form-card { order: 1; }
+    .workout-create-step-heading { order: 2; }
+    .workout-create-composer { order: 3; }
+    .workout-create-side { order: 4; }
+    .workout-create-finish { order: 5; }
+
+    .workout-create-flow {
+      gap: 5px;
+    }
+
+    .workout-create-flow span {
+      display: grid;
+      justify-items: center;
+      padding: 9px 5px;
+      text-align: center;
+      font-size: 0.7rem;
+      line-height: 1.2;
+    }
+
+    .workout-create-destination {
+      grid-template-columns: 1fr;
+    }
+
+    .workout-create-step-heading {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .workout-create-actions .button {
+      width: 100%;
+      justify-content: center;
     }
   }
 

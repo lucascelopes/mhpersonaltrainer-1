@@ -4,11 +4,9 @@ import { showAlert } from '@utils/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAuth } from '../../src/hooks/useAuth';
-import { firestoreService } from '../../src/services/firestoreService';
-import { db } from '../../src/services/firebase';
+import { claimPersonalInvite } from '../../src/services/personalInvite';
 import { Button, Input, Card } from '../../src/components/common';
 import { spacing, borderRadius } from '../../src/theme';
 
@@ -28,31 +26,7 @@ export default function ChangePersonalCodeScreen() {
 
     setLoading(true);
     try {
-      const personal = await firestoreService.getPersonalProfileByCode(codigoNumero);
-      if (!personal) {
-        showAlert('Código não encontrado', 'Verifique o código informado e tente novamente.');
-        return;
-      }
-
-      const capacity = await firestoreService.getPersonalStudentCapacityByCode(codigoNumero, {
-        excludeUserId: user.uid,
-      });
-      if (!capacity.allowed) {
-        showAlert(
-          capacity.reason === 'personal_not_found' ? 'Codigo nao encontrado' : 'Limite do plano gratuito',
-          capacity.reason === 'personal_not_found'
-            ? 'Codigo do personal nao encontrado.'
-            : 'Esse personal atingiu o limite de 4 alunos no plano gratuito. Peca para ele assinar o Premium para liberar alunos ilimitados.'
-        );
-        return;
-      }
-
-      await updateDoc(doc(db, 'users', user.uid), {
-        codigoPersonal: codigoNumero,
-        alunoDesde: serverTimestamp(),
-        nameDoSeuPersonal: capacity.personalName || personal.displayName,
-      });
-
+      await claimPersonalInvite(String(codigoNumero));
       await refreshUser?.();
       showAlert('Sucesso', 'Código atualizado com sucesso!', [
         { text: 'OK', onPress: () => router.back() },

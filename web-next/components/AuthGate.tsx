@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
+import PortalLoading from '@/components/PortalLoading';
 
 export default function AuthGate({ children }: { children: ReactNode }) {
-  const { isAuthenticated, isLoading, role, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, role, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [studentViewportAllowed, setStudentViewportAllowed] = useState<boolean | null>(null);
@@ -32,30 +33,12 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }, []);
 
   if (isLoading || !isAuthenticated) {
-    return (
-      <div className="container" style={{ padding: '80px 0' }}>
-        <div className="card">
-          <h2>Carregando...</h2>
-          <p className="subtle" style={{ marginTop: 8 }}>
-            Preparando seu painel.
-          </p>
-        </div>
-      </div>
-    );
+    return <PortalLoading />;
   }
 
   if (role === 'aluno') {
     if (studentViewportAllowed === null) {
-      return (
-        <div className="container" style={{ padding: '80px 0' }}>
-          <div className="card">
-            <h2>Carregando...</h2>
-            <p className="subtle" style={{ marginTop: 8 }}>
-              Verificando dispositivo.
-            </p>
-          </div>
-        </div>
-      );
+      return <PortalLoading message="Verificando dispositivo." />;
     }
     if (!studentViewportAllowed) {
       return (
@@ -72,10 +55,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         </div>
       );
     }
-    return (
-      <>{children}</>
-    );
+    return <Fragment key={user?.uid}>{children}</Fragment>;
   }
 
-  return <>{children}</>;
+  return <Fragment key={user?.uid}>{children}</Fragment>;
 }

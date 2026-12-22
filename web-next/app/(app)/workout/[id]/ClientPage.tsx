@@ -42,6 +42,8 @@ import {
   type StoredWorkoutInsights,
 } from '@/lib/services/insights';
 import { useAuth } from '@/lib/auth';
+import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 
 type WorkoutSource = 'public' | 'user';
 
@@ -180,7 +182,7 @@ const IconCheck = () => (
 );
 
 export default function WorkoutDetailPage({ params }: { params: { id: string } }) {
-  const { role, isLoading: authLoading } = useAuth();
+  const { user, role, isLoading: authLoading } = useAuth();
   const { userId } = useUserScope();
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -204,6 +206,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const [insightsDataLoading, setInsightsDataLoading] = useState(false);
   const [studentInfo, setStudentInfo] = useState<User | null>(null);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const editingIndexRef = useRef<number | null>(null);
   const [exerciseNames, setExerciseNames] = useState<string[]>([]);
   const [seriesRep, setSeriesRep] = useState<string[]>([]);
   const [repeticoes, setRepeticoes] = useState<string[]>([]);
@@ -212,10 +215,10 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const [exerciseVideos, setExerciseVideos] = useState<string[]>([]);
   const [videosLoading, setVideosLoading] = useState(false);
   const [showExerciseModal, setShowExerciseModal] = useState(false);
-  const [availableExercises, setAvailableExercises] = useState<Exercise[]>([]);
+  const [availableExercises, setAvailableExercises] = useState<Exercise[]>(() => getCachedExerciseCatalog()?.items || []);
   const [exerciseSearch, setExerciseSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [exerciseLoading, setExerciseLoading] = useState(false);
+  const [exerciseLoading, setExerciseLoading] = useState(() => !getCachedExerciseCatalog());
   const [exerciseLoadError, setExerciseLoadError] = useState('');
   const [replicating, setReplicating] = useState(false);
   const [overallStats, setOverallStats] = useState<WorkoutStats | null>(null);
@@ -244,13 +247,23 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const isStudent = role === 'aluno';
 
   useEffect(() => {
+    editingIndexRef.current = editingIndex;
+  }, [editingIndex]);
+
+  useEffect(() => {
     let active = true;
 
     const loadWorkout = async () => {
-      setLoading(true);
+      editingIndexRef.current = null;
+      setEditingIndex(null);
+      const cachedWorkout = !authLoading && user?.uid && targetUserId
+        ? getCachedUserWorkouts(user.uid, targetUserId, false)?.items.find((item) => item.id === workoutId)
+          || getCachedUserWorkouts(user.uid, targetUserId, true)?.items.find((item) => item.id === workoutId)
+        : null;
+      setLoading(!cachedWorkout);
       setError('');
-      setWorkout(null);
-      setSource('public');
+      setWorkout(cachedWorkout || null);
+      setSource(cachedWorkout ? 'user' : 'public');
       setInsights(null);
       setInsightsMeta(null);
       setHasStoredInsights(false);
@@ -267,9 +280,12 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         const userResult = await fetchUserWorkoutById(targetUserId, workoutId);
         if (!active) return;
         if (userResult.data) {
-          setWorkout(userResult.data);
-          setSource('user');
-        } else {
+          if (editingIndexRef.current === null) {
+            setWorkout(userResult.data);
+            setSource('user');
+          }
+        } else if (!cachedWorkout || userResult.error === 'Treino não encontrado') {
+          setWorkout(null);
           setError(userResult.error || 'Treino nao encontrado.');
         }
         setLoading(false);
@@ -289,9 +305,12 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         const userResult = await fetchUserWorkoutById(scopedUserId, workoutId);
         if (!active) return;
         if (userResult.data) {
-          setWorkout(userResult.data);
-          setSource('user');
-        } else {
+          if (editingIndexRef.current === null) {
+            setWorkout(userResult.data);
+            setSource('user');
+          }
+        } else if (!cachedWorkout || userResult.error === 'Treino não encontrado') {
+          setWorkout(null);
           setError(userResult.error || 'Treino nao encontrado.');
         }
       } else {
@@ -305,7 +324,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     return () => {
       active = false;
     };
-  }, [authLoading, isStudent, role, workoutId, scopedUserId, targetUserId]);
+  }, [authLoading, isStudent, role, user?.uid, workoutId, scopedUserId, targetUserId]);
 
   const syncFromWorkout = (nextWorkout: WorkoutDetail | null) => {
     if (!nextWorkout?.treino?.length) {
@@ -420,12 +439,14 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   }, [isStudent, workout?.treino?.join('||'), editingIndex]);
 
   const loadExercises = async () => {
-    setExerciseLoading(true);
+    const cached = getCachedExerciseCatalog();
+    if (cached) setAvailableExercises(cached.items);
+    setExerciseLoading(!cached);
     setExerciseLoadError('');
     const result = await fetchAvailableExercises();
     if (result.error) {
       setExerciseLoadError(result.error);
-      setAvailableExercises([]);
+      if (!cached) setAvailableExercises([]);
       setExerciseLoading(false);
       return;
     }
@@ -435,7 +456,9 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
 
   useEffect(() => {
     if (!showExerciseModal) return;
+    const unsubscribe = subscribeExerciseCatalog(setAvailableExercises);
     loadExercises();
+    return unsubscribe;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showExerciseModal]);
 

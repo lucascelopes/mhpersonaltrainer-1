@@ -180,7 +180,7 @@ export async function fetchConversation(conversationId: string): Promise<Convers
 
 export function listenToConversations(
   userId: string,
-  callback: (items: Conversation[]) => void
+  callback: (items: Conversation[], fromCache?: boolean, error?: unknown) => void
 ) {
   const db = getFirebaseDb();
   const conversationsRef = collection(db, 'conversations');
@@ -194,17 +194,17 @@ export function listenToConversations(
         const timeB = b.lastMessageAt?.getTime?.() || 0;
         return timeB - timeA;
       });
-      callback(items);
+      callback(items, snapshot.metadata.fromCache);
     },
     (error) => {
       console.error('Erro ao escutar conversas:', error);
-      callback([]);
+      callback([], false, error);
     }
   );
 }
 
 export function listenToSupportConversations(
-  callback: (items: Conversation[]) => void
+  callback: (items: Conversation[], fromCache?: boolean, error?: unknown) => void
 ) {
   const db = getFirebaseDb();
   const conversationsRef = collection(db, 'conversations');
@@ -218,11 +218,11 @@ export function listenToSupportConversations(
         const timeB = b.lastMessageAt?.getTime?.() || 0;
         return timeB - timeA;
       });
-      callback(items);
+      callback(items, snapshot.metadata.fromCache);
     },
     (error) => {
       console.error('Erro ao escutar conversas de suporte:', error);
-      callback([]);
+      callback([], false, error);
     }
   );
 }
@@ -421,7 +421,20 @@ export async function updateMessageReaction(params: {
   }
 }
 
-export async function findPersonalByCode(code?: number | string | null) {
+export async function findPersonalByCode(code?: number | string | null, personalId?: string | null) {
+  if (personalId) {
+    const personalSnapshot = await getDoc(doc(getFirebaseDb(), 'users', personalId));
+    if (!personalSnapshot.exists()) return null;
+    const data = personalSnapshot.data();
+    const isPersonal = data.professorAccount === true || data.professorAccount === 'true' || data.accountType === 'personal';
+    if (!isPersonal || data.admin === true) return null;
+    if (code !== null && code !== undefined && String(data.codigoPersonal) !== String(code).trim()) return null;
+    return {
+      id: personalSnapshot.id,
+      name: data.display_name || data.displayName || 'Personal',
+      photoUrl: data.photo_url,
+    };
+  }
   if (code === null || code === undefined) return null;
   const normalized = typeof code === 'string' ? code.trim() : code;
   if (normalized === '' || normalized === 0) return null;

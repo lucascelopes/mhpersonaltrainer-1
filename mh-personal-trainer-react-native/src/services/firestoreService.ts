@@ -19,7 +19,9 @@ import {
   DocumentReference
 } from 'firebase/firestore';
 import { getFirebaseDb } from './firebase';
+import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
 import { User } from '../types/user';
+import { OnlineEvaluation, PhysicalTestEvaluation } from '../types/evaluation';
 import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './ai';
 
@@ -397,24 +399,6 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
   try {
     const db = getFirebaseDb();
     
-    const codigoPersonal = await getCodigoPersonal(uid);
-    
-    if (!codigoPersonal) {
-      return [];
-    }
-
-    const { numeric, string } = normalizePersonalCode(codigoPersonal);
-    if ((numeric === null || numeric <= 0) && (!string || string === '0')) {
-      return [];
-    }
-    const codeVariants = new Set<number | string>();
-    if (numeric !== null) {
-      codeVariants.add(numeric);
-    }
-    if (string) {
-      codeVariants.add(string);
-    }
-
     const usersRef = collection(db, 'users');
 
     const alunosMap = new Map<string, Aluno>();
@@ -435,15 +419,17 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
       });
     };
 
-    if (codeVariants.size > 0) {
-      const snapshots = await Promise.all(
-        Array.from(codeVariants).map((value) =>
-          getDocs(query(usersRef, where('codigoPersonal', '==', value), limit(50)))
-        )
-      );
-      snapshots.forEach((snap) => {
-        snap.forEach(addAluno);
+    const linked = await getDocs(query(usersRef, where('personalAccountId', '==', uid), limit(200)));
+    linked.forEach(addAluno);
+    try {
+      const legacyStudents = await listPersonalStudents();
+      legacyStudents.forEach((student: any) => {
+        if (student?.id && student.id !== uid && !alunosMap.has(student.id)) {
+          alunosMap.set(student.id, { ...student, uid: student.id });
+        }
       });
+    } catch (error) {
+      console.warn('Falha ao carregar vínculos antigos de alunos:', error);
     }
 
     const userDoc = await getDoc(doc(db, 'users', uid));
@@ -487,12 +473,12 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
 
     if (refIds.length > 0) {
       const uniqueRefs = Array.from(new Set(refIds));
-      const refDocs = await Promise.all(
+      const refDocs = await Promise.allSettled(
         uniqueRefs.map((refId) => getDoc(doc(db, 'users', refId)))
       );
-      refDocs.forEach((docSnap) => {
-        if (docSnap.exists()) {
-          addAluno(docSnap);
+      refDocs.forEach((result) => {
+        if (result.status === 'fulfilled' && result.value.exists()) {
+          addAluno(result.value);
         }
       });
     }
@@ -510,32 +496,6 @@ async function listenToAlunosDoPersonal(
   onError?: (error: unknown) => void
 ): Promise<() => void> {
   const db = getFirebaseDb();
-  const codigoPersonal = await getCodigoPersonal(uid);
-
-  if (!codigoPersonal) {
-    callback([]);
-    return () => {};
-  }
-
-  const { numeric, string } = normalizePersonalCode(codigoPersonal);
-  if ((numeric === null || numeric <= 0) && (!string || string === '0')) {
-    callback([]);
-    return () => {};
-  }
-
-  const codeVariants = new Set<number | string>();
-  if (numeric !== null) {
-    codeVariants.add(numeric);
-  }
-  if (string) {
-    codeVariants.add(string);
-  }
-
-  if (!codeVariants.size) {
-    callback([]);
-    return () => {};
-  }
-
   let isReloading = false;
   let needsReload = false;
 
@@ -573,12 +533,7 @@ async function listenToAlunosDoPersonal(
   const unsubscribers: Array<() => void> = [];
   const usersRef = collection(db, 'users');
 
-  codeVariants.forEach((value) => {
-    const q = query(usersRef, where('codigoPersonal', '==', value), limit(50));
-    unsubscribers.push(
-      onSnapshot(q, triggerReload, handleError)
-    );
-  });
+  unsubscribers.push(onSnapshot(query(usersRef, where('personalAccountId', '==', uid), limit(200)), triggerReload, handleError));
 
   unsubscribers.push(
     onSnapshot(doc(db, 'users', uid), triggerReload, handleError)
@@ -605,19 +560,20 @@ async function getAvaliacoesDoAluno(uid: string): Promise<Avaliacao[]> {
     if (result.error || !result.data) {
       return [];
     }
-    return result.data.slice(0, 5).map((evaluation) => ({
-      id: evaluation.id,
-      tipo: evaluation.type,
-      data: evaluation.date,
-      peso: 'peso' in evaluation ? evaluation.peso : undefined,
-      altura: 'altura' in evaluation ? evaluation.altura : undefined,
-      gorduraCorporal:
-        'composicaoCorporal' in evaluation
-          ? evaluation.composicaoCorporal?.percentualGordura
-          : undefined,
-      imc: 'imc' in evaluation ? evaluation.imc : undefined,
-      observacoes: 'observacoes' in evaluation ? evaluation.observacoes : undefined,
-    }));
+    return result.data.slice(0, 5).map((evaluation) => {
+      const physical = evaluation.type === 'fisica' ? evaluation as PhysicalTestEvaluation : undefined;
+      const online = evaluation.type === 'online' ? evaluation as OnlineEvaluation : undefined;
+      return {
+        id: evaluation.id,
+        tipo: evaluation.type,
+        data: evaluation.date,
+        peso: physical?.composicaoCorporal?.peso ?? online?.peso,
+        altura: physical?.composicaoCorporal?.altura ?? online?.altura,
+        gorduraCorporal: physical?.composicaoCorporal?.percentualGordura,
+        imc: physical?.composicaoCorporal?.imc ?? online?.imc,
+        observacoes: online?.observacoes,
+      };
+    });
   } catch (error) {
     console.error('Error fetching avaliacoes:', error);
     return [];
@@ -1064,15 +1020,11 @@ async function updateStudentStatus(
   options?: UpdateStudentStatusOptions
 ): Promise<void> {
   try {
-    const db = getFirebaseDb();
-    const isPersonalDeactivation =
-      !active && options?.actorRole === 'personal' && !!options.personalId;
-
-    if (isPersonalDeactivation) {
-      await unlinkStudentFromPersonal(options.personalId as string, uid);
-      await notifyStudentUnlinkedFromPersonal(uid, options?.personalName);
+    if (options?.actorRole === 'personal') {
+      await setPersonalStudentStatus(uid, active);
+      return;
     }
-
+    const db = getFirebaseDb();
     await updateDoc(doc(db, 'users', uid), {
       acessoSuspenso: !active,
     });

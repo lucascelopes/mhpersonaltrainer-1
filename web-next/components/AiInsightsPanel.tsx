@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
-import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
+import { usePersonalStudentOptions } from '@/lib/hooks/usePersonalStudentOptions';
+import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
+import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
 import { fetchUserWorkouts } from '@/lib/services/workouts';
 import { fetchEvaluations, calculateIMC } from '@/lib/services/evaluations';
 import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from '@/lib/services/ai';
@@ -62,7 +64,6 @@ export default function AiInsightsPanel({
   className,
 }: AiInsightsPanelProps) {
   const { user, role } = useAuth();
-  const [students, setStudents] = useState<Aluno[]>([]);
   const [selectedId, setSelectedId] = useState(initialStudentId || '');
   const [evaluations, setEvaluations] = useState<PhysicalEvaluation[]>([]);
   const [stats, setStats] = useState<WorkoutStats | null>(null);
@@ -76,6 +77,7 @@ export default function AiInsightsPanel({
     process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY;
   const hasOpenRouter = Boolean(openRouterKey);
   const hasPremiumInsights = aiAccess.premium;
+  const students = usePersonalStudentOptions(user?.uid || '', hasPremiumInsights && role !== 'aluno');
 
   const sortByDateDesc = (a: PhysicalEvaluation, b: PhysicalEvaluation) =>
     (b.date?.getTime?.() ?? 0) - (a.date?.getTime?.() ?? 0);
@@ -90,22 +92,8 @@ export default function AiInsightsPanel({
   ): evaluation is PersonalizedEvaluation => evaluation.type === 'personalizada';
 
   useEffect(() => {
-    let active = true;
-    const loadStudents = async () => {
-      if (!hasPremiumInsights) return;
-      if (!user?.uid || role === 'aluno') return;
-      const data = await firestoreService.getAlunosDoPersonal(user.uid);
-      if (!active) return;
-      setStudents(data);
-      if (data.length && !selectedId) {
-        setSelectedId(data[0].uid || data[0].id);
-      }
-    };
-    loadStudents();
-    return () => {
-      active = false;
-    };
-  }, [hasPremiumInsights, user?.uid, role, selectedId]);
+    if (students.length && !selectedId) setSelectedId(students[0].uid || students[0].id);
+  }, [students, selectedId]);
 
   useEffect(() => {
     if (!initialStudentId) return;
@@ -136,8 +124,20 @@ export default function AiInsightsPanel({
         setInsightsError('');
         return;
       }
+      const evaluationScope = `evaluations:${selectedId}`;
+      const cachedEvaluations = user?.uid
+        ? getCachedMemoryList<PhysicalEvaluation>(user.uid, evaluationScope)
+        : null;
+      const cachedWorkouts = user?.uid
+        ? getCachedUserWorkouts(user.uid, selectedId, false)
+        : null;
+      setStats(cachedWorkouts ? buildStats(cachedWorkouts.items) : null);
+      if (!cachedEvaluations) setEvaluations([]);
+      if (cachedEvaluations) {
+        setEvaluations([...cachedEvaluations].sort(sortByDateDesc));
+      }
       setError('');
-      setLoading(true);
+      setLoading(!cachedEvaluations || !cachedWorkouts);
       const [workoutResult, evalResult] = await Promise.all([
         fetchUserWorkouts(selectedId, false),
         fetchEvaluations(selectedId),
@@ -145,18 +145,19 @@ export default function AiInsightsPanel({
       if (!active) return;
       if (workoutResult.error) {
         setError(workoutResult.error);
-        setStats(null);
+        if (!cachedWorkouts) setStats(null);
       } else {
         const workoutList = workoutResult.data || [];
         setStats(buildStats(workoutList));
       }
       if (evalResult.error) {
         setError(evalResult.error);
-        setEvaluations([]);
+        if (!cachedEvaluations) setEvaluations([]);
       } else {
         const items = evalResult.data ? [...evalResult.data] : [];
         items.sort(sortByDateDesc);
         setEvaluations(items);
+        if (user?.uid) rememberMemoryList(user.uid, evaluationScope, items);
       }
       setInsights(null);
       setInsightsError('');
@@ -166,7 +167,7 @@ export default function AiInsightsPanel({
     return () => {
       active = false;
     };
-  }, [hasPremiumInsights, selectedId]);
+  }, [hasPremiumInsights, selectedId, user?.uid]);
 
   const evaluationSummary = useMemo(() => {
     const grouped = {

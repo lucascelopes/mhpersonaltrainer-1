@@ -6,33 +6,47 @@ import UserScopePicker from '@/components/data/UserScopePicker';
 import DataTable from '@/components/data/DataTable';
 import { useUserScope, formatDate } from '@/lib/firestoreHooks';
 import { fetchAerobicWorkouts } from '@/lib/services/workouts';
+import { useAuth } from '@/lib/auth';
+import { getCachedAerobicWorkouts, subscribeAerobicWorkouts } from '@/lib/userWorkoutsCache';
+import AerobicEditor from '@/components/workout/AerobicEditor';
 
 export default function AerobicoPage() {
   const { userId } = useUserScope();
-  const [rows, setRows] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { role, user } = useAuth();
+  const [revision, setRevision] = useState(0);
+  const [selectedOwner, setSelectedOwner] = useState('');
+  const [rows, setRows] = useState<any[]>(() => user?.uid && role !== 'professor' ? getCachedAerobicWorkouts(user.uid, user.uid)?.items || [] : []);
+  const [loading, setLoading] = useState(() => !(user?.uid && role !== 'professor' && getCachedAerobicWorkouts(user.uid, user.uid)));
 
   useEffect(() => {
     let active = true;
+    let unsubscribe = () => {};
 
     const load = async () => {
-      if (!userId) {
+      const ownerId = role === 'professor' ? selectedOwner : userId;
+      if (!ownerId) {
         setRows([]);
         setLoading(false);
         return;
       }
-      setLoading(true);
-      const result = await fetchAerobicWorkouts(userId);
+      const cached = user?.uid ? getCachedAerobicWorkouts(user.uid, ownerId) : null;
+      setRows(cached?.items || []);
+      setLoading(!cached);
+      if (user?.uid) unsubscribe = subscribeAerobicWorkouts(user.uid, ownerId, (items) => {
+        if (active) setRows(items);
+      });
+      const result = await fetchAerobicWorkouts(ownerId);
       if (!active) return;
-      setRows(result.data || []);
+      setRows(result.data || cached?.items || []);
       setLoading(false);
     };
 
     load();
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, [userId]);
+  }, [userId, role, user?.uid, selectedOwner, revision]);
 
   return (
     <PageShell
@@ -41,6 +55,7 @@ export default function AerobicoPage() {
       breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
     >
       <UserScopePicker />
+      {role !== 'aluno' && <AerobicEditor onSaved={owner => { setSelectedOwner(owner); setRevision(value => value + 1); }} />}
       <div className="card">
         <h3>Rotinas aerobicas</h3>
         {loading ? (

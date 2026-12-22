@@ -6,11 +6,15 @@ import UserScopePicker from '@/components/data/UserScopePicker';
 import DataTable from '@/components/data/DataTable';
 import { useUserScope, formatDate } from '@/lib/firestoreHooks';
 import { fetchUserWorkouts } from '@/lib/services/workouts';
+import { getCachedUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import { useAuth } from '@/lib/auth';
 
 export default function ArchivedWorkoutsPage() {
+  const { user } = useAuth();
   const { userId } = useUserScope();
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const cachedRows = user?.uid && userId ? getCachedUserWorkouts(user.uid, userId, true)?.items : null;
 
   useEffect(() => {
     let active = true;
@@ -21,18 +25,24 @@ export default function ArchivedWorkoutsPage() {
         setLoading(false);
         return;
       }
-      setLoading(true);
+      const cached = user?.uid ? getCachedUserWorkouts(user.uid, userId, true) : null;
+      if (cached) setRows(cached.items);
+      setLoading(!cached);
       const result = await fetchUserWorkouts(userId, true);
       if (!active) return;
-      setRows(result.data || []);
+      setRows(result.data || cached?.items || []);
       setLoading(false);
     };
 
+    const unsubscribe = user?.uid && userId
+      ? subscribeUserWorkouts(user.uid, userId, true, (items) => { if (active) setRows(items); })
+      : () => {};
     load();
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, [userId]);
+  }, [userId, user?.uid]);
 
   return (
     <PageShell
@@ -43,13 +53,13 @@ export default function ArchivedWorkoutsPage() {
       <UserScopePicker />
       <div className="card">
         <h3>Treinos finalizados</h3>
-        {loading ? (
+        {loading && !cachedRows ? (
           <p className="subtle" style={{ marginTop: 8 }}>
             Carregando treinos...
           </p>
         ) : (
           <DataTable
-            rows={rows}
+            rows={loading && cachedRows ? cachedRows : rows}
             columns={[
               { key: 'nomeDoTreino', label: 'Treino' },
               { key: 'updatedAt', label: 'Atualizado em', render: (row) => formatDate(row.updatedAt) },

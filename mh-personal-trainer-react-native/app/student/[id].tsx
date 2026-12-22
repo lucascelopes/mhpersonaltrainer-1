@@ -110,7 +110,7 @@ export default function StudentDetailScreen() {
               await firestoreService.updateStudentStatus(
                 id,
                 nextActive,
-                !nextActive && isPersonal && user?.uid
+                isPersonal && user?.uid
                   ? {
                       actorRole: 'personal',
                       personalId: user.uid,

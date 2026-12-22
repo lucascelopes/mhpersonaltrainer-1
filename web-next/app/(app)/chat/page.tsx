@@ -7,6 +7,7 @@ import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { firestoreHelpers, formatDate, useCollectionData } from '@/lib/firestoreHooks';
 import { ensureConversation, findPersonalByCode, listenToConversations } from '@/lib/services/chat';
+import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import type { Conversation } from '@/lib/types/chat';
 
 interface ConversationRow {
@@ -63,9 +64,19 @@ export default function ChatPage() {
   const router = useRouter();
   const isStudent = role === 'aluno';
   const [studentSearch, setStudentSearch] = useState('');
-  const [studentLoading, setStudentLoading] = useState(true);
-  const [studentConversations, setStudentConversations] = useState<Conversation[]>([]);
-  const [studentPersonalContact, setStudentPersonalContact] = useState<StudentConversationItem | null>(null);
+  const conversationScope = 'chat:student-conversations';
+  const contactScope = `chat:personal:${user?.personalAccountId || user?.codigoPersonal || ''}`;
+  const linkedPersonalContact = user?.personalAccountId
+    ? { id: user.personalAccountId, name: user.nameDoSeuPersonal || 'Personal' }
+    : null;
+  const [studentConversations, setStudentConversations] = useState<Conversation[]>(() => user?.uid ? getCachedMemoryList<Conversation>(user.uid, conversationScope) || [] : []);
+  const [conversationsOwner, setConversationsOwner] = useState(user?.uid || '');
+  const [studentPersonalContact, setStudentPersonalContact] = useState<StudentConversationItem | null>(() => user?.uid ? getCachedMemoryList<StudentConversationItem>(user.uid, contactScope)?.[0] || linkedPersonalContact : null);
+  const [contactOwner, setContactOwner] = useState(user?.uid || '');
+  const [contactCode, setContactCode] = useState(user?.codigoPersonal);
+  const [contactPersonalId, setContactPersonalId] = useState(user?.personalAccountId);
+  const visibleConversations = conversationsOwner === (user?.uid || '') ? studentConversations : [];
+  const visiblePersonalContact = contactOwner === (user?.uid || '') && contactCode === user?.codigoPersonal && contactPersonalId === user?.personalAccountId ? studentPersonalContact : null;
 
   const constraints = useMemo(
     () => (user?.uid ? [firestoreHelpers.where('participants', 'array-contains', user.uid)] : []),
@@ -76,68 +87,85 @@ export default function ChatPage() {
   useEffect(() => {
     if (!isStudent || !user?.uid) {
       setStudentConversations([]);
+      setConversationsOwner(user?.uid || '');
       return;
     }
-    const unsubscribe = listenToConversations(user.uid, (items) => {
+    const cached = getCachedMemoryList<Conversation>(user.uid, conversationScope);
+    setStudentConversations(cached || []);
+    setConversationsOwner(user.uid);
+    const unsubscribe = listenToConversations(user.uid, (items, fromCache, error) => {
+      if (error) {
+        if ((error as { code?: string }).code === 'permission-denied') {
+          forgetMemoryList(user.uid, conversationScope);
+          setStudentConversations([]);
+        }
+        return;
+      }
+      if (fromCache && !items.length && getCachedMemoryList<Conversation>(user.uid, conversationScope)?.length) return;
       setStudentConversations(items);
+      rememberMemoryList(user.uid, conversationScope, items);
     });
     return () => unsubscribe();
   }, [isStudent, user?.uid]);
 
   useEffect(() => {
     if (!isStudent) {
-      setStudentLoading(false);
       setStudentPersonalContact(null);
+      setContactOwner(user?.uid || '');
+      setContactCode(user?.codigoPersonal);
+      setContactPersonalId(user?.personalAccountId);
       return;
     }
     if (!user?.uid) {
-      setStudentLoading(true);
       setStudentPersonalContact(null);
+      setContactOwner('');
       return;
     }
 
     let active = true;
-    setStudentLoading(true);
-    findPersonalByCode(user.codigoPersonal)
+    const cached = getCachedMemoryList<StudentConversationItem>(user.uid, contactScope)?.[0] || linkedPersonalContact;
+    setStudentPersonalContact(cached);
+    setContactOwner(user.uid);
+    setContactCode(user.codigoPersonal);
+    setContactPersonalId(user.personalAccountId);
+    findPersonalByCode(user.codigoPersonal, user.personalAccountId)
       .then((personal) => {
         if (!active) return;
         if (!personal) {
           setStudentPersonalContact(null);
+          rememberMemoryList(user.uid, contactScope, []);
           return;
         }
-        setStudentPersonalContact({
+        const contact = {
           id: personal.id,
           name: personal.name,
           avatar: personal.photoUrl,
-        });
+        };
+        setStudentPersonalContact(contact);
+        rememberMemoryList(user.uid, contactScope, [contact]);
       })
       .catch(() => {
-        if (!active) return;
-        setStudentPersonalContact(null);
-      })
-      .finally(() => {
-        if (!active) return;
-        setStudentLoading(false);
+        // Keep the last known contact while the online lookup is unavailable.
       });
 
     return () => {
       active = false;
     };
-  }, [isStudent, user?.uid, user?.codigoPersonal]);
+  }, [isStudent, user?.uid, user?.codigoPersonal, user?.personalAccountId, user?.nameDoSeuPersonal]);
 
   const studentContacts = useMemo(() => {
     if (!isStudent) return [] as StudentConversationItem[];
     const items: StudentConversationItem[] = [];
-    if (studentPersonalContact) {
-      items.push(studentPersonalContact);
+    if (visiblePersonalContact) {
+      items.push(visiblePersonalContact);
     }
     items.push(supportContact);
     return items;
-  }, [isStudent, studentPersonalContact]);
+  }, [isStudent, visiblePersonalContact]);
 
   const studentConversationItems = useMemo(() => {
     if (!isStudent || !user?.uid) return [] as StudentConversationItem[];
-    return studentConversations
+    return visibleConversations
       .filter((conversation) => conversation.type !== 'ai')
       .map((conversation) => {
         const otherId = conversation.participants.find((item) => item !== user.uid);
@@ -157,7 +185,7 @@ export default function ChatPage() {
         } as StudentConversationItem;
       })
       .filter(Boolean) as StudentConversationItem[];
-  }, [isStudent, studentConversations, user?.uid]);
+  }, [isStudent, visibleConversations, user?.uid]);
 
   const studentMergedContacts = useMemo(() => {
     if (!isStudent) return [] as StudentConversationItem[];
@@ -259,15 +287,10 @@ export default function ChatPage() {
         <div className="student-card student-chat-list-card">
           <div className="student-chat-list-head">
             <strong>Minhas conversas</strong>
-            <span>{studentLoading ? '-' : `${filteredStudentContacts.length} contatos`}</span>
+            <span>{filteredStudentContacts.length} contatos</span>
           </div>
           <div className="student-chat-list">
-            {studentLoading ? (
-              <div className="student-chat-loading">
-                <p className="student-home-kicker">Carregando conversas</p>
-                <p className="student-home-sub">Preparando seus contatos.</p>
-              </div>
-            ) : filteredStudentContacts.length ? (
+            {filteredStudentContacts.length ? (
               filteredStudentContacts.map((item) => {
                 const hasUnread = (item.unreadCount || 0) > 0;
                 return (

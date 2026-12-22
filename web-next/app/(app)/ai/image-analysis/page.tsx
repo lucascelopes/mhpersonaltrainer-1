@@ -9,7 +9,7 @@ import { storage } from '@/lib/firebaseClient';
 import { useAuth } from '@/lib/auth';
 import { analyzePostureImage } from '@/lib/services/aiAnalysis';
 import { createPosturalEvaluation } from '@/lib/services/evaluations';
-import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
+import { usePersonalStudentOptions } from '@/lib/hooks/usePersonalStudentOptions';
 import { formatDate, firestoreHelpers, useCollectionData } from '@/lib/firestoreHooks';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
 
@@ -26,7 +26,6 @@ export default function AiImageAnalysisPage() {
   const [saveError, setSaveError] = useState('');
   const [saveMessage, setSaveMessage] = useState('');
   const [uploadedUrl, setUploadedUrl] = useState('');
-  const [students, setStudents] = useState<Aluno[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [photoPosition, setPhotoPosition] = useState<PhotoPosition>('frontal');
   const [analysisContext, setAnalysisContext] = useState<{
@@ -45,6 +44,7 @@ export default function AiImageAnalysisPage() {
     return `${file.name} - ${sizeMb} MB`;
   }, [file]);
   const isPersonal = role === 'personal' || role === 'professor' || role === 'admin';
+  const students = usePersonalStudentOptions(user?.uid || '', isPersonal);
   const selectedStudent = useMemo(
     () =>
       students.find((student) => (student.uid || student.id) === selectedStudentId) ||
@@ -52,7 +52,7 @@ export default function AiImageAnalysisPage() {
       null,
     [students, selectedStudentId]
   );
-  const targetUserId = isPersonal ? selectedStudentId : user?.uid || '';
+  const targetUserId = isPersonal ? selectedStudent?.uid || selectedStudent?.id || '' : user?.uid || '';
   const targetLabel =
     selectedStudent?.nome ||
     selectedStudent?.email ||
@@ -116,23 +116,11 @@ export default function AiImageAnalysisPage() {
 
   useEffect(() => {
     if (!isPersonal) {
-      setStudents([]);
       setSelectedStudentId(user?.uid || '');
-      return;
+    } else if (students.length && !students.some((student) => (student.uid || student.id) === selectedStudentId)) {
+      setSelectedStudentId(students[0].uid || students[0].id);
     }
-    if (!user?.uid) return;
-    let active = true;
-    firestoreService.getAlunosDoPersonal(user.uid).then((data) => {
-      if (!active) return;
-      setStudents(data);
-      if (!selectedStudentId && data.length) {
-        setSelectedStudentId(data[0].uid || data[0].id);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [isPersonal, selectedStudentId, user?.uid]);
+  }, [isPersonal, selectedStudentId, students, user?.uid]);
 
   const handleClear = () => {
     setFile(null);
@@ -147,7 +135,7 @@ export default function AiImageAnalysisPage() {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!file) return;
-    if (isPersonal && !selectedStudentId) {
+    if (isPersonal && !targetUserId) {
       setError('Selecione um aluno para continuar.');
       return;
     }

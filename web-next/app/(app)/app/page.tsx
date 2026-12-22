@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { Barbell, CalendarDots, ClipboardText, CurrencyDollar, FileText, UsersThree } from '@phosphor-icons/react';
 import DataTable from '@/components/data/DataTable';
 import { useAuth } from '@/lib/auth';
 import { formatDate } from '@/lib/firestoreHooks';
@@ -12,6 +13,7 @@ import { fetchEvaluationsForStudents, getEvaluationTypeLabel } from '@/lib/servi
 import { firestoreService, type PersonalAccount, type Treino } from '@/lib/services/firestoreService';
 import { fetchUserWorkouts } from '@/lib/services/workouts';
 import type { PhysicalEvaluation, PersonalizedEvaluation } from '@/lib/types/evaluation';
+import { getCachedDashboard, rememberDashboard, type RecentWorkoutSummary, type UpcomingEvaluationSummary } from '@/lib/dashboardCache';
 
 const normalizeWeekday = (value: string) =>
   value
@@ -79,6 +81,12 @@ const formatUpcomingDate = (date: Date) => {
   return date.toLocaleDateString('pt-BR');
 };
 
+const restoredUpcoming = (items?: UpcomingEvaluationSummary[]) =>
+  (items || []).map((item) => {
+    const date = toDate(item.scheduledAt);
+    return date ? { ...item, scheduledAt: date, horario: formatUpcomingDate(date) } : item;
+  });
+
 const getUltimoTreinoText = (ultimoTreino?: Date) => {
   if (!ultimoTreino) return 'Nunca';
   const now = new Date();
@@ -140,23 +148,14 @@ const IconChart = () => (
 
 export default function DashboardPage() {
   const { user, role } = useAuth();
+  const initialPersonalDashboard = user?.uid && (role === 'personal' || role === 'professor')
+    ? getCachedDashboard(user.uid, role) : null;
   const dashboard = useDashboardData();
   const adminDashboard = useAdminDashboardData(role === 'admin');
   const [personalAccount, setPersonalAccount] = useState<PersonalAccount | null>(null);
   const [copyMessage, setCopyMessage] = useState('');
-  const [upcomingEvaluations, setUpcomingEvaluations] = useState<
-    Array<{ id: string; nome: string; tipo: string; horario: string; photoUrl?: string }>
-  >([]);
-  const [recentWorkouts, setRecentWorkouts] = useState<
-    Array<{
-      id: string;
-      workoutId: string;
-      alunoId: string;
-      alunoNome: string;
-      treino: string;
-      updatedAt?: Date;
-    }>
-  >([]);
+  const [upcomingEvaluations, setUpcomingEvaluations] = useState<UpcomingEvaluationSummary[]>(() => restoredUpcoming(initialPersonalDashboard?.upcomingEvaluations));
+  const [recentWorkouts, setRecentWorkouts] = useState<RecentWorkoutSummary[]>(() => initialPersonalDashboard?.recentWorkouts || []);
   const [evolutionInsights, setEvolutionInsights] = useState<StudentEvolutionInsights | null>(null);
   const [evolutionLoading, setEvolutionLoading] = useState(false);
   const [evolutionError, setEvolutionError] = useState('');
@@ -165,6 +164,17 @@ export default function DashboardPage() {
   const hasOpenRouter = Boolean(
     process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
   );
+
+  useEffect(() => {
+    if (!user?.uid || (role !== 'personal' && role !== 'professor')) {
+      setUpcomingEvaluations([]);
+      setRecentWorkouts([]);
+      return;
+    }
+    const cached = getCachedDashboard(user.uid, role);
+    setUpcomingEvaluations(restoredUpcoming(cached?.upcomingEvaluations));
+    setRecentWorkouts(cached?.recentWorkouts || []);
+  }, [user?.uid, role]);
 
   useEffect(() => {
     if (role !== 'personal' && role !== 'professor') {
@@ -187,19 +197,22 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (role !== 'personal' && role !== 'professor') {
-      setUpcomingEvaluations([]);
       return;
     }
+    if (!user?.uid || !dashboard.hasLoadedOnce) return;
     let active = true;
     const loadUpcoming = async () => {
       if (!dashboard.alunos.length) {
-        if (active) setUpcomingEvaluations([]);
+        if (active) {
+          setUpcomingEvaluations([]);
+          const current = getCachedDashboard(user.uid, role);
+          if (current) rememberDashboard(user.uid, role, { ...current, upcomingEvaluations: [] });
+        }
         return;
       }
       const result = await fetchEvaluationsForStudents(dashboard.alunos.map((aluno) => aluno.id));
       if (!active) return;
       if (result.error || !result.data) {
-        setUpcomingEvaluations([]);
         return;
       }
 
@@ -239,8 +252,10 @@ export default function DashboardPage() {
 
       const upcoming = items.filter((item) => item.date >= startToday).slice(0, 4);
       const fallback = items.slice(-4).reverse();
-      const finalItems = (upcoming.length ? upcoming : fallback).map(({ date, ...rest }) => rest);
+      const finalItems = (upcoming.length ? upcoming : fallback).map(({ date, ...rest }) => ({ ...rest, scheduledAt: date }));
       setUpcomingEvaluations(finalItems);
+      const current = getCachedDashboard(user.uid, role);
+      if (current) rememberDashboard(user.uid, role, { ...current, upcomingEvaluations: finalItems });
     };
 
     loadUpcoming();
@@ -248,18 +263,22 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [role, dashboard.alunos]);
+  }, [role, user?.uid, dashboard.alunos, dashboard.hasLoadedOnce]);
 
   useEffect(() => {
     if (role !== 'personal' && role !== 'professor') {
-      setRecentWorkouts([]);
       return;
     }
+    if (!user?.uid || !dashboard.hasLoadedOnce) return;
 
     let active = true;
     const loadWorkouts = async () => {
       if (!dashboard.alunos.length) {
-        if (active) setRecentWorkouts([]);
+        if (active) {
+          setRecentWorkouts([]);
+          const current = getCachedDashboard(user.uid, role);
+          if (current) rememberDashboard(user.uid, role, { ...current, recentWorkouts: [] });
+        }
         return;
       }
       const candidates = dashboard.alunos.slice(0, 4);
@@ -267,6 +286,7 @@ export default function DashboardPage() {
         candidates.map((aluno) => fetchUserWorkouts(aluno.id, false))
       );
       if (!active) return;
+      if (results.some((result) => result.error)) return;
 
       const items: Array<{
         id: string;
@@ -293,7 +313,10 @@ export default function DashboardPage() {
       });
 
       items.sort((a, b) => (b.updatedAt?.getTime() || 0) - (a.updatedAt?.getTime() || 0));
-      setRecentWorkouts(items.slice(0, 6));
+      const recent = items.slice(0, 6);
+      setRecentWorkouts(recent);
+      const current = getCachedDashboard(user.uid, role);
+      if (current) rememberDashboard(user.uid, role, { ...current, recentWorkouts: recent });
     };
 
     loadWorkouts();
@@ -301,7 +324,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [role, dashboard.alunos]);
+  }, [role, user?.uid, dashboard.alunos, dashboard.hasLoadedOnce]);
 
   useEffect(() => {
     return () => {
@@ -483,6 +506,31 @@ export default function DashboardPage() {
         </section>
       );
     }
+    if (role === 'personal' || role === 'professor') {
+      return (
+        <section className="personal-panel personal-home-skeleton" role="status" aria-label="Carregando painel do personal">
+          <div className="personal-home-intro">
+            <div className="personal-home-skeleton-copy">
+              <span className="personal-home-skeleton-line is-short" />
+              <span className="personal-home-skeleton-line is-title" />
+              <span className="personal-home-skeleton-line is-description" />
+            </div>
+          </div>
+          <div className="personal-home-stats">
+            <span className="personal-home-skeleton-card" />
+            <span className="personal-home-skeleton-card" />
+            <span className="personal-home-skeleton-card" />
+          </div>
+          <span className="personal-home-skeleton-line is-section" />
+          <div className="personal-home-skeleton-grid">
+            <span className="personal-home-skeleton-card" />
+            <span className="personal-home-skeleton-card" />
+            <span className="personal-home-skeleton-card" />
+            <span className="personal-home-skeleton-card" />
+          </div>
+        </section>
+      );
+    }
     return (
       <div className="portal-loading">
         <div>
@@ -508,32 +556,32 @@ export default function DashboardPage() {
     const stripeActive = !!user?.stripeAtivo;
     const hasSubscription = !!user?.assinatura;
     const firstName = user?.displayName?.split(' ')[0] || 'Personal';
-    const avatarLabel = (user?.displayName || user?.email || 'P').trim().charAt(0).toUpperCase();
     const inviteMessage = `E ai, tudo certo? Quero te convidar a usar o MH Personal Trainer para treinar comigo. Use meu codigo ${personalCode} ao criar sua conta.`;
 
     return (
       <section className="personal-panel">
-        <div className="personal-hero-card fade-in">
-          <div className="personal-hero-left">
-            <p className="personal-eyebrow">Painel do personal</p>
-            <h1>Ola, {firstName}!</h1>
-            <p className="personal-code">
-              Seu codigo de personal: <strong>{personalCode}</strong>
-            </p>
-            <span className="personal-plan">{planName}</span>
+        <div className="personal-home-intro fade-in">
+          <div className="personal-home-intro-copy">
+            <p className="personal-eyebrow">Seu espaço profissional</p>
+            <h1>Olá, {firstName}!</h1>
+            <p>Acompanhe seus alunos e organize os próximos treinos.</p>
+            <div className="personal-home-meta">
+              <button
+                type="button"
+                className="personal-home-code-button"
+                onClick={() => handleCopy(personalCode)}
+                disabled={personalCode === '--'}
+                aria-label={`Copiar código de personal ${personalCode}`}
+              >
+                Código <strong>{personalCode}</strong> <span>Copiar</span>
+              </button>
+              <Link href="/profile/subscription" className="personal-home-plan">{planName}</Link>
+              {copyMessage && <span className="personal-home-copy-feedback" role="status">{copyMessage}</span>}
+            </div>
           </div>
-          <div className="personal-hero-right">
-            <div className="personal-avatar">
-              {user?.photoUrl ? <img src={user.photoUrl} alt={firstName} /> : <span>{avatarLabel}</span>}
-            </div>
-            <div className="personal-hero-actions">
-              <Link className="button secondary" href="/notifications">
-                Notificacoes
-              </Link>
-              <Link className="button" href="/profile/personal-edit">
-                Editar perfil
-              </Link>
-            </div>
+          <div className="personal-home-intro-actions">
+            <Link className="button" href="/workout/create">Criar treino</Link>
+            <Link className="button secondary" href="/students">Ver alunos</Link>
           </div>
         </div>
 
@@ -543,117 +591,64 @@ export default function DashboardPage() {
           </div>
         )}
 
-        <Link href="/personal/summary" className="personal-summary-card fade-in">
-          <div className="personal-summary-header">
-            <div>
-              <h2>Resumo</h2>
-              <p className="subtle">Visao geral dos seus alunos.</p>
-            </div>
-            <div className="personal-summary-icon">RS</div>
-          </div>
-          <div className="personal-summary-stats">
-            <div>
-              <strong>{totalAlunos}</strong>
-              <span>Total de alunos</span>
-            </div>
-            <div>
-              <strong>{alunosAtivos}</strong>
-              <span>Ativos</span>
-            </div>
-            <div>
-              <strong>{novosEsteMes}</strong>
-              <span>Novos no mes</span>
-            </div>
-          </div>
-        </Link>
+        <div className="personal-home-stats" aria-label="Resumo dos alunos">
+          <Link href="/students" className="personal-home-stat fade-in">
+            <span>Alunos</span>
+            <strong>{totalAlunos}</strong>
+            <small>Total na sua carteira</small>
+          </Link>
+          <Link href="/students" className="personal-home-stat fade-in">
+            <span>Ativos</span>
+            <strong>{alunosAtivos}</strong>
+            <small>Em acompanhamento</small>
+          </Link>
+          <Link href="/personal/summary" className="personal-home-stat fade-in">
+            <span>Novos</span>
+            <strong>{novosEsteMes}</strong>
+            <small>Neste mês</small>
+          </Link>
+        </div>
 
-        <div className="personal-quick-card fade-in">
+        <div className="personal-quick-card personal-home-quick-card fade-in">
           <div className="personal-section-header">
             <div>
-              <h2>Acoes rapidas</h2>
-              <p className="subtle">Atalhos para o seu dia a dia.</p>
+              <h2>O que você quer fazer?</h2>
+              <p className="subtle">Acesse as tarefas mais usadas.</p>
             </div>
           </div>
           <div className="personal-quick-grid">
             <Link href="/workout/create" className="personal-quick-item">
+              <Barbell size={22} aria-hidden="true" />
               <strong>Criar treino</strong>
-              <span>Planos personalizados</span>
+              <span>Montar um plano</span>
             </Link>
             <Link href="/evaluations/create" className="personal-quick-item">
-              <strong>Nova avaliacao</strong>
-              <span>Postural, fisica, personalizada</span>
+              <ClipboardText size={22} aria-hidden="true" />
+              <strong>Nova avaliação</strong>
+              <span>Registrar resultado</span>
             </Link>
             <Link href="/schedule" className="personal-quick-item">
+              <CalendarDots size={22} aria-hidden="true" />
               <strong>Agenda</strong>
-              <span>Horarios e sessoes</span>
+              <span>Ver compromissos</span>
             </Link>
             <Link href="/financeiro" className="personal-quick-item">
+              <CurrencyDollar size={22} aria-hidden="true" />
               <strong>Financeiro</strong>
-              <span>Repasses e cobrancas</span>
+              <span>Faturas e pagamentos</span>
             </Link>
             <Link href="/students" className="personal-quick-item">
+              <UsersThree size={22} aria-hidden="true" />
               <strong>Alunos</strong>
-              <span>Gestao e status</span>
+              <span>Ver sua carteira</span>
             </Link>
             <Link href="/documents" className="personal-quick-item">
+              <FileText size={22} aria-hidden="true" />
               <strong>Documentos</strong>
-              <span>Arquivos dos alunos</span>
+              <span>Arquivos e laudos</span>
             </Link>
           </div>
         </div>
-
-        {stripeActive && (
-          <Link href="/mh-agenda-fit" className="personal-stripe-card fade-in">
-            <div>
-              <h3>Saldo no MH Agenda Fit</h3>
-              <p className="subtle">Conectado ao Stripe</p>
-            </div>
-            <strong>R$ --</strong>
-          </Link>
-        )}
-
-        <div className="personal-code-card fade-in">
-          <div>
-            <h3>Codigo de afiliacao</h3>
-            <p className="subtle">Compartilhe com seus alunos.</p>
-          </div>
-          <div className="personal-code-value">{personalCode}</div>
-          <div className="personal-code-actions">
-            <button className="button" type="button" onClick={() => handleCopy(personalCode)}>
-              Copiar codigo
-            </button>
-            <button className="button secondary" type="button" onClick={() => handleCopy(inviteMessage)}>
-              Copiar convite
-            </button>
-            {copyMessage && <span className="personal-code-feedback">{copyMessage}</span>}
-          </div>
-          <div className="personal-code-promo">
-            <span className="personal-code-promo-title">Criar card/post com seu codigo</span>
-            <div className="personal-code-promo-actions">
-              <Link href="/students?promoEditor=1&promoFormat=feed" className="button secondary sm">
-                Post feed
-              </Link>
-              <Link href="/students?promoEditor=1&promoFormat=story" className="button secondary sm">
-                Post story
-              </Link>
-              <Link href="/students?promoEditor=1&promoFormat=square" className="button secondary sm">
-                Post quadrado
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        {!hasSubscription && (
-          <Link href="/profile/subscription" className="personal-premium-card fade-in">
-            <div>
-              <p className="personal-premium-tag">Premium</p>
-              <h2>Faca upgrade e entregue mais resultados</h2>
-              <p>Ferramentas completas para personal: mais alunos, mais engajamento.</p>
-              <span className="personal-premium-cta">Ver planos</span>
-            </div>
-            <div className="personal-premium-icon">*</div>
-          </Link>
-        )}
 
         <div className="personal-section fade-in">
           <div className="personal-section-header">
@@ -845,6 +840,58 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+        {stripeActive && (
+          <Link href="/mh-agenda-fit" className="personal-stripe-card fade-in">
+            <div>
+              <h3>Saldo no MH Agenda Fit</h3>
+              <p className="subtle">Conectado ao Stripe</p>
+            </div>
+            <strong>Ver detalhes</strong>
+          </Link>
+        )}
+
+        <div className="personal-code-card fade-in">
+          <div>
+            <h3>Código de afiliação</h3>
+            <p className="subtle">Compartilhe com seus alunos.</p>
+          </div>
+          <div className="personal-code-value">{personalCode}</div>
+          <div className="personal-code-actions">
+            <button className="button" type="button" onClick={() => handleCopy(personalCode)}>
+              Copiar código
+            </button>
+            <button className="button secondary" type="button" onClick={() => handleCopy(inviteMessage)}>
+              Copiar convite
+            </button>
+            {copyMessage && <span className="personal-code-feedback">{copyMessage}</span>}
+          </div>
+          <div className="personal-code-promo">
+            <span className="personal-code-promo-title">Criar card/post com seu código</span>
+            <div className="personal-code-promo-actions">
+              <Link href="/students?promoEditor=1&promoFormat=feed" className="button secondary sm">
+                Post feed
+              </Link>
+              <Link href="/students?promoEditor=1&promoFormat=story" className="button secondary sm">
+                Post story
+              </Link>
+              <Link href="/students?promoEditor=1&promoFormat=square" className="button secondary sm">
+                Post quadrado
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {!hasSubscription && (
+          <Link href="/profile/subscription" className="personal-premium-card fade-in">
+            <div>
+              <p className="personal-premium-tag">Premium</p>
+              <h2>Faça upgrade e entregue mais resultados</h2>
+              <p>Ferramentas completas para personal: mais alunos, mais engajamento.</p>
+              <span className="personal-premium-cta">Ver planos</span>
+            </div>
+            <div className="personal-premium-icon">*</div>
+          </Link>
+        )}
       </section>
     );
   }

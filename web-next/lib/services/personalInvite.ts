@@ -60,3 +60,26 @@ export async function claimPersonalInvite(code: string): Promise<void> {
   const result = await call({ code });
   if (!result.data?.linked) throw new Error('Invite link did not complete.');
 }
+
+
+export async function listPersonalStudents(): Promise<any[]> {
+  const call = httpsCallable<void, any[]>(inviteFunctions(), 'listPersonalStudents');
+  const result = await call();
+  return Array.isArray(result.data) ? result.data : [];
+}
+
+export async function setPersonalStudentStatus(studentId: string, active: boolean): Promise<void> {
+  const call = httpsCallable<{ studentId: string; active: boolean }, { updated: boolean }>(
+    inviteFunctions(),
+    'setPersonalStudentStatus'
+  );
+  const result = await call({ studentId, active });
+  if (!result.data?.updated) throw new Error('Não foi possível atualizar o status do aluno.');
+}
+
+export async function ensurePersonalIdentity(): Promise<{ code: number }> {
+  const call = httpsCallable<void, { isPersonal: boolean; code: number }>(inviteFunctions(), 'ensurePersonalIdentity');
+  const result = await call();
+  if (!result.data?.isPersonal || !result.data.code) throw new Error('Conta profissional não encontrada.');
+  return { code: result.data.code };
+}

@@ -36,6 +36,7 @@ export interface UserWorkout {
   repeticoes?: WorkoutMetricValue[];
   carga?: WorkoutMetricValue[];
   intervalo?: WorkoutMetricValue[];
+  seriesValues?: { reps: string; load: string; interval: string }[][];
   videoUrls?: string[];
   fotoUrls?: string[];
   arquivos?: boolean;

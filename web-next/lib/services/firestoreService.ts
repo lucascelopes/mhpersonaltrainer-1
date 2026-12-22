@@ -5,6 +5,7 @@ import {
   doc, 
   getDoc, 
   getDocs, 
+  getDocsFromServer,
   getCountFromServer,
   onSnapshot,
   query, 
@@ -18,9 +19,12 @@ import {
   DocumentReference
 } from 'firebase/firestore';
 import { getFirebaseDb } from './firebase';
+import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
 import { User } from '../types/user';
 import { fetchEvaluations } from './evaluations';
 import { isPremiumUserRecord } from './aiAccess';
+import { clearPersonalStudentsCache, getCachedPersonalStudents } from '../personalStudentsCache';
+import { clearDashboardCache } from '../dashboardCache';
 
 export interface Treino {
   id: string;
@@ -267,7 +271,7 @@ async function getUserDocument(uid: string): Promise<User | null> {
   }
 }
 
-async function getTreinosDoAluno(uid: string): Promise<Treino[]> {
+async function getTreinosDoAluno(uid: string, fallback: Treino[] = []): Promise<Treino[]> {
   try {
     const db = getFirebaseDb();
     const treinosRef = collection(db, 'users', uid, 'createTreinos');
@@ -303,7 +307,7 @@ async function getTreinosDoAluno(uid: string): Promise<Treino[]> {
     return treinos;
   } catch (error) {
     console.error('Error fetching treinos:', error);
-    return [];
+    return fallback;
   }
 }
 
@@ -354,7 +358,7 @@ async function getCodigoPersonal(uid: string): Promise<string | null> {
   }
 }
 
-async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
+async function getAlunosDoPersonal(uid: string, options?: { throwOnError?: boolean }): Promise<Aluno[]> {
   try {
     const db = getFirebaseDb();
     const usersRef = collection(db, 'users');
@@ -380,12 +384,24 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
     });
   };
 
-    const linkedStudents = await getDocs(
-      query(usersRef, where('personalAccountId', '==', uid), limit(200))
-    );
+    const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
+    const professorAccountRef = collection(db, 'professorAccount');
+    const [linkedStudents, legacyStudents, userDoc, personalSnapshot, professorSnapshot] = await Promise.all([
+      getDocs(query(usersRef, where('personalAccountId', '==', uid), limit(200))),
+      listPersonalStudents().catch((error) => {
+        console.warn('Falha ao carregar vínculos antigos de alunos:', error);
+        return [];
+      }),
+      getDoc(doc(db, 'users', uid)),
+      getDocs(personalAccountRef),
+      getDocs(query(professorAccountRef, where('uid', '==', uid), limit(1))),
+    ]);
     linkedStudents.forEach(addAluno);
-
-    const userDoc = await getDoc(doc(db, 'users', uid));
+    legacyStudents.forEach((student: any) => {
+      if (student?.id && student.id !== uid && !alunosMap.has(student.id)) {
+        alunosMap.set(student.id, { ...student, uid: student.id });
+      }
+    });
     const refIds: string[] = [];
     const appendRefs = (refs: any[]) => {
       refs.forEach((ref) => {
@@ -404,8 +420,6 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
       }
     }
 
-    const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
-    const personalSnapshot = await getDocs(personalAccountRef);
     personalSnapshot.forEach((docItem) => {
       const data = docItem.data();
       if (Array.isArray(data.userList)) {
@@ -413,10 +427,6 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
       }
     });
 
-    const professorAccountRef = collection(db, 'professorAccount');
-    const professorSnapshot = await getDocs(
-      query(professorAccountRef, where('uid', '==', uid), limit(1))
-    );
     professorSnapshot.forEach((docItem) => {
       const data = docItem.data();
       if (Array.isArray(data.userList)) {
@@ -426,20 +436,36 @@ async function getAlunosDoPersonal(uid: string): Promise<Aluno[]> {
 
     if (refIds.length > 0) {
       const uniqueRefs = Array.from(new Set(refIds));
-      const refDocs = await Promise.all(
+      const refDocs = await Promise.allSettled(
         uniqueRefs.map((refId) => getDoc(doc(db, 'users', refId)))
       );
-      refDocs.forEach((docSnap) => {
-        if (docSnap.exists()) {
-          addAluno(docSnap);
+      refDocs.forEach((result) => {
+        if (result.status === 'fulfilled' && result.value.exists()) {
+          addAluno(result.value);
         }
       });
     }
 
-    return Array.from(alunosMap.values());
-  } catch (error) {
+    const alunos = Array.from(alunosMap.values());
+    const usingFirestoreCache = [linkedStudents, userDoc, personalSnapshot, professorSnapshot]
+      .some((snapshot) => snapshot.metadata.fromCache);
+    if (usingFirestoreCache) {
+      const cached = getCachedPersonalStudents(uid);
+      if (cached) return cached;
+      if (!alunos.length && options?.throwOnError) {
+        throw Object.assign(new Error('Lista de alunos ainda não sincronizada.'), { code: 'unavailable' });
+      }
+    }
+    return alunos;
+  } catch (error: any) {
     console.error('Error fetching alunos:', error);
-    return [];
+    if (error?.code === 'permission-denied') {
+      clearPersonalStudentsCache();
+      clearDashboardCache();
+    }
+    if (options?.throwOnError) throw error;
+    if (error?.code === 'permission-denied') return [];
+    return getCachedPersonalStudents(uid) || [];
   }
 }
 
@@ -455,6 +481,10 @@ async function listenToAlunosDoPersonal(
 
   const handleError = (error: unknown) => {
     console.warn('Aviso ao escutar alunos:', error);
+    if ((error as { code?: string })?.code === 'permission-denied') {
+      clearPersonalStudentsCache();
+      clearDashboardCache();
+    }
     onError?.(error);
   };
 
@@ -465,7 +495,7 @@ async function listenToAlunosDoPersonal(
     }
     isReloading = true;
     try {
-      const alunos = await getAlunosDoPersonal(uid);
+      const alunos = await getAlunosDoPersonal(uid, { throwOnError: true });
       callback(alunos);
     } catch (error) {
       handleError(error);
@@ -534,11 +564,11 @@ async function listenToAlunosDoPersonal(
   };
 }
 
-async function getAvaliacoesDoAluno(uid: string): Promise<Avaliacao[]> {
+async function getAvaliacoesDoAluno(uid: string, fallback: Avaliacao[] = []): Promise<Avaliacao[]> {
   try {
     const result = await fetchEvaluations(uid);
     if (result.error || !result.data) {
-      return [];
+      return fallback;
     }
     const getNumber = (value: unknown) => (typeof value === 'number' ? value : undefined);
     const getText = (value: unknown) => (typeof value === 'string' ? value : undefined);
@@ -563,7 +593,7 @@ async function getAvaliacoesDoAluno(uid: string): Promise<Avaliacao[]> {
     }));
   } catch (error) {
     console.error('Error fetching avaliacoes:', error);
-    return [];
+    return fallback;
   }
 }
 async function getPersonalAccount(uid: string): Promise<PersonalAccount | null> {
@@ -821,13 +851,16 @@ async function getPersonalStudentCapacityByCode(
   }
 }
 
-async function fetchPersonals(limitCount = 50): Promise<PersonalProfile[]> {
+async function fetchPersonals(
+  limitCount = 50,
+  options?: { throwOnError?: boolean }
+): Promise<PersonalProfile[]> {
   try {
     const db = getFirebaseDb();
     const usersRef = collection(db, 'users');
     const snapshots = await Promise.all([
-      getDocs(query(usersRef, where('professorAccount', '==', true), limit(limitCount))),
-      getDocs(query(usersRef, where('professorAccount', '==', 'true'), limit(limitCount))),
+      (options?.throwOnError ? getDocsFromServer : getDocs)(query(usersRef, where('professorAccount', '==', true), limit(limitCount))),
+      (options?.throwOnError ? getDocsFromServer : getDocs)(query(usersRef, where('professorAccount', '==', 'true'), limit(limitCount))),
     ]);
 
     const merged = new Map<string, PersonalProfile>();
@@ -859,6 +892,7 @@ async function fetchPersonals(limitCount = 50): Promise<PersonalProfile[]> {
     return Array.from(merged.values());
   } catch (error) {
     console.error('Error fetching personals:', error);
+    if (options?.throwOnError) throw error;
     return [];
   }
 }
@@ -953,15 +987,11 @@ async function updateStudentStatus(
   options?: UpdateStudentStatusOptions
 ): Promise<void> {
   try {
-    const db = getFirebaseDb();
-    const isPersonalDeactivation =
-      !active && options?.actorRole === 'personal' && !!options.personalId;
-
-    if (isPersonalDeactivation) {
-      await removeStudentFromPersonal(options.personalId as string, uid);
-      await notifyStudentUnlinkedFromPersonal(uid, options?.personalName);
+    if (options?.actorRole === 'personal') {
+      await setPersonalStudentStatus(uid, active);
+      return;
     }
-
+    const db = getFirebaseDb();
     await updateDoc(doc(db, 'users', uid), {
       acessoSuspenso: !active,
     });

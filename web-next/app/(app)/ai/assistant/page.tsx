@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
-import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
+import { usePersonalStudentOptions } from '@/lib/hooks/usePersonalStudentOptions';
 import { chatWithAI, generateAssistantSuggestions, type AssistantSuggestionTile } from '@/lib/services/ai';
 import { createUserWorkout, fetchAvailableExercises } from '@/lib/services/workouts';
 import {
@@ -354,7 +354,6 @@ export default function AiAssistantPage() {
   const [error, setError] = useState('');
   const [copyMessage, setCopyMessage] = useState('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
-  const [students, setStudents] = useState<Aluno[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [studentGoal, setStudentGoal] = useState('');
   const [evaluationType, setEvaluationType] = useState('nenhuma');
@@ -380,6 +379,7 @@ export default function AiAssistantPage() {
   const hasOpenRouter = Boolean(openRouterKey);
   const allowRemoteSuggestions = hasOpenRouter && aiAccess.premium;
   const isPersonal = role === 'personal' || role === 'professor' || role === 'admin';
+  const students = usePersonalStudentOptions(user?.uid || '', isPersonal);
   const selectedStudent = useMemo(
     () =>
       students.find((student) => (student.uid || student.id) === selectedStudentId) ||
@@ -424,22 +424,10 @@ export default function AiAssistantPage() {
   }, [copyMessage]);
 
   useEffect(() => {
-    if (!user?.uid || !isPersonal) {
-      setStudents([]);
-      return;
+    if (students.length && !students.some((student) => (student.uid || student.id) === selectedStudentId)) {
+      setSelectedStudentId(students[0].uid || students[0].id);
     }
-    let active = true;
-    firestoreService.getAlunosDoPersonal(user.uid).then((data) => {
-      if (!active) return;
-      setStudents(data);
-      if (!selectedStudentId && data.length) {
-        setSelectedStudentId(data[0].uid || data[0].id);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [isPersonal, selectedStudentId, user?.uid]);
+  }, [selectedStudentId, students]);
 
   const loadExercises = async (setLoading = true) => {
     if (setLoading) {

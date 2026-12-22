@@ -9,7 +9,9 @@ import {
 } from 'firebase/firestore';
 import PageShell from '@/components/PageShell';
 import AcademyGate from '@/components/AcademyGate';
+import { useAuth } from '@/lib/auth';
 import { useAcademyData } from '@/lib/hooks/useAcademyData';
+import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import { getFirebaseDb } from '@/lib/services/firebase';
 import { firestoreService, type PersonalProfile } from '@/lib/services/firestoreService';
 
@@ -25,6 +27,7 @@ const normalizePersonalCode = (code?: string) => {
 };
 
 export default function AcademyLinkingPage() {
+  const { user, role } = useAuth();
   const {
     academyCodeRaw,
     personals,
@@ -34,8 +37,16 @@ export default function AcademyLinkingPage() {
     reloadAcademy,
   } = useAcademyData();
 
-  const [allPersonals, setAllPersonals] = useState<PersonalProfile[]>([]);
-  const [loadingAllPersonals, setLoadingAllPersonals] = useState(false);
+  const personalDirectoryScope = 'academy:personal-directory';
+  const initialDirectory = user?.uid && role === 'academy'
+    ? getCachedMemoryList<PersonalProfile>(user.uid, personalDirectoryScope)
+    : null;
+  const [allPersonals, setAllPersonals] = useState<PersonalProfile[]>(() => initialDirectory || []);
+  const [directoryOwner, setDirectoryOwner] = useState(user?.uid || '');
+  const [loadingAllPersonals, setLoadingAllPersonals] = useState(() => !initialDirectory);
+  const [personalDirectoryError, setPersonalDirectoryError] = useState('');
+  const visibleDirectory = directoryOwner === (user?.uid || '') ? allPersonals : initialDirectory || [];
+  const directoryLoading = directoryOwner === (user?.uid || '') ? loadingAllPersonals : !initialDirectory;
   const [linkPersonalId, setLinkPersonalId] = useState('');
   const [linkPersonalMessage, setLinkPersonalMessage] = useState('');
   const [linkPersonalLoading, setLinkPersonalLoading] = useState(false);
@@ -47,13 +58,28 @@ export default function AcademyLinkingPage() {
   const [linkStudentLoading, setLinkStudentLoading] = useState(false);
 
   useEffect(() => {
+    if (role !== 'academy' || !user?.uid) return;
     let active = true;
-    setLoadingAllPersonals(true);
+    const ownerUid = user.uid;
+    const cached = getCachedMemoryList<PersonalProfile>(ownerUid, personalDirectoryScope);
+    setAllPersonals(cached || []);
+    setDirectoryOwner(ownerUid);
+    setLoadingAllPersonals(!cached);
+    setPersonalDirectoryError('');
     firestoreService
-      .fetchPersonals(200)
+      .fetchPersonals(200, { throwOnError: true })
       .then((data) => {
         if (!active) return;
         setAllPersonals(data);
+        rememberMemoryList(ownerUid, personalDirectoryScope, data);
+      })
+      .catch((error) => {
+        if (!active) return;
+        if (error?.code === 'permission-denied') {
+          forgetMemoryList(ownerUid, personalDirectoryScope);
+          setAllPersonals([]);
+        }
+        setPersonalDirectoryError('Não foi possível atualizar a lista de personais.');
       })
       .finally(() => {
         if (active) setLoadingAllPersonals(false);
@@ -61,7 +87,7 @@ export default function AcademyLinkingPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [role, user?.uid]);
 
   useEffect(() => {
     if (!linkPersonalSelect) return;
@@ -73,8 +99,8 @@ export default function AcademyLinkingPage() {
 
   const availablePersonals = useMemo(() => {
     const existing = new Set(personals.map((item) => item.id));
-    return allPersonals.filter((item) => !existing.has(item.id));
-  }, [allPersonals, personals]);
+    return visibleDirectory.filter((item) => !existing.has(item.id));
+  }, [visibleDirectory, personals]);
 
   const availableCount = availablePersonals.length;
   const unassignedCount = students.filter((student) => !student.codigoPersonal).length;
@@ -257,11 +283,12 @@ export default function AcademyLinkingPage() {
                   type="button"
                   className="button"
                   onClick={handleLinkPersonal}
-                  disabled={linkPersonalLoading || loadingAllPersonals}
+                  disabled={linkPersonalLoading || directoryLoading}
                 >
                   {linkPersonalLoading ? 'Vinculando...' : 'Vincular personal'}
                 </button>
-                {loadingAllPersonals && <span className="subtle">Carregando personais...</span>}
+                {directoryLoading && <span className="subtle">Carregando personais...</span>}
+                {personalDirectoryError && <span className="subtle">{personalDirectoryError}</span>}
                 {linkPersonalMessage && (
                   <span className="academy-linking-feedback">{linkPersonalMessage}</span>
                 )}

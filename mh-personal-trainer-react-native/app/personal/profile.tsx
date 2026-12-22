@@ -12,6 +12,8 @@ import { spacing, borderRadius } from '../../src/theme';
 export default function PersonalProfileScreen() {
   const { colors } = useTheme();
   const { code, uid } = useLocalSearchParams<{ code?: string; uid?: string }>();
+  const codeValue = Array.isArray(code) ? code[0] : code;
+  const uidValue = Array.isArray(uid) ? uid[0] : uid;
   const [profile, setProfile] = useState<PersonalProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [ratingAverage, setRatingAverage] = useState<number | null>(null);
@@ -34,21 +36,23 @@ export default function PersonalProfileScreen() {
   useEffect(() => {
     const loadProfile = async () => {
       setLoading(true);
-      if (code) {
-        const result = await firestoreService.getPersonalProfileByCode(code);
+      if (codeValue) {
+        const result = await firestoreService.getPersonalProfileByCode(codeValue);
         setProfile(result);
         setLoading(false);
         return;
       }
-      if (uid) {
-        const userDoc = await firestoreService.getUserDocument(uid);
+      if (uidValue) {
+        const userDoc = await firestoreService.getUserDocument(uidValue);
         if (userDoc) {
           setProfile({
-            id: uid,
-            uid,
+            id: uidValue,
+            uid: uidValue,
             displayName: userDoc.displayName || 'Personal',
             photoUrl: userDoc.photoUrl,
-            especializacao: userDoc.especializacao,
+            especializacao: Array.isArray(userDoc.especializacao)
+              ? userDoc.especializacao.join(', ')
+              : userDoc.especializacao,
             codigoPersonal: typeof userDoc.codigoPersonal === 'number' ? userDoc.codigoPersonal : undefined,
           });
         }
@@ -56,7 +60,7 @@ export default function PersonalProfileScreen() {
       setLoading(false);
     };
     loadProfile();
-  }, [code, uid]);
+  }, [codeValue, uidValue]);
 
   useEffect(() => {
     const loadRatings = async () => {

@@ -7,6 +7,8 @@ import PageShell from '@/components/PageShell';
 import AcademyGate from '@/components/AcademyGate';
 import { formatDate } from '@/lib/firestoreHooks';
 import { useAcademyData } from '@/lib/hooks/useAcademyData';
+import { useAuth } from '@/lib/auth';
+import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import {
   fetchAppointmentsForStudents,
   getAppointmentStatusColor,
@@ -135,7 +137,9 @@ const buildWorkoutAgendaItems = (
 };
 
 export default function AcademyAgendaPage() {
+  const { user } = useAuth();
   const { academyStudents, loadingAcademy, academyError } = useAcademyData();
+  const agendaScope = `academy:agenda:${academyStudents.map((student) => student.id).sort().join(',')}`;
   const searchParams = useSearchParams();
   const dateParam = searchParams.get('date');
   const parsedDateParam = useMemo(() => parseDateParam(dateParam), [dateParam]);
@@ -144,8 +148,8 @@ export default function AcademyAgendaPage() {
     const base = parsedDateParam || new Date();
     return new Date(base.getFullYear(), base.getMonth(), 1);
   });
-  const [items, setItems] = useState<AcademyAgendaItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<AcademyAgendaItem[]>(() => user?.uid ? getCachedMemoryList<AcademyAgendaItem>(user.uid, agendaScope) || [] : []);
+  const [loading, setLoading] = useState(() => !(user?.uid && getCachedMemoryList(user.uid, agendaScope)));
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<AppointmentType | 'all'>('all');
@@ -167,7 +171,9 @@ export default function AcademyAgendaPage() {
         setLoading(false);
         return;
       }
-      setLoading(true);
+      const cached = user?.uid ? getCachedMemoryList<AcademyAgendaItem>(user.uid, agendaScope) : null;
+      setItems(cached || []);
+      setLoading(!cached);
       setError('');
       const studentIds = academyStudents.map((student) => student.id);
 
@@ -203,6 +209,7 @@ export default function AcademyAgendaPage() {
         (a, b) => b.data.getTime() - a.data.getTime()
       );
       setItems(merged);
+      if (user?.uid && !nextErrors.length) rememberMemoryList(user.uid, agendaScope, merged);
       setError(nextErrors.join(' | '));
       setLoading(false);
     };
@@ -210,7 +217,7 @@ export default function AcademyAgendaPage() {
     return () => {
       active = false;
     };
-  }, [academyStudents]);
+  }, [academyStudents, agendaScope, user?.uid]);
 
   const scopedByFilters = useMemo(() => {
     const term = query.trim().toLowerCase();

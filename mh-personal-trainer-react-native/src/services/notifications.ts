@@ -39,15 +39,15 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
   }
 
   if (Device.isDevice) {
-    const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
+    const existingStatus = await Notifications.getPermissionsAsync() as { granted?: boolean; status?: string };
+    let granted = existingStatus.granted ?? existingStatus.status === 'granted';
 
-    if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
-      finalStatus = status;
+    if (!granted) {
+      const requestedStatus = await Notifications.requestPermissionsAsync() as { granted?: boolean; status?: string };
+      granted = requestedStatus.granted ?? requestedStatus.status === 'granted';
     }
 
-    if (finalStatus !== 'granted') {
+    if (!granted) {
       console.log('Failed to get push token for push notification!');
       return null;
     }
@@ -55,14 +55,13 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
     try {
       const projectId =
         Constants.easConfig?.projectId ??
-        Constants.expoConfig?.extra?.eas?.projectId ??
-        process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+        Constants.expoConfig?.extra?.eas?.projectId;
 
       if (projectId) {
         token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
       } else {
         console.warn(
-          'Expo projectId not found. Set extra.eas.projectId in app config or EXPO_PUBLIC_EAS_PROJECT_ID in env.'
+          'Expo projectId not found. Set extra.eas.projectId in app config.'
         );
         token = (await Notifications.getExpoPushTokenAsync()).data;
       }
