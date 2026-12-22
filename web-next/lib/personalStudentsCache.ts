@@ -1,6 +1,9 @@
 import type { Aluno } from '@/lib/services/firestoreService';
 
-export type PersonalStudentOption = Pick<Aluno, 'id' | 'nome'> & Partial<Pick<Aluno, 'uid' | 'email' | 'vinculoDireto'>>;
+export type PersonalStudentOption = Pick<Aluno, 'id' | 'nome'> & Partial<Pick<Aluno, 'uid' | 'email' | 'vinculoDireto' | 'photoUrl'>>;
+
+export const toPersonalStudentOptions = (students: Aluno[]): PersonalStudentOption[] =>
+  students.map(({ id, uid, nome, email, vinculoDireto, photoUrl }) => ({ id, uid, nome, email, vinculoDireto, photoUrl }));
 
 const STORAGE_KEY = 'mhpersonal:student-options';
 let cachedRoster: { uid: string; students: Aluno[] } | null = null;
@@ -35,7 +38,7 @@ export function getCachedPersonalStudents(uid: string): Aluno[] | null {
 
 export function getCachedPersonalStudentOptions(uid: string): PersonalStudentOption[] | null {
   const current = getCachedPersonalStudents(uid);
-  if (current) return current.map(({ id, uid, nome, email, vinculoDireto }) => ({ id, uid, nome, email, vinculoDireto }));
+  if (current) return toPersonalStudentOptions(current);
   if (typeof window === 'undefined') return null;
   try {
     const saved = window.sessionStorage.getItem(STORAGE_KEY);
@@ -57,7 +60,7 @@ export function rememberPersonalStudents(uid: string, students: Aluno[]): void {
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
       uid,
       roster: students,
-      students: students.map(({ id, uid, nome, email, vinculoDireto }) => ({ id, uid, nome, email, vinculoDireto })),
+      students: toPersonalStudentOptions(students),
     }));
   } catch {
     // The in-memory list remains available when browser storage is disabled.

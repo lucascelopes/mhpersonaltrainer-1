@@ -50,7 +50,7 @@ const normalizePayment = (row: PaymentRow): PaymentRecord => {
 
 export default function PaymentLedger({ readOnly = false }: { readOnly?: boolean }) {
   const { userId } = useUserScope();
-  const { data, loading, error } = useCollectionData<PaymentRow>(['users', userId, 'pagamentos']);
+  const { data, loading, error, online, refresh } = useCollectionData<PaymentRow>(['users', userId, 'pagamentos']);
 
   const payments = useMemo(() => data.map(normalizePayment), [data]);
   const orderedPayments = useMemo(() => {
@@ -89,10 +89,14 @@ export default function PaymentLedger({ readOnly = false }: { readOnly?: boolean
         </div>
         {!userId && readOnly && <p className="subtle">Selecione um usuário para consultar suas cobranças.</p>}
         {loading && <p className="subtle" role="status">Buscando cobranças…</p>}
-        {error && (
-          <p className="finance-feedback is-error" role="alert">Não foi possível atualizar as cobranças.</p>
+        {userId && (error || !online) && (
+          <div>
+            <p className="finance-feedback is-error" role="status">{online ? 'Não foi possível atualizar as cobranças.' : 'Sem conexão para atualizar as cobranças.'}
+              {orderedPayments.length > 0 && ' Mostrando os dados já disponíveis.'}</p>
+            <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+          </div>
         )}
-        {userId && !loading && !error && orderedPayments.length === 0 && (
+        {userId && online && !loading && !error && orderedPayments.length === 0 && (
           <p className="subtle">Nenhuma cobrança registrada até agora.</p>
         )}
         {userId && orderedPayments.length > 0 && (
@@ -118,7 +122,9 @@ export default function PaymentLedger({ readOnly = false }: { readOnly?: boolean
                 )}
                 {!readOnly && !payment.pago && (
                   <div className={`finance-payment-actions ${styles.paymentActions}`}>
-                    {isValidPaymentLink(payment.checkoutUrl) ? (
+                    {!online || error ? (
+                      <span className={`finance-payment-hint ${styles.paymentHint}`}>Atualize a lista para acessar o pagamento.</span>
+                    ) : isValidPaymentLink(payment.checkoutUrl) ? (
                       <a
                         className={`button secondary sm ${styles.paymentButton}`}
                         href={payment.checkoutUrl}

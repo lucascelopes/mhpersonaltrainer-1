@@ -150,6 +150,7 @@ export const useCollectionData = <T extends DocumentData>(
     hasSnapshot: data !== null,
     pendingWrites: isCurrentPath && Boolean(result.pendingWrites),
     loading: waiting && online,
+    online,
     error: (isCurrentPath ? result.error : null) || (waiting && !online ? OFFLINE_ERROR : null),
     refresh,
   };

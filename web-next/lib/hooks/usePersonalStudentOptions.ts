@@ -1,12 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { clearPersonalStudentsCache, getCachedPersonalStudentOptions, rememberPersonalStudents, type PersonalStudentOption } from '@/lib/personalStudentsCache';
-import type { Aluno } from '@/lib/services/firestoreService';
+import { clearPersonalStudentsCache, getCachedPersonalStudentOptions, rememberPersonalStudents, toPersonalStudentOptions, type PersonalStudentOption } from '@/lib/personalStudentsCache';
 import { firestoreService } from '@/lib/services/firestoreService';
-
-const toOptions = (rows: Aluno[]): PersonalStudentOption[] =>
-  rows.map(({ id, uid, nome, email, vinculoDireto }) => ({ id, uid, nome, email, vinculoDireto }));
 
 export function usePersonalStudentOptions(uid: string, enabled: boolean): PersonalStudentOption[] {
   return usePersonalStudentRoster(enabled ? uid : '').students;
@@ -29,13 +25,13 @@ export function usePersonalStudentRoster(uid: string, requireDirectLink = false)
       onLinkedStudents: (rows) => {
         if (!active) return;
         const merged = new Map((getCachedPersonalStudentOptions(uid) ?? []).map((student) => [student.id, student]));
-        for (const student of toOptions(rows)) merged.set(student.id, student);
+        for (const student of toPersonalStudentOptions(rows)) merged.set(student.id, student);
         setResult({ uid, students: [...merged.values()], error: '', complete: false });
       },
     }).then((rows) => {
       if (!active) return;
       rememberPersonalStudents(uid, rows);
-      setResult({ uid, students: toOptions(rows), error: '', complete: true });
+      setResult({ uid, students: toPersonalStudentOptions(rows), error: '', complete: true });
     }).catch((error) => {
       if (!active) return;
       const denied = error?.code === 'permission-denied';

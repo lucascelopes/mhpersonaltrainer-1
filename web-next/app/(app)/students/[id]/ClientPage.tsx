@@ -343,6 +343,12 @@ function StudentProfile({ studentId }: { studentId: string }) {
                     Progresso
                     <span>Treinos praticados, avaliações e medidas.</span>
                   </Link>
+                  {isPersonal && (
+                    <Link href={`/financeiro/personal?${studentQuery}`} className="student-profile-action">
+                      Financeiro do aluno
+                      <span>Consulte as cobranças ou envie uma fatura.</span>
+                    </Link>
+                  )}
                   <Link
                     href={`/ai/assistant?prompt=${encodeURIComponent(
                       `Resumo rápido da evolução do aluno ${name}.`
