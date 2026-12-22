@@ -63,7 +63,8 @@ export const useCollectionData = <T extends DocumentData>(
   const online = useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
   const pathKey = useMemo(() => buildPath(path).join('/'), [path]);
   const isUserDirectory = pathKey === 'users';
-  const useDocumentId = isUserDirectory || /^users\/[^/]+\/(createTreinos|arquivos)$/.test(pathKey);
+  const useDocumentId = isUserDirectory ||
+    /^users\/[^/]+\/(createTreinos|arquivos|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas)$/.test(pathKey);
   const persistedPath = isUserDirectory ? 'users:v2' : pathKey;
   const currentQuery = useMemo(() => {
     if (!ownerUid || !pathKey) return null;

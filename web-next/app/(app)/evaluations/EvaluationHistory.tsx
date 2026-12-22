@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { formatDate, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
@@ -55,14 +55,14 @@ const assistantPrompts = [
 export default function EvaluationHistory({ focus, tools }: { focus?: EvaluationType; tools?: ReactNode }) {
   const { userId: defaultUserId } = useUserScope();
   const params = useSearchParams();
+  const pathname = usePathname();
   const { role, user } = useAuth();
   const isStudent = role === 'aluno';
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
   const canCreate = isPersonal || isAdmin;
   const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '', true);
-  const [pickedStudentId, setPickedStudentId] = useState<string | null>(null);
-  const requestedStudentId = pickedStudentId ?? params.get('studentId') ?? '';
+  const requestedStudentId = params.get('studentId')?.trim() || '';
   const personalId = isPersonal ? user?.uid || '' : '';
   const [confirmedStudent, setConfirmedStudent] = useState<{ personalId: string; id: string; nome: string } | null>(null);
   const rosterStudent = roster.students.find((student) => student.id === requestedStudentId);
@@ -141,7 +141,16 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
   const relevant = selectedFilter === 'all' ? allQueries : [queried[selectedFilter]];
   const loading = relevant.some((query) => query.loading);
   const error = relevant.some((query) => query.error);
-  const allLoaded = Boolean(userId) && allQueries.every((query) => !query.loading && !query.error);
+  const retryHistory = () => relevant.forEach((query) => query.refresh());
+  const allLoaded = Boolean(userId) && allQueries.every((query) => query.hasSnapshot && !query.error && !query.pendingWrites);
+
+  const selectStudent = (nextId: string) => {
+    const query = new URLSearchParams(params.toString());
+    if (nextId) query.set('studentId', nextId);
+    else query.delete('studentId');
+    const search = query.toString();
+    window.history.replaceState(null, '', search ? `${pathname}?${search}` : pathname);
+  };
 
   if (isStudent) {
     return (
@@ -172,7 +181,12 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
         )}
 
         <div className="student-eval-list" aria-busy={loading}>
-          {error && <p className="student-empty-state" role="status">Não foi possível atualizar todas as avaliações. Atualize a página para tentar novamente.</p>}
+          {error && (
+            <div className="student-empty-state">
+              <p role="status">Não foi possível atualizar todas as avaliações.</p>
+              <button type="button" className="student-inline-button" onClick={retryHistory}>Tentar novamente</button>
+            </div>
+          )}
           {!userId ? (
             <div className="student-empty-state">
               <p>Entre na sua conta para ver as avaliações.</p>
@@ -233,7 +247,7 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
                 <select
                   className="workout-input"
                   value={selectedStudent?.id || ''}
-                  onChange={(event) => setPickedStudentId(event.target.value)}
+                  onChange={(event) => selectStudent(event.target.value)}
                   disabled={!selectedStudent && !roster.students.length}
                 >
                   <option value="">Selecione um aluno</option>
@@ -269,7 +283,7 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
               {filterOptions.map((option) => {
                 const query = option.id === 'all' ? null : queried[option.id];
                 const count = query
-                  ? !query.loading && !query.error ? query.data.length : null
+                  ? query.hasSnapshot && !query.error && !query.pendingWrites ? query.data.length : null
                   : allLoaded ? evaluationItems.length : null;
                 return (
                   <button
@@ -286,7 +300,12 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
               })}
             </div>
           )}
-          {error && filteredEvaluations.length > 0 && <p role="status">Não foi possível atualizar todos os registros.</p>}
+          {error && userId && (
+            <div>
+              <p role="status">Não foi possível atualizar todas as avaliações.</p>
+              <button type="button" className="button secondary sm" onClick={retryHistory}>Tentar novamente</button>
+            </div>
+          )}
           {!userId ? (
             <div className="portal-empty">
               <strong>Selecione um aluno para ver o histórico.</strong>
@@ -315,9 +334,7 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
             </ul>
           ) : loading ? (
             <p className="subtle" role="status">Buscando avaliações…</p>
-          ) : error ? (
-            <p className="subtle" role="alert">Não foi possível carregar as avaliações.</p>
-          ) : (
+          ) : error ? null : (
             <div className="portal-empty">
               <strong>Nenhuma avaliação encontrada.</strong>
               {canCreate && <Link href={scopedUrl('/evaluations/create', selectedFilter === 'all' ? undefined : selectedFilter)}>Criar avaliação</Link>}
