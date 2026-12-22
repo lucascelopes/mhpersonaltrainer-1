@@ -255,6 +255,8 @@ A lista de alunos percorre as páginas de vínculos diretos e permite usar os re
 
 No envio manual de notificações, o administrador revisa o destinatário antes de confirmar. O teste no Chromium a 390 px recusou um UID inexistente, mostrou nome e e-mail da conta válida e manteve o rascunho ao voltar da revisão. No Firebase local, o envio individual confirmado apareceu apenas na central do aluno, e o comunicado geral apareceu também para o personal. Voltar da revisão do comunicado geral não gravou um envio. O teste usou contas fictícias e não incluiu notificações push.
 
+A automação de comunicados agora salva as preferências somente após confirmação do administrador. A regra local permite editar os dois controles e o horário da gravação, preservando os dados do agendador. O rótulo de disponibilidade da IA foi retirado porque o portal não tinha confirmação do provedor. No Chromium a 390 px com o Firebase isolado, o administrador criou as preferências, recarregou, alterou os controles sem conexão e salvou a pausa ao reconectar. O horário simulado do agendador foi preservado. Um teste simulado do agendador confirmou que ele não reativa a automação ao registrar o próximo horário. A regra e o agendador atualizados ainda precisam de publicação e de validação em produção.
+
 Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite, com contas e dados fictícios. A aplicação usou as regras de Firestore e Storage do repositório.
 
 | Perfil | Fluxo verificado | Resultado |

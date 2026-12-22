@@ -5,11 +5,11 @@ import { useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import DataTable from '@/components/data/DataTable';
-import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
+import { formatDate, useCollectionData, useDocumentData } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
 import { isPremiumUserRecord } from '@/lib/services/aiAccess';
 import { createNotification } from '@/lib/services/notificationCenter';
-import { doc, getDocFromServer, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDocFromServer, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebaseClient';
 
 interface NotificationRow {
@@ -48,10 +48,11 @@ interface AssistantSmartState {
 interface AssistantSettingsDoc {
   assistantEnabled?: boolean;
   assistantSmart?: boolean;
-  assistantPremiumOnly?: boolean;
-  assistantEngine?: string;
   smartState?: AssistantSmartState;
 }
+
+type AssistantPreferences = { assistantEnabled: boolean; assistantSmart: boolean };
+const assistantSettingsPath = ['adminSettings', 'notificationsAssistant'];
 
 const campaignOptions = [
   { value: 'Sistema', label: 'Sistema' },
@@ -148,20 +149,18 @@ function NotificationComposer() {
   const [sendFeedback, setSendFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [search, setSearch] = useState('');
   const [tableScope, setTableScope] = useState<TableScope>('all');
-  const [assistantEnabled, setAssistantEnabled] = useState(false);
-  const [assistantSmart, setAssistantSmart] = useState(false);
-  const [assistantPremiumOnly, setAssistantPremiumOnly] = useState(true);
-  const [smartState, setSmartState] = useState<AssistantSmartState | null>(null);
-  const assistantSettingsLoadedRef = useRef(false);
-  const applyingRemoteSettingsRef = useRef(false);
-  const assistantSettingsRef = useMemo(
-    () => doc(db, 'adminSettings', 'notificationsAssistant'),
-    []
-  );
-
-  const assistantAiReady = Boolean(
-    process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
-  );
+  const settings = useDocumentData<AssistantSettingsDoc>(assistantSettingsPath);
+  const [assistantDraft, setAssistantDraft] = useState<AssistantPreferences | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const settingsWrite = useRef(false);
+  const [settingsFeedback, setSettingsFeedback] = useState<{ text: string; error: boolean } | null>(null);
+  const savedEnabled = settings.data?.assistantEnabled === true;
+  const savedSmart = savedEnabled && settings.data?.assistantSmart === true;
+  const assistantEnabled = assistantDraft?.assistantEnabled ?? savedEnabled;
+  const assistantSmart = assistantDraft?.assistantSmart ?? savedSmart;
+  const settingsChanged = assistantEnabled !== savedEnabled || assistantSmart !== savedSmart;
+  const settingsUnavailable = !settings.hasSnapshot || Boolean(settings.error);
+  const smartState = settings.data?.smartState;
 
   const hasPremium = useMemo(() => {
     const isAdmin = Boolean((user as any)?.admin);
@@ -190,61 +189,6 @@ function NotificationComposer() {
   useEffect(() => {
     if (review) reviewHeading.current?.focus();
   }, [review]);
-
-  useEffect(() => {
-    if (!assistantEnabled) {
-      setAssistantSmart(false);
-    }
-  }, [assistantEnabled]);
-
-  useEffect(() => {
-    const unsubscribe = onSnapshot(
-      assistantSettingsRef,
-      (snapshot) => {
-        if (!snapshot.exists()) {
-          assistantSettingsLoadedRef.current = true;
-          return;
-        }
-        const data = (snapshot.data() || {}) as AssistantSettingsDoc;
-        applyingRemoteSettingsRef.current = true;
-        setAssistantEnabled(Boolean(data.assistantEnabled));
-        setAssistantSmart(Boolean(data.assistantSmart));
-        setAssistantPremiumOnly(data.assistantPremiumOnly !== false);
-        setSmartState(data.smartState || null);
-        assistantSettingsLoadedRef.current = true;
-        setTimeout(() => {
-          applyingRemoteSettingsRef.current = false;
-        }, 0);
-      },
-      (error) => {
-        console.error('Erro ao carregar configuracoes do assistente:', error);
-        assistantSettingsLoadedRef.current = true;
-      }
-    );
-
-    return () => unsubscribe();
-  }, [assistantSettingsRef]);
-
-  useEffect(() => {
-    if (!assistantSettingsLoadedRef.current || applyingRemoteSettingsRef.current) return;
-    void setDoc(
-      assistantSettingsRef,
-      {
-        assistantEnabled,
-        assistantSmart,
-        assistantPremiumOnly,
-        assistantEngine: 'cloud-v1',
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-  }, [assistantEnabled, assistantPremiumOnly, assistantSmart, assistantSettingsRef]);
-
-  useEffect(() => {
-    if (!hasPremium && assistantSmart) {
-      setAssistantSmart(false);
-    }
-  }, [assistantSmart, hasPremium]);
 
   const recentCutoff = useMemo(() => {
     const date = new Date();
@@ -315,14 +259,30 @@ function NotificationComposer() {
     setSendFeedback(null);
   };
 
-  const handleAssistantEnabledChange = (checked: boolean) => {
-    if (!hasPremium) return;
-    setAssistantEnabled(checked);
+  const changeAssistantPreferences = (enabled: boolean, smart: boolean) => {
+    setAssistantDraft({ assistantEnabled: enabled, assistantSmart: enabled && smart });
+    setSettingsFeedback(null);
   };
 
-  const handleAssistantSmartChange = (checked: boolean) => {
-    if (!hasPremium) return;
-    setAssistantSmart(checked);
+  const saveAssistantPreferences = async () => {
+    if (!hasPremium || settingsWrite.current || settingsUnavailable || !settings.online || !settingsChanged) return;
+    settingsWrite.current = true;
+    setSavingSettings(true);
+    setSettingsFeedback(null);
+    try {
+      await setDoc(doc(db, 'adminSettings', 'notificationsAssistant'), {
+        assistantEnabled,
+        assistantSmart,
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+      setAssistantDraft(null);
+      setSettingsFeedback({ text: 'Preferências salvas.', error: false });
+    } catch {
+      setSettingsFeedback({ text: 'Não foi possível salvar. Suas alterações continuam nesta tela.', error: true });
+    } finally {
+      settingsWrite.current = false;
+      setSavingSettings(false);
+    }
   };
 
   const handleClear = () => {
@@ -351,6 +311,8 @@ function NotificationComposer() {
   }, []);
 
   const smartStatus = smartState?.status || 'idle';
+  const nextAutoAt = toDate(smartState?.nextRunAt);
+  const lastAutoAt = toDate(smartState?.lastSentAt);
   const smartStatusLabel =
     smartStatus === 'running'
       ? 'Disparando'
@@ -358,9 +320,7 @@ function NotificationComposer() {
       ? 'Pausado'
       : smartStatus === 'error'
       ? 'Erro'
-      : 'Agendado';
-  const nextAutoAt = toDate(smartState?.nextRunAt);
-  const lastAutoAt = toDate(smartState?.lastSentAt);
+      : nextAutoAt ? 'Agendado' : 'Aguardando agenda';
 
   const handleReview = async (event: FormEvent) => {
     event.preventDefault();
@@ -689,32 +649,31 @@ function NotificationComposer() {
               >
                 <div className="notifications-admin-card-header">
                   <div>
-                    <h3>Assistente</h3>
+                    <h3>Automação de comunicados</h3>
                     <p className="subtle">
-                      Rascunhos com IA e auto-disparo diario segmentado por tipo de usuario.
+                      Configure os envios automáticos e acompanhe o próximo horário informado pelo serviço.
                     </p>
                   </div>
-                  <span className={`notifications-admin-pill ${assistantAiReady ? 'is-active' : 'is-pending'}`}>
-                    {assistantAiReady ? 'IA online' : 'Modo fallback'}
-                  </span>
                 </div>
 
+                {settings.loading && <p role="status">Consultando preferências…</p>}
+                {settings.error && (
+                  <p role="alert">Não foi possível consultar as preferências. <button className="button secondary" type="button" onClick={settings.refresh}>Tentar novamente</button></p>
+                )}
+                {!settings.online && <p role="status">Reconecte-se para salvar alterações na automação.</p>}
                 <div className="notifications-admin-switches">
                   <label className="notifications-admin-switch">
                     <span className="notifications-admin-switch-control">
                       <input
                         type="checkbox"
                         checked={assistantEnabled}
-                        onChange={(event) => handleAssistantEnabledChange(event.target.checked)}
-                        disabled={!hasPremium}
+                        onChange={(event) => changeAssistantPreferences(event.target.checked, assistantSmart)}
+                        disabled={!hasPremium || settingsUnavailable || savingSettings}
                       />
                       <span className="notifications-admin-switch-slider" />
                     </span>
                     <span className="notifications-admin-switch-text">
-                      <strong>Assistente criar notificacoes</strong>
-                      <span className="subtle">
-                        Gera rascunhos completos e chamadas pro app sob demanda.
-                      </span>
+                      <strong>Habilitar assistente na nuvem</strong>
                     </span>
                   </label>
                   <label className={`notifications-admin-switch ${assistantEnabled ? '' : 'is-disabled'}`}>
@@ -722,20 +681,27 @@ function NotificationComposer() {
                       <input
                         type="checkbox"
                         checked={assistantSmart}
-                        onChange={(event) => handleAssistantSmartChange(event.target.checked)}
-                        disabled={!assistantEnabled || !hasPremium || saving || review !== null}
+                        onChange={(event) => changeAssistantPreferences(assistantEnabled, event.target.checked)}
+                        disabled={!assistantEnabled || !hasPremium || settingsUnavailable || savingSettings}
                       />
                       <span className="notifications-admin-switch-slider" />
                     </span>
                     <span className="notifications-admin-switch-text">
-                      <strong>Assistente inteligente (auto-disparo)</strong>
+                      <strong>Enviar comunicados automaticamente</strong>
                       <span className="subtle">
-                        Dispara em nuvem, diariamente, com segmentacao separada para alunos, personais
-                        e academias usando horarios de maior engajamento.
+                        O serviço pode enviar avisos diários a alunos, personais e academias.
                       </span>
                     </span>
                   </label>
                 </div>
+                <div className="notifications-admin-actions">
+                  <button className="button secondary" type="button"
+                    disabled={!hasPremium || settingsUnavailable || !settings.online || !settingsChanged || savingSettings}
+                    onClick={() => void saveAssistantPreferences()}>
+                    {savingSettings ? 'Salvando…' : 'Salvar preferências'}
+                  </button>
+                </div>
+                {settingsFeedback && <p role={settingsFeedback.error ? 'alert' : 'status'}>{settingsFeedback.text}</p>}
 
                 {!hasPremium && (
                   <p className="subtle" style={{ marginTop: 10 }}>
@@ -745,8 +711,8 @@ function NotificationComposer() {
 
                 <div className="notifications-admin-drafts">
                   <div className="notifications-admin-drafts-header">
-                    <strong>Sugestoes do assistente</strong>
-                    <span className="subtle">Clique para aplicar no formulario.</span>
+                    <strong>Modelos de comunicado</strong>
+                    <span className="subtle">Escolha um modelo para preencher o formulário.</span>
                   </div>
                   <div className="notifications-admin-drafts-grid">
                     {assistantDrafts.map((draft) => (
@@ -755,7 +721,7 @@ function NotificationComposer() {
                         type="button"
                         className="notifications-admin-draft"
                         onClick={() => handleApplyDraft(draft)}
-                        disabled={!assistantEnabled || !hasPremium}
+                        disabled={!hasPremium || saving || review !== null}
                       >
                         <div className="notifications-admin-draft-copy">
                           <strong>{draft.titulo}</strong>
@@ -770,10 +736,10 @@ function NotificationComposer() {
                   </div>
                 </div>
 
-                {assistantSmart && (
+                {!settingsUnavailable && savedSmart && (
                   <div className="notifications-admin-smart">
                     <div className="notifications-admin-smart-header">
-                      <strong>Auto-disparo ativo</strong>
+                      <strong>Envio automático configurado</strong>
                       <span
                         className={`notifications-admin-smart-badge ${smartStatus === 'running' ? 'is-live' : ''}`}
                       >

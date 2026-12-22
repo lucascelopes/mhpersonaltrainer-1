@@ -492,6 +492,23 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /adminSettings/notificationsAssistant {
+      function validAssistantPreferences() {
+        return request.resource.data.assistantEnabled is bool &&
+          request.resource.data.assistantSmart is bool &&
+          (!request.resource.data.assistantSmart || request.resource.data.assistantEnabled) &&
+          request.resource.data.updatedAt == request.time;
+      }
+
+      allow get: if isAdmin();
+      allow create: if isAdmin() && validAssistantPreferences() &&
+        request.resource.data.keys().hasOnly(['assistantEnabled', 'assistantSmart', 'updatedAt']);
+      allow update: if isAdmin() && validAssistantPreferences() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'assistantEnabled', 'assistantSmart', 'updatedAt'
+        ]);
+    }
+
     match /conversations/{conversationId} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid in resource.data.participants);
       allow create: if isAdmin() || isParticipant(request.resource.data);
