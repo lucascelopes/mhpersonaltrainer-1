@@ -13,6 +13,9 @@ import ToastCenter from '@/components/ToastCenter';
 import RoleBottomNav from '@/components/RoleBottomNav';
 import PersonalBottomNav from '@/components/PersonalBottomNav';
 import AdminProfileCompletionSheet from '@/components/admin/AdminProfileCompletionSheet';
+import styles from './AppShell.module.css';
+
+const contentId = 'portal-content';
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const { role, user } = useAuth();
@@ -33,11 +36,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
     return () => compact.removeEventListener('change', closeOnDesktop);
   }, [isPersonal]);
 
+  const skipLink = <a className={styles.skipLink} href={`#${contentId}`}>Ir para o conteúdo</a>;
+
   if (isStudent) {
     return (
       <div className="app-shell app-shell-student student-shell">
+        {skipLink}
         <AppSidebar />
-        <main className="app-content student-content">{children}</main>
+        <main id={contentId} tabIndex={-1} className="app-content student-content">{children}</main>
         <RoleBottomNav role="student" />
         <ToastCenter />
       </div>
@@ -46,17 +52,18 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className={clsx('app-shell', { 'app-shell-personal': isPersonal, 'app-shell-academy': role === 'academy', 'app-shell-admin': isAdmin })}>
+      {skipLink}
       <AppSidebar personalMenuRef={isPersonal ? personalMenuRef : undefined} />
       {isPersonal ? (
         <div className="personal-workspace">
           <header className="personal-workspace-header">
-            <div className="personal-workspace-breadcrumb" aria-label="Localização atual">
+            <nav className="personal-workspace-breadcrumb" aria-label="Localização atual">
               <Link href="/app">MH Personal</Link>
               <CaretRight size={14} aria-hidden="true" />
               <Link href="/personal">Personal</Link>
               <CaretRight size={14} aria-hidden="true" />
               <strong aria-current="page">{personalPage}</strong>
-            </div>
+            </nav>
             <div className="personal-workspace-mobile-heading">
               <span>MH PERSONAL</span>
               <strong>{personalPage}</strong>
@@ -87,10 +94,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
               </button>
             </div>
           </header>
-          <main className="app-content app-content-personal">{children}</main>
+          <main id={contentId} tabIndex={-1} className="app-content app-content-personal">{children}</main>
         </div>
       ) : (
-        <main className="app-content">{children}</main>
+        <main id={contentId} tabIndex={-1} className="app-content">{children}</main>
       )}
       {isPersonal ? <PersonalBottomNav /> : null}
       {role === 'academy' ? <RoleBottomNav role="academy" /> : null}
