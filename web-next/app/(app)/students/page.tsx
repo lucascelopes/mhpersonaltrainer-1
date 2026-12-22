@@ -11,7 +11,7 @@ import PersonalStudentsDashboard from '@/components/personal/PersonalStudentsDas
 import { firestoreHelpers, useBrowserConnection, useCollectionData } from '@/lib/firestoreHooks';
 import { generateText } from '@/lib/services/ai';
 import { firestoreService } from '@/lib/services/firestoreService';
-import { ensurePersonalIdentity, parsePersonalInviteCode } from '@/lib/services/personalInvite';
+import { ensurePersonalIdentity, parsePersonalInviteCode, personalInviteSetupIssue, type PersonalInviteSetupIssue } from '@/lib/services/personalInvite';
 
 interface UserRow {
   id: string;
@@ -1524,7 +1524,9 @@ function StudentsContent() {
   const [inviteAttempt, setInviteAttempt] = useState(0);
   const inviteOwner = isPersonal ? user?.uid || '' : '';
   const profileCode = inviteOwner ? parsePersonalInviteCode(String(user?.codigoPersonal ?? '')) : null;
-  const [inviteSetup, setInviteSetup] = useState<{ uid: string; attempt: number; code: number | null } | null>(null);
+  const [inviteSetup, setInviteSetup] = useState<{
+    uid: string; attempt: number; code: number | null; issue?: PersonalInviteSetupIssue;
+  } | null>(null);
   const currentInvite = inviteSetup?.uid === inviteOwner && inviteSetup.attempt === inviteAttempt ? inviteSetup : null;
   const resolvedCode = profileCode ?? currentInvite?.code;
   const personalCode = resolvedCode ? String(resolvedCode) : '';
@@ -1708,8 +1710,8 @@ function StudentsContent() {
     let active = true;
     void ensurePersonalIdentity().then(({ code }) => {
       if (active) setInviteSetup({ uid: inviteOwner, attempt: inviteAttempt, code });
-    }, () => {
-      if (active) setInviteSetup({ uid: inviteOwner, attempt: inviteAttempt, code: null });
+    }, (error) => {
+      if (active) setInviteSetup({ uid: inviteOwner, attempt: inviteAttempt, code: null, issue: personalInviteSetupIssue(error) });
     });
     return () => {
       active = false;
@@ -2220,6 +2222,7 @@ function StudentsContent() {
         inviteLink={inviteLink}
         inviteLoading={Boolean(inviteOwner && !currentInvite && !personalCode && online)}
         inviteOnline={online}
+        inviteIssue={currentInvite?.issue}
         onRetryInvite={() => setInviteAttempt((attempt) => attempt + 1)}
         loading={dashboard.loading}
         initialQuery={searchParams.get('search')}

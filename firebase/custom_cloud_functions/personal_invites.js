@@ -23,13 +23,28 @@ function invalid(message) {
   return new functions.https.HttpsError('invalid-argument', message);
 }
 
-function parseCode(value) {
+function normalizeStoredInviteCode(value) {
   const raw = String(value ?? '').trim();
-  if (!/^\d{1,10}$/.test(raw)) throw invalid('Código do convite inválido.');
   const numeric = Number(raw);
-  if (!Number.isSafeInteger(numeric) || numeric <= 0) throw invalid('Código do convite inválido.');
+  return /^\d{1,10}$/.test(raw) && Number.isSafeInteger(numeric) && numeric > 0 ? numeric : null;
+}
+
+function parseCode(value) {
+  const numeric = normalizeStoredInviteCode(value);
+  if (numeric === null) throw invalid('Código do convite inválido.');
   const normalized = String(numeric);
   return { numeric, normalized, variants: [numeric, normalized] };
+}
+
+function inviteCodeConflict() {
+  return new functions.https.HttpsError(
+    'failed-precondition', 'Código associado a mais de um personal.', { reason: 'invite-code-conflict' },
+  );
+}
+
+function hasCurrentInviteCode(owner, code) {
+  const currentCode = normalizeStoredInviteCode(owner.codigoPersonal);
+  return currentCode === null || currentCode === code.numeric;
 }
 
 function cleanText(value, fallback, maxLength = 80) {
@@ -52,27 +67,28 @@ async function findPersonal(db, code) {
     return canOwnInvite(data) && classifyPersonalProfile(data) === 'personal';
   });
   if (matches.length > 1) {
-    throw new functions.https.HttpsError('failed-precondition', 'Código associado a mais de um personal.');
+    throw inviteCodeConflict();
   }
   if (matches.length === 1) {
     const snap = matches[0];
     return { userRef: snap.ref, sourceRef: snap.ref, data: snap.data() || {} };
   }
 
-  const legacy = await db.collection('professorAccount').where('codigoPersonal', 'in', code.variants).get();
-  const ids = new Set(legacy.docs.map((snap) => snap.data()?.uid || snap.id));
-  if (ids.size > 1) {
-    throw new functions.https.HttpsError('failed-precondition', 'Código associado a mais de um personal.');
-  }
-  for (const source of legacy.docs) {
-    const uid = source.data()?.uid || source.id;
-    const userRef = usersRef.doc(uid);
-    const userSnap = await userRef.get();
-    if (userSnap.exists && canOwnInvite(userSnap.data() || {})) {
-      return { userRef, sourceRef: source.ref, data: userSnap.data() || {} };
-    }
-  }
-  return null;
+  const eligible = await findLegacyInviteOwners(db, code, (ref) => ref.get());
+  if (eligible.length > 1) throw inviteCodeConflict();
+  return eligible[0] ?? null;
+}
+
+async function findLegacyInviteOwners(db, code, read) {
+  const legacy = await read(db.collection('professorAccount').where('codigoPersonal', 'in', code.variants));
+  const sources = new Map(legacy.docs.map((source) => [source.data()?.uid || source.id, source.ref]));
+  const owners = await Promise.all([...sources].map(async ([uid, sourceRef]) => {
+    const userRef = db.collection('users').doc(uid);
+    const snapshot = await read(userRef);
+    const data = snapshot.data();
+    return data && canOwnInvite(data) && hasCurrentInviteCode(data, code) ? { userRef, sourceRef, data } : null;
+  }));
+  return owners.filter(Boolean);
 }
 
 async function linkedStudentCount(read, db, code, personalId, excludeStudentId) {
@@ -99,7 +115,10 @@ async function linkedStudentCount(read, db, code, personalId, excludeStudentId) 
 function requireInviteAvailable(personal) {
   if (!personal) throw new functions.https.HttpsError('not-found', 'Personal não encontrado.');
   if (enabled(personal.data.acessoSuspenso)) {
-    throw new functions.https.HttpsError('failed-precondition', 'Este personal está com o acesso suspenso e o convite está indisponível.');
+    throw new functions.https.HttpsError(
+      'failed-precondition', 'Este personal está com o acesso suspenso e o convite está indisponível.',
+      { reason: 'personal-suspended' },
+    );
   }
 }
 
@@ -343,11 +362,26 @@ async function ensurePersonalIdentity(_data, context) {
     const identity = snapshot.exists
       ? await readPersonalIdentity(db, uid, owner, (ref) => transaction.get(ref))
       : null;
-    if (!identity || enabled(owner.acessoSuspenso)) {
-      throw new functions.https.HttpsError('permission-denied', 'Conta profissional ativa não encontrada.');
+    if (!identity) {
+      throw new functions.https.HttpsError('permission-denied', 'Perfil de personal não encontrado.', { reason: 'personal-profile-missing' });
+    }
+    if (enabled(owner.acessoSuspenso)) {
+      throw new functions.https.HttpsError('failed-precondition', 'Sua conta de personal está suspensa.', { reason: 'personal-suspended' });
     }
     if (identity.code) {
       const existing = parseCode(identity.code);
+      const [reservation, matches] = await Promise.all([
+        transaction.get(db.collection('personalCodes').doc(existing.normalized)),
+        transaction.get(db.collection('users').where('codigoPersonal', 'in', existing.variants)),
+      ]);
+      if ((reservation.exists && reservation.data()?.uid !== uid) ||
+          matches.docs.some((match) => match.id !== uid && canOwnInvite(match.data()) && classifyPersonalProfile(match.data()) === 'personal')) {
+        throw inviteCodeConflict();
+      }
+      if (normalizeStoredInviteCode(owner.codigoPersonal) !== existing.numeric) {
+        const legacyOwners = await findLegacyInviteOwners(db, existing, (ref) => transaction.get(ref));
+        if (legacyOwners.some(({ userRef }) => userRef.id !== uid)) throw inviteCodeConflict();
+      }
       if (!enabled(owner.professorAccount) || !existing.variants.includes(owner.codigoPersonal)) {
         transaction.update(ownerRef, { professorAccount: true, codigoPersonal: existing.numeric });
       }
@@ -385,10 +419,7 @@ async function readPersonalIdentity(db, uid, owner, read) {
   const isPersonal = classifyPersonalProfile(owner) === 'personal' || legacy.docs.length > 0;
   if (!isPersonal) return null;
   const code = [owner.codigoPersonal, owner.codigoPersonalRef, legacyData.codigoPersonal, nestedData.codigoPersonal]
-    .find((value) => {
-      const raw = String(value ?? '').trim();
-      return /^\d{1,10}$/.test(raw) && Number(raw) > 0;
-    });
+    .find((value) => normalizeStoredInviteCode(value) !== null);
   return { code };
 }
 
@@ -401,7 +432,7 @@ async function verifyInviteOwner(transaction, personal, code) {
   const ownerSnap = await transaction.get(personal.userRef);
   if (!ownerSnap.exists) return null;
   const owner = ownerSnap.data() || {};
-  if (!canOwnInvite(owner) || enabled(owner.acessoSuspenso)) return null;
+  if (!canOwnInvite(owner) || enabled(owner.acessoSuspenso) || !hasCurrentInviteCode(owner, code)) return null;
   if (personal.sourceRef.path === personal.userRef.path) {
     return classifyPersonalProfile(owner) === 'personal' && code.variants.includes(owner.codigoPersonal) ? owner : null;
   }

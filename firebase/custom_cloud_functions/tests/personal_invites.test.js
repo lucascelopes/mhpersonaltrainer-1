@@ -230,3 +230,51 @@ test('counts direct and legacy links once and lets an existing student refresh t
     await deleteApp(app);
   }
 });
+
+test('retires an old invitation code once the professional has a different primary code', {
+  skip: !localEmulators && 'Requires local Firestore and Authentication emulators',
+}, async () => {
+  const app = initializeApp({ projectId: 'demo-mhportal-qa' });
+  const db = getFirestore(app);
+  const suffix = randomUUID().split('-')[0];
+  const oldCode = Number.parseInt(suffix, 16) + 1;
+  const currentCode = oldCode + 1;
+  const owner = db.doc('users/qa-invite-retired-' + suffix);
+  const legacy = db.doc('professorAccount/qa-invite-retired-' + suffix);
+  const second = db.doc('users/qa-invite-active-legacy-' + suffix);
+  const secondLegacy = db.doc('professorAccount/qa-invite-active-legacy-' + suffix);
+  const preview = (code) => invites.previewPersonalInvite.run({ code }, {});
+  const prepare = (ref) => invites.ensurePersonalIdentity.run({}, { auth: { uid: ref.id } });
+
+  try {
+    await Promise.all([
+      owner.set({ accountType: 'personal', display_name: 'Personal QA' }),
+      legacy.set({ uid: owner.id, codigoPersonal: oldCode }),
+    ]);
+    assert.equal((await preview(oldCode)).displayName, 'Personal QA');
+    const original = await invites.findPersonal(db, invites.parseCode(oldCode));
+    await owner.update({ codigoPersonal: currentCode });
+    await assert.rejects(preview(oldCode), (error) => error.code === 'not-found');
+    assert.equal((await preview(currentCode)).code, String(currentCode));
+    const changed = await db.runTransaction((tx) => invites.verifyInviteOwner(tx, original, invites.parseCode(oldCode)));
+    assert.equal(changed, null);
+
+    await Promise.all([
+      second.set({ display_name: 'Outro personal QA' }),
+      secondLegacy.set({ uid: second.id, codigoPersonal: oldCode }),
+    ]);
+    assert.equal((await preview(oldCode)).displayName, 'Outro personal QA');
+    assert.equal((await prepare(second)).code, oldCode);
+
+    await second.update({ acessoSuspenso: true });
+    await assert.rejects(prepare(second), (error) =>
+      error.code === 'failed-precondition' && error.details?.reason === 'personal-suspended');
+    await second.update({ acessoSuspenso: false, codigoPersonal: currentCode });
+    await assert.rejects(prepare(second), (error) =>
+      error.code === 'failed-precondition' && error.details?.reason === 'invite-code-conflict');
+    assert.equal((await second.get()).data().codigoPersonal, currentCode);
+  } finally {
+    await Promise.all([owner, legacy, second, secondLegacy].map((ref) => ref.delete()));
+    await deleteApp(app);
+  }
+});
