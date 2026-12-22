@@ -30,10 +30,9 @@ function AerobicContent() {
   const isPersonal = role === 'professor' || role === 'personal';
   const canEdit = isPersonal || role === 'admin';
   const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '');
-  const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ owner: string; id: string } | null>(null);
   const [notice, setNotice] = useState<{ owner: string; message: string } | null>(null);
-  const selection = selected ?? params.get('studentId') ?? '';
+  const selection = params.get('studentId') ?? '';
   const selectedStudent = roster.students.find((student) => student.id === selection);
   const owner = isPersonal ? selectedStudent?.id || '' : userId;
   const requestedRoutine = params.get('rotina') || '';
@@ -45,7 +44,12 @@ function AerobicContent() {
         <section className={`card ${styles.selector}`} aria-label="Escolha do aluno">
           <label>Aluno
             <select value={selectedStudent?.id || ''} onChange={(event) => {
-              setSelected(event.target.value);
+              const query = new URLSearchParams(params.toString());
+              if (event.target.value) query.set('studentId', event.target.value);
+              else query.delete('studentId');
+              query.delete('rotina');
+              const search = query.toString();
+              window.history.replaceState(null, '', search ? `/workout/aerobico?${search}` : '/workout/aerobico');
               setEditing(null);
               setNotice(null);
             }}>
@@ -56,6 +60,7 @@ function AerobicContent() {
           {!roster.students.length && roster.loading && <p role="status">Buscando alunos…</p>}
           {roster.error && <p role="status">{roster.error} <button type="button" className="button secondary" onClick={roster.retry}>Atualizar lista</button></p>}
           {!roster.students.length && !roster.loading && !roster.error && <p>Nenhum aluno vinculado.</p>}
+          {selection && !selectedStudent && roster.students.length > 0 && !roster.loading && !roster.error && <p>Selecione um aluno vinculado para ver as rotinas.</p>}
         </section>
       )}
       {user && owner && !owner.includes('/') && (
