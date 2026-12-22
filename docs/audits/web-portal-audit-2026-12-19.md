@@ -251,6 +251,8 @@ Na criação de compromissos, a conferência de sobreposição aceita horários 
 
 Na Agenda do personal, o salvamento para um aluno com vínculo direto confirma somente o cadastro selecionado. No Chromium a 390 px com Firebase local, o compromisso foi salvo antes da liberação da resposta da lista legada. Uma resposta simulada dessa lista permitiu selecionar e salvar um compromisso para um cadastro legado. Ao remover o vínculo direto em um cadastro fictício com o formulário aberto, o portal pediu outra seleção e preservou as observações.
 
+A lista de alunos percorre as páginas de vínculos diretos e permite usar os resultados confirmados enquanto a consulta continua. No Firebase local, o serviço web obteve 206 vínculos diretos e recebeu alteração no cadastro que fica depois da linha 200. No Chromium a 390 px, Criar treino abriu com esse aluno selecionado enquanto a consulta legada estava retida, sem rolagem lateral. A função de vínculos por código retornou 207 cadastros fictícios, incluindo códigos salvos como número e texto. A publicação da função permanece separada da publicação do portal.
+
 Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite, com contas e dados fictícios. A aplicação usou as regras de Firestore e Storage do repositório.
 
 | Perfil | Fluxo verificado | Resultado |

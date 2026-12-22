@@ -28,6 +28,7 @@ import { clearPersonalStudentsCache, getCachedPersonalStudents } from '../person
 import { clearDashboardCache } from '../dashboardCache';
 import { getAdminDirectoryRole } from '../adminDirectoryRole';
 import { readDirectoryDate } from '../adminOverview';
+import { readFirestorePages } from './firestorePages';
 
 export interface Treino {
   id: string;
@@ -389,13 +390,15 @@ async function getAlunosDoPersonal(uid: string, options?: {
 
     const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
     const professorAccountRef = collection(db, 'professorAccount');
-    const [linkedStudents, legacyStudents, userDoc, personalSnapshot, professorSnapshot] = await Promise.all([
-      getDocs(query(usersRef, where('personalAccountId', '==', uid), limit(200))).then((snapshot) => {
-        snapshot.forEach(addAluno);
-        if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites && alunosMap.size) {
-          options?.onLinkedStudents?.(Array.from(alunosMap.values()));
-        }
-        return snapshot;
+    const [, legacyStudents, userDoc, personalSnapshot, professorSnapshot] = await Promise.all([
+      readFirestorePages(query(usersRef, where('personalAccountId', '==', uid)), 200, {
+        onPage: (page) => {
+          if (page.metadata.hasPendingWrites) {
+            throw Object.assign(new Error('Lista de alunos ainda não sincronizada.'), { code: 'unavailable' });
+          }
+          page.forEach(addAluno);
+          if (page.size) options?.onLinkedStudents?.(Array.from(alunosMap.values()));
+        },
       }),
       listPersonalStudents().catch((error) => {
         console.warn('Falha ao carregar vínculos antigos de alunos:', error);
@@ -455,7 +458,7 @@ async function getAlunosDoPersonal(uid: string, options?: {
     }
 
     const alunos = Array.from(alunosMap.values());
-    const usingFirestoreCache = [linkedStudents, userDoc, personalSnapshot, professorSnapshot]
+    const usingFirestoreCache = [userDoc, personalSnapshot, professorSnapshot]
       .some((snapshot) => snapshot.metadata.fromCache);
     if (usingFirestoreCache) {
       const cached = getCachedPersonalStudents(uid);
@@ -484,10 +487,12 @@ async function listenToAlunosDoPersonal(
 ): Promise<() => void> {
   const db = getFirebaseDb();
 
+  let active = true;
   let isReloading = false;
   let needsReload = false;
 
   const handleError = (error: unknown) => {
+    if (!active) return;
     console.warn('Aviso ao escutar alunos:', error);
     if ((error as { code?: string })?.code === 'permission-denied') {
       clearPersonalStudentsCache();
@@ -497,6 +502,7 @@ async function listenToAlunosDoPersonal(
   };
 
   const reload = async () => {
+    if (!active) return;
     if (isReloading) {
       needsReload = true;
       return;
@@ -504,7 +510,7 @@ async function listenToAlunosDoPersonal(
     isReloading = true;
     try {
       const alunos = await getAlunosDoPersonal(uid, { throwOnError: true });
-      callback(alunos);
+      if (active && !needsReload) callback(alunos);
     } catch (error) {
       handleError(error);
     } finally {
@@ -527,8 +533,11 @@ async function listenToAlunosDoPersonal(
 
   unsubscribers.push(
     onSnapshot(
-      query(usersRef, where('personalAccountId', '==', uid), limit(200)),
-      triggerReload,
+      query(usersRef, where('personalAccountId', '==', uid)),
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) triggerReload();
+      },
       handleError
     )
   );
@@ -568,6 +577,7 @@ async function listenToAlunosDoPersonal(
   }
 
   return () => {
+    active = false;
     unsubscribers.forEach((unsubscribe) => unsubscribe());
   };
 }

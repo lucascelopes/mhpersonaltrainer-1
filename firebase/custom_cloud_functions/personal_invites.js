@@ -226,28 +226,35 @@ async function listPersonalStudents(_data, context) {
     throw new functions.https.HttpsError('permission-denied', 'Esta conta não pode consultar alunos.');
   }
   const code = parseCode(personalIdentity.code);
-  const snapshots = await Promise.all(code.variants.map(value =>
-    db.collection('users').where('codigoPersonal', '==', value).limit(200).get()
-  ));
-  const students = new Map();
-  for (const snapshot of snapshots) for (const item of snapshot.docs) {
-    const data = item.data() || {};
-    if (item.id === uid || enabled(data.admin) || enabled(data.academyAccount) || enabled(data.professorAccount)) continue;
-    if (data.personalAccountId && data.personalAccountId !== uid) continue;
-    if ((data.personalAccount?.id && data.personalAccount.id !== uid) ||
-        (data.personalAccount?.path && data.personalAccount.path !== db.collection('users').doc(uid).path)) continue;
-    students.set(item.id, {
-      id: item.id,
-      uid: item.id,
-      nome: cleanText(data.display_name || data.displayName, 'Aluno'),
-      email: cleanText(data.email, '', 254),
-      photoUrl: typeof data.photo_url === 'string' ? data.photo_url : null,
-      status: enabled(data.acessoSuspenso) ? 'inativo' : 'ativo',
-      treinosConcluidos: Number(data.treinosConcluidos) || 0,
-      personalId: data.personalAccountId || data.personalAccount?.id || null,
-    });
-  }
-  return [...students.values()];
+  const groups = await Promise.all(code.variants.map(async (value) => {
+    const students = [];
+    const pageSize = 200;
+    const base = db.collection('users').where('codigoPersonal', '==', value).limit(pageSize);
+    let page = await base.get();
+    while (true) {
+      for (const item of page.docs) {
+        const data = item.data() || {};
+        if (item.id === uid || enabled(data.admin) || enabled(data.academyAccount) || enabled(data.professorAccount)) continue;
+        if (data.personalAccountId && data.personalAccountId !== uid) continue;
+        if ((data.personalAccount?.id && data.personalAccount.id !== uid) ||
+            (data.personalAccount?.path && data.personalAccount.path !== ownerRef.path)) continue;
+        students.push({
+          id: item.id,
+          uid: item.id,
+          nome: cleanText(data.display_name || data.displayName, 'Aluno'),
+          email: cleanText(data.email, '', 254),
+          photoUrl: typeof data.photo_url === 'string' ? data.photo_url : null,
+          status: enabled(data.acessoSuspenso) ? 'inativo' : 'ativo',
+          treinosConcluidos: Number(data.treinosConcluidos) || 0,
+          personalId: data.personalAccountId || data.personalAccount?.id || null,
+        });
+      }
+      if (page.size < pageSize) break;
+      page = await base.startAfter(page.docs[page.size - 1]).get();
+    }
+    return students;
+  }));
+  return [...new Map(groups.flat().map((student) => [student.id, student])).values()];
 }
 
 async function setPersonalStudentStatus(data, context) {
