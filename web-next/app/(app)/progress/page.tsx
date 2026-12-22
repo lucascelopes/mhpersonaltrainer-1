@@ -17,7 +17,16 @@ import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
 
 const activityTime = (item: UserWorkout) =>
-  (item.lastCompletedAt || item.updatedAt || item.createdAt || item.data)?.getTime() || 0;
+  Math.max(item.lastSessionAt?.getTime() || 0, (item.lastCompletedAt || item.updatedAt || item.createdAt || item.data)?.getTime() || 0);
+
+function lastWorkoutExecution(workout: UserWorkout) {
+  const { lastSessionAt, lastCompletedAt, lastSessionStatus } = workout;
+  if (lastSessionAt && (!lastCompletedAt || lastSessionAt >= lastCompletedAt)) {
+    if (lastSessionStatus === 'partial') return { date: lastSessionAt, label: 'Execução parcial' };
+    if (lastSessionStatus === 'completed') return { date: lastSessionAt, label: 'Concluído' };
+  }
+  return lastCompletedAt ? { date: lastCompletedAt, label: 'Execução registrada' } : null;
+}
 
 function useProgressWorkouts(ownerUid: string, targetUid: string) {
   const snapshot = useCollectionData(['users', targetUid, 'createTreinos']);
@@ -215,12 +224,11 @@ function EvaluationList({
 }
 
 function WorkoutRows({
-  items, targetUid, student, history,
+  items, targetUid, student,
 }: {
   items: UserWorkout[];
   targetUid: string;
   student: boolean;
-  history?: boolean;
 }) {
   return (
     <div className={styles.list}>
@@ -228,9 +236,8 @@ function WorkoutRows({
         <Link className={styles.listItem} key={item.id} href={`/workout/${encodeURIComponent(item.id)}${student ? '' : `?studentId=${encodeURIComponent(targetUid)}`}`}>
           <span>
             <strong>{item.nomeDoTreino}</strong>
-            {history && item.arquivos ? <small>Arquivado</small> : <small>{item.treino.length} exercícios</small>}
+            <small>{item.treino.length} exercícios</small>
           </span>
-          {history && <time className={styles.listMeta} dateTime={item.lastCompletedAt?.toISOString()}>{formatDate(item.lastCompletedAt)}</time>}
         </Link>
       ))}
     </div>
@@ -248,10 +255,11 @@ function ProgressDetails({ ownerUid, targetUid, student = false, admin = false }
   const [showHistory, setShowHistory] = useState(false);
   const workoutQuery = student ? '' : `?studentId=${encodeURIComponent(targetUid)}`;
   const active = records.workouts.filter((item) => !item.arquivos).sort((a, b) => activityTime(b) - activityTime(a));
-  const practiced = records.workouts
-    .filter((item) => Number.isFinite(item.lastCompletedAt?.getTime()))
-    .sort((a, b) => b.lastCompletedAt!.getTime() - a.lastCompletedAt!.getTime());
-  const lastSession = practiced[0]?.lastCompletedAt;
+  const practiced = records.workouts.flatMap((workout) => {
+    const execution = lastWorkoutExecution(workout);
+    return execution ? [{ workout, ...execution }] : [];
+  }).sort((a, b) => b.date.getTime() - a.date.getTime());
+  const lastSession = practiced[0]?.date;
 
   return (
     <>
@@ -272,7 +280,17 @@ function ProgressDetails({ ownerUid, targetUid, student = false, admin = false }
             )}
           </div>
           {practiced.length > 0 ? (
-            <WorkoutRows items={showHistory ? practiced : practiced.slice(0, 5)} targetUid={targetUid} student={student} history />
+            <div className={styles.list}>
+              {(showHistory ? practiced : practiced.slice(0, 5)).map(({ workout, date, label }) => (
+                <Link className={styles.listItem} key={workout.id} href={`/workout/${encodeURIComponent(workout.id)}${workoutQuery}`}>
+                  <span>
+                    <strong>{workout.nomeDoTreino}</strong>
+                    <small>{label}{workout.arquivos ? ' · Arquivado' : ''}</small>
+                  </span>
+                  <time className={styles.listMeta} dateTime={date.toISOString()}>{formatDate(date)}</time>
+                </Link>
+              ))}
+            </div>
           ) : records.historyKnown ? (
             <p className={styles.empty}>Nenhuma execução registrada.</p>
           ) : records.loading && <p className={styles.empty} role="status">Buscando o histórico…</p>}

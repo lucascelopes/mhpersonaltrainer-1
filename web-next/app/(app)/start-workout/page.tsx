@@ -7,7 +7,8 @@ import PageShell from '@/components/PageShell';
 import { useUserScope } from '@/lib/firestoreHooks';
 import { useOwnWorkoutDetail } from '@/lib/hooks/useOwnWorkoutDetail';
 import { useAuth } from '@/lib/auth';
-import { fetchAvailableExercises, fetchUserWorkoutById, refreshUserWorkoutsNow, updateUserWorkout } from '@/lib/services/workouts';
+import { fetchAvailableExercises, fetchUserWorkoutById, recordAssignedWorkoutSession, refreshUserWorkoutsNow } from '@/lib/services/workouts';
+import { workoutExerciseLayout } from '@/lib/workoutSets';
 import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
 import { forgetWorkoutExecution, newWorkoutExecution, readWorkoutExecution, rememberWorkoutExecution, type WorkoutExecution } from '@/lib/workoutExecutionDraft';
 import type { UserWorkout } from '@/lib/types/workout';
@@ -332,8 +333,14 @@ export default function StartWorkoutPage() {
     pendingCompletion.current = workoutScope;
     setCompletion({ scope: workoutScope, status: 'saving' });
     try {
-      const result = await updateUserWorkout(targetUserId, workout.id, { lastCompletedAt: new Date() });
-      if (result.error) throw new Error(result.error);
+      const result = await recordAssignedWorkoutSession(targetUserId, workout.id, isStudent ? {
+        layout: workoutExerciseLayout(workout),
+        completedExercises,
+      } : undefined);
+      if (result.error) {
+        setCompletion({ scope: workoutScope, status: 'error', message: result.error });
+        return;
+      }
       if (executionKey) forgetWorkoutExecution(executionKey);
       setCompletion({ scope: workoutScope, status: 'saved' });
     } catch {

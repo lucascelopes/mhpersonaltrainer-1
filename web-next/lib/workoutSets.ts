@@ -76,6 +76,11 @@ function findNativeExercise(value: unknown, name: string, index: number): Native
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+export function readAssignedWorkoutExerciseIds(workout: Pick<UserWorkout, 'id' | 'treino'>, native: unknown) {
+  return workout.treino.map((name, index) =>
+    findNativeExercise(native, name, index)?.exerciseId || `${workout.id}-${index}`);
+}
+
 export function readAssignedWorkoutSets(workout: CompatibilityFields, web: unknown, native: unknown): WorkoutSet[][] | undefined {
   const webSets = readWorkoutSets(web);
   if (!Array.isArray(native)) return webSets;

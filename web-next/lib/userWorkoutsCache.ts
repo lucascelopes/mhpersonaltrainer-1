@@ -25,6 +25,7 @@ const reviveItems = (items: UserWorkout[]) => items.map((item) => ({
   ...item,
   data: dateOrUndefined(item.data),
   lastCompletedAt: dateOrUndefined(item.lastCompletedAt),
+  lastSessionAt: dateOrUndefined(item.lastSessionAt),
   createdAt: dateOrUndefined(item.createdAt),
   updatedAt: dateOrUndefined(item.updatedAt),
 }));
