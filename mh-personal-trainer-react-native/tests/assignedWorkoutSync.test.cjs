@@ -56,6 +56,7 @@ test('keeps assigned strength and cardio workouts consistent between web and mob
   const apps = [];
   let stop;
   let stopCardio;
+  let stopCardioList;
 
   async function client(account) {
     const web = firebaseApp.initializeApp({ projectId, apiKey: 'local-emulator-key' }, account.uid);
@@ -144,7 +145,9 @@ test('keeps assigned strength and cardio workouts consistent between web and mob
     assert.equal((await studentWorkouts.fetchUserWorkouts(student, true)).data.length, 1);
 
     let aerobicWorkout;
+    let cardioRows;
     let cardioError;
+    let cardioListError;
     stopCardio = studentWorkouts.listenToAerobicWorkout(student, cardio.id, (workout) => {
       aerobicWorkout = workout;
     }, (error) => { cardioError = error; });
@@ -153,24 +156,39 @@ test('keeps assigned strength and cardio workouts consistent between web and mob
       return aerobicWorkout;
     };
 
+    stopCardioList = studentWorkouts.listenToAerobicWorkouts(student, (workouts) => {
+      cardioRows = workouts;
+    }, (error) => { cardioListError = error; });
+    const readCardioList = () => {
+      if (cardioListError) throw cardioListError;
+      return cardioRows;
+    };
+
     await waitForRows(readCardio, (workout) => workout === null);
+    await waitForRows(readCardioList, (workouts) => Array.isArray(workouts) && !workouts.length);
     const cardioRef = firestore.doc(trainerDb, cardio.path);
     await firestore.setDoc(cardioRef, { treinos: ['Bicicleta QA'] });
     const legacy = await waitForRows(readCardio, (workout) => workout?.items[0]?.nome === 'Bicicleta QA');
     assert.equal(legacy.id, cardio.id);
+    const listedLegacy = await waitForRows(readCardioList, (workouts) => workouts?.[0]?.items?.[0]?.nome === 'Bicicleta QA');
+    assert.equal(listedLegacy[0].id, cardio.id);
 
     await firestore.updateDoc(cardioRef, {
       items: [{ nome: 'Bicicleta QA', duracaoMin: 23.5, intensidade: 'Moderada' }],
     });
     const updated = await waitForRows(readCardio, (workout) => workout?.items[0]?.duracaoMin === 23.5);
     assert.equal(updated.items[0].intensidade, 'Moderada');
+    const listedUpdate = await waitForRows(readCardioList, (workouts) => workouts?.[0]?.items?.[0]?.duracaoMin === 23.5);
+    assert.deepEqual(listedUpdate[0].items, updated.items);
     assert.deepEqual((await studentWorkouts.fetchAerobicWorkoutById(student, cardio.id)).data?.items, updated.items);
 
     await cardio.delete();
     await waitForRows(readCardio, (workout) => workout === null);
+    await waitForRows(readCardioList, (workouts) => Array.isArray(workouts) && !workouts.length);
   } finally {
     stop?.();
     stopCardio?.();
+    stopCardioList?.();
     await Promise.all(apps.map((clientApp) => firebaseApp.deleteApp(clientApp)));
     await Promise.all(tracked.map((ref) => ref.delete()));
     await Promise.allSettled(credentials.map(({ uid }) => authAdmin.deleteUser(uid)));

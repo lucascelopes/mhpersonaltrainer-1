@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -14,9 +14,9 @@ import { useTheme } from '../../src/hooks/useTheme';
 import { useResponsive } from '../../src/hooks/useResponsive';
 import { useAuthStore } from '../../src/store/authStore';
 import { firestoreService, Aluno } from '../../src/services/firestoreService';
-import { fetchAerobicWorkouts } from '../../src/services/workouts';
+import { useAerobicWorkoutList } from '../../src/hooks/useAerobicWorkoutList';
 import { AerobicWorkout } from '../../src/types/workout';
-import { SearchableSelect } from '../../src/components/common';
+import { Button, SearchableSelect } from '../../src/components/common';
 
 export default function AerobicoScreen() {
   const { colors, spacing, borderRadius, typography } = useTheme();
@@ -24,12 +24,13 @@ export default function AerobicoScreen() {
   const { role, user } = useAuthStore();
   const [students, setStudents] = useState<Aluno[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const [workouts, setWorkouts] = useState<AerobicWorkout[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-
   const isPersonal = role === 'personal' || role === 'professor';
   const targetUserId = isPersonal ? selectedStudentId : user?.uid;
+  const { workouts, loading, refreshing, error, retry } = useAerobicWorkoutList(user?.uid, targetUserId);
+  const emptyMessage = !targetUserId ? 'Selecione um aluno para ver as rotinas.'
+    : error === 'access' ? 'Você não tem acesso às rotinas de cárdio.'
+    : error ? 'Não foi possível consultar as rotinas de cárdio.'
+    : loading || refreshing ? 'Buscando rotinas…' : 'Nenhum treino aeróbico encontrado';
   const studentOptions = students.map((student) => ({
     id: student.id,
     label: student.nome,
@@ -47,37 +48,6 @@ export default function AerobicoScreen() {
     };
     loadStudents();
   }, [isPersonal, user?.uid, selectedStudentId]);
-
-  const loadWorkouts = useCallback(
-    async (mode: 'initial' | 'refresh' | 'silent' = 'silent') => {
-      if (!targetUserId) {
-        setWorkouts([]);
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-      if (mode === 'initial') {
-        setLoading(true);
-      } else if (mode === 'refresh') {
-        setRefreshing(true);
-      }
-      try {
-        const result = await fetchAerobicWorkouts(targetUserId);
-        setWorkouts(result.data || []);
-      } finally {
-        if (mode === 'initial') {
-          setLoading(false);
-        } else if (mode === 'refresh') {
-          setRefreshing(false);
-        }
-      }
-    },
-    [targetUserId]
-  );
-
-  useEffect(() => {
-    loadWorkouts('initial');
-  }, [loadWorkouts]);
 
   const renderCard = ({ item }: { item: AerobicWorkout }) => {
     const treinos = item.treinos?.length
@@ -150,6 +120,7 @@ export default function AerobicoScreen() {
           </Text>
           {isPersonal && (
             <TouchableOpacity
+              accessibilityLabel="Criar rotina de cárdio"
               style={[styles.addButton, { backgroundColor: colors.primary, borderRadius: borderRadius.full }]}
               onPress={() => router.push(`/workout/aerobico-create?studentId=${selectedStudentId ?? ''}`)}
             >
@@ -176,7 +147,15 @@ export default function AerobicoScreen() {
           keyExtractor={(item) => item.id}
           contentContainerStyle={[styles.listContent, { padding }]}
           refreshing={refreshing}
-          onRefresh={() => loadWorkouts('refresh')}
+          onRefresh={targetUserId ? retry : undefined}
+          ListHeaderComponent={error === 'unavailable' && workouts.length > 0 ? (
+            <View style={{ gap: spacing.sm, marginBottom: spacing.md }}>
+              <Text accessibilityRole="alert" style={[{ color: colors.secondaryText }, typography.bodySmall]}>
+                Não foi possível atualizar o cárdio. Exibindo as últimas rotinas disponíveis.
+              </Text>
+              <Button title="Tentar novamente" onPress={retry} variant="outline" />
+            </View>
+          ) : null}
           ListEmptyComponent={
             <View style={[styles.emptyContainer, { paddingVertical: spacing['4xl'] }]}>
               <Ionicons name="bicycle-outline" size={64} color={colors.secondaryText} />
@@ -186,8 +165,9 @@ export default function AerobicoScreen() {
                   typography.bodyLarge,
                 ]}
               >
-                {loading ? 'Carregando treinos...' : 'Nenhum treino aeróbico encontrado'}
+                {emptyMessage}
               </Text>
+              {error === 'unavailable' && <Button title="Tentar novamente" onPress={retry} variant="outline" />}
             </View>
           }
         />

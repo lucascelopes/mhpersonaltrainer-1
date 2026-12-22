@@ -567,34 +567,31 @@ const normalizeAerobicItems = (data: any): AerobicWorkoutItem[] => {
 };
 
 
-export async function fetchAerobicWorkouts(
-  userId: string
-): Promise<QueryResult<AerobicWorkout[]>> {
+export async function fetchAerobicWorkouts(userId: string): Promise<QueryResult<AerobicWorkout[]>> {
   try {
-    const ref = collection(db, 'users', userId, 'treinoaerobico');
-    const snapshot = await getDocs(ref);
-    const workouts: AerobicWorkout[] = snapshot.docs.map(doc => {
-      const data = doc.data();
-      const items = normalizeAerobicItems(data);
-      return {
-        id: doc.id,
-        items,
-        treinos: items.map((item) => item.nome),
-        treino: data.treino || items[0]?.nome || undefined,
-        aquecimento: data.aquecimento,
-        voltaacalma: data.voltaacalma,
-        observacoes: data.observacoes,
-        data: coerceDate(data.data),
-        createdAt: data.createdAt?.toDate?.(),
-        updatedAt: data.updatedAt?.toDate?.(),
-      };
-    });
-    return { data: workouts, error: null };
+    const snapshot = await getDocs(collection(db, 'users', userId, 'treinoaerobico'));
+    return { data: snapshot.docs.map((entry) => mapAerobicWorkout(entry.id, entry.data())), error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }
 }
 
+export function listenToAerobicWorkouts(
+  userId: string,
+  onWorkouts: (workouts: AerobicWorkout[]) => void,
+  onError: (error: Error) => void,
+) {
+  return onSnapshot(
+    collection(db, 'users', userId, 'treinoaerobico'),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+        onWorkouts(snapshot.docs.map((entry) => mapAerobicWorkout(entry.id, entry.data())));
+      }
+    },
+    onError,
+  );
+}
 
 export async function createAerobicWorkout(
   userId: string,
@@ -644,13 +641,13 @@ export async function fetchAerobicWorkoutById(
     if (!snapshot.exists()) {
       return { data: null, error: 'Treino aeróbico não encontrado.' };
     }
-    return { data: mapAerobicWorkoutDetail(snapshot.id, snapshot.data()), error: null };
+    return { data: mapAerobicWorkout(snapshot.id, snapshot.data()), error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
   }
 }
 
-function mapAerobicWorkoutDetail(id: string, data: DocumentData): AerobicWorkout {
+function mapAerobicWorkout(id: string, data: DocumentData): AerobicWorkout {
   const items = normalizeAerobicItems(data);
   const treinos = items.map((item) => item.nome);
   return {
@@ -678,7 +675,7 @@ export function listenToAerobicWorkout(
     { includeMetadataChanges: true },
     (snapshot) => {
       if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
-        onWorkout(snapshot.exists() ? mapAerobicWorkoutDetail(snapshot.id, snapshot.data()) : null);
+        onWorkout(snapshot.exists() ? mapAerobicWorkout(snapshot.id, snapshot.data()) : null);
       }
     },
     onError,
