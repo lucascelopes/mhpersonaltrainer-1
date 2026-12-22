@@ -85,7 +85,10 @@ async function ensureAdmin(context) {
   }
   const data = userSnap.data() || {};
   const email = String(data.email || "").trim().toLowerCase();
-  const isAdmin = data.admin === true || email.endsWith(`@${EMAIL_DOMAIN}`);
+  const authEmail = String(context.auth.token?.email || "").trim().toLowerCase();
+  const isVerifiedStaff = context.auth.token?.email_verified === true &&
+    authEmail === email && authEmail.endsWith(`@${EMAIL_DOMAIN}`);
+  const isAdmin = data.admin === true || isVerifiedStaff;
   if (!isAdmin) {
     throw new functions.https.HttpsError("permission-denied", "Admin access required.");
   }
