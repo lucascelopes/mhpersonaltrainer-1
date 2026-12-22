@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import Constants from 'expo-constants';
+import { appVersionLabel } from '@utils/appVersion';
 import { Avatar } from '../../src/components/common';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAuthStore } from '../../src/store/authStore';
@@ -271,11 +271,11 @@ export default function SettingsScreen() {
               </View>
               <View style={styles.settingText}>
                 <Text style={[typography.titleSmall, { color: colors.primaryText }]}>
-                  Versao
+                  Versão
                 </Text>
                 <Text style={[typography.bodySmall, { color: colors.secondaryText }]}
                 >
-                  {Constants.expoConfig?.version || '1.0.0'}
+                  {appVersionLabel || 'Indisponível'}
                 </Text>
               </View>
             </View>

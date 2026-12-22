@@ -1,6 +1,7 @@
 ﻿import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { showAlert } from '@utils/alert';
+import { appVersionLabel } from '@utils/appVersion';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -241,9 +242,11 @@ export default function ProfileScreen() {
         </TouchableOpacity>
 
         <View style={styles.footerInfo}>
-          <Text style={[styles.version, { color: colors.textMuted }]}>
-            Versao 8.9.42+111
-          </Text>
+          {appVersionLabel && (
+            <Text style={[styles.version, { color: colors.textMuted }]}>
+              Versão {appVersionLabel}
+            </Text>
+          )}
           <Text style={[styles.version, { color: colors.textMuted }]}>
             Desenvolvido por Nagazaki Software
           </Text>

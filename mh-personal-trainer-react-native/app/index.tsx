@@ -5,12 +5,12 @@ import { router } from 'expo-router';
 import { useAuthStore } from '../src/store/authStore';
 import { Loading } from '../src/components/common';
 import { useTheme } from '../src/hooks/useTheme';
+import { appVersionLabel } from '../src/utils/appVersion';
 
 export default function SplashScreen() {
   const { isAuthenticated, isLoading } = useAuthStore();
   const hasNavigated = useRef(false);
   const { colors, typography, spacing, isDark } = useTheme();
-  const versionLabel = '8.9.42+111';
 
   useEffect(() => {
     const navigate = () => {
@@ -61,9 +61,11 @@ export default function SplashScreen() {
       </View>
       <Loading size="large" />
       <View style={[styles.footer, { bottom: spacing['3xl'] }]}>
-        <Text style={[styles.version, { color: colors.secondaryText }, typography.labelMedium]}>
-          {versionLabel}
-        </Text>
+        {appVersionLabel && (
+          <Text style={[styles.version, { color: colors.secondaryText }, typography.labelMedium]}>
+            {appVersionLabel}
+          </Text>
+        )}
         <Text style={[styles.version, { color: colors.secondaryText }, typography.labelSmall]}>
           Desenvolvido por Nagazaki Software
         </Text>

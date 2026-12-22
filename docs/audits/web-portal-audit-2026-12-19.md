@@ -1,5 +1,11 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Publicação mais recente do portal oficial em 22/12/2026
+
+O [domínio oficial](https://mhpersonaltrainer.com.br) e o [canal de prévia](https://profissions-2746d--mh-revisao-web-3mgp8r01.web.app) foram verificados na versão `d03c306bb9e86cd0`, gerada a partir de `824df1c5ccb9106a207c66d811d21a43143827ee`. O Next.js gerou 110 páginas, e os dois endereços serviram 11 respostas HTML e 61 arquivos JavaScript e CSS idênticos à exportação. O pacote inclui a recuperação da ficha e dos treinos ao voltar para a aba. A criação de compromissos usa o fluxo compatível com o Firebase publicado. A confirmação com as contas dos prints continua pendente.
+
+No Chromium, a 390 e 1280 px, as telas de entrada geral e de aluno couberam na largura do navegador. As visitas sem sessão a Treinos e Ficha do aluno redirecionaram para a entrada e preservaram o destino solicitado.
+
 ## Exportação para o Firebase atualmente publicado
 
 Para reproduzir a criação de compromissos já servida pelo Hosting, defina `NEXT_PUBLIC_WEB_BOOKING_MODE=legacy` ao gerar a exportação. O formulário consulta a agenda acessível de cada perfil antes de gravar. A compilação padrão usa a reserva transacional. Essa opção depende de `bookWebAppointment` e dos dois índices compostos da Agenda. A indisponibilidade da função nunca aciona uma gravação direta na mesma tentativa.
