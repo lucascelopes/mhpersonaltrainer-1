@@ -395,6 +395,8 @@ A revisão [`51714f54`](https://github.com/lucascelopes/mhpersonaltrainer-1/comm
 
 A compilação estática de Hosting gerou 109 páginas após o ajuste dos atalhos `/chat/ai`, `/documents/aluno`, `/financeiro/subscription` e `/settings/notifications`. O resultado inclui o catálogo e a ficha de exercício usada pelo rewrite do Hosting. O export mais recente gerou 110 páginas e incluiu `/workout/templates`.
 
+Em Criar treino, cada destinatário do rascunho tem um identificador de gravação que sobrevive à recarga da aba. Se o Firebase gravar o treino e o formulário perder a resposta, repetir o envio ao mesmo destinatário abre o registro original e preserva suas séries. No Firestore local, a simulação perdeu a confirmação após a gravação e recuperou um único treino para o aluno vinculado. O mesmo teste cobriu duas retomadas simultâneas, criação pelo aluno e pelo administrador e recusa de gravação pelo personal sem vínculo. A rotina geral usa o fluxo anterior.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local
