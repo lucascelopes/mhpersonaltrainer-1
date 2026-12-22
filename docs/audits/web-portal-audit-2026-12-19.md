@@ -35,6 +35,8 @@ No Firebase local, contas fictícias passaram pelos três endpoints e pelo webho
 
 #### Conferência da exportação antes de publicar
 
+O portal passou a oferecer **Ir para o conteúdo** no primeiro foco do teclado. O Chromium confirmou para aluno, personal e administrador, a 390 e 1280 px, que o primeiro Tab mostra o atalho, Enter move o foco para a área principal e o Tab seguinte alcança um controle do conteúdo. No cabeçalho desktop do personal, o caminho da página passou a ser identificado como navegação. O teste encontrou 72 px de rolagem lateral no resumo administrativo a 1280 px, causada por um elemento decorativo com deslocamento negativo. Após o ajuste, a página coube nas duas larguras. A exportação gerou 110 páginas e a verificação de Hosting conferiu cinco casos de redirecionamento, 31 respostas HTML e dez arquivos de navegação do Next.js.
+
 Execute a partir da raiz do repositório, com a configuração pública do projeto e o Firebase CLI instalado.
 
 ```powershell
