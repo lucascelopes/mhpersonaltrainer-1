@@ -7,6 +7,7 @@ const { getConfigValue } = require("./runtime_config");
 const OPENROUTER_API_URL =
   process.env.OPENROUTER_API_URL || "https://openrouter.ai/api/v1";
 const OPENROUTER_API_KEY =
+  process.env.MH_OPENROUTER_API_KEY ||
   process.env.OPENROUTER_API_KEY ||
   process.env.OPENAI_API_KEY ||
   getConfigValue(["openrouter", "key"], "") ||
@@ -224,7 +225,7 @@ function sendAiAccessError(res, err) {
 function openRouterHeaders() {
   if (!OPENROUTER_API_KEY) {
     throw new Error(
-      "OpenRouter API key not configured. Set OPENROUTER_API_KEY or functions.config().openrouter.key",
+      "OpenRouter API key not configured.",
     );
   }
   return {
@@ -269,7 +270,8 @@ async function openRouterChatCompletions({
   return data;
 }
 
-exports.webAssistantReply = functions.region("southamerica-east1").https.onCall(async (data, context) => {
+const webAssistantRuntime = functions.runWith({ secrets: ["MH_OPENROUTER_API_KEY"] });
+exports.webAssistantReply = webAssistantRuntime.region("southamerica-east1").https.onCall(async (data, context) => {
   const uid = context.auth?.uid;
   if (!uid) throw new functions.https.HttpsError("unauthenticated", "Entre na sua conta para usar o assistente.");
   const prompt = typeof data?.prompt === "string" ? data.prompt.trim() : "";
