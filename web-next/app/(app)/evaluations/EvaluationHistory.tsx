@@ -254,6 +254,7 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
       description={focus ? 'Acompanhe os registros do aluno selecionado.' : 'Acompanhe o histórico e os resultados dos alunos.'}
       breadcrumbs={[
         ...(adminTarget ? [adminStudentBreadcrumb(adminTarget)] : []),
+        ...(isPersonal && selectedStudent ? [{ label: 'Ficha do aluno', href: `/students/${encodeURIComponent(selectedStudent.id)}` }] : []),
         ...(focus ? [{ label: 'Avaliações', href: scopedUrl('/evaluations') }] : []),
       ]}
     >

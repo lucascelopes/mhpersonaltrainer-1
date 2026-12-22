@@ -243,11 +243,14 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   const ownerUid = user?.uid || '';
   const sourceType = searchParams.get('origem');
   const historyType = isEvaluationType(sourceType) ? sourceType : null;
+  const fromProgress = sourceType === 'progresso';
   const historyFilter = searchParams.get('tipo');
   const returnQuery = new URLSearchParams();
   if (validScope && !isStudent) returnQuery.set('studentId', scopedUserId);
-  if (!historyType && isEvaluationType(historyFilter)) returnQuery.set('tipo', historyFilter);
-  const backUrl = `/evaluations${historyType ? `/${historyType}` : ''}${returnQuery.size ? `?${returnQuery}` : ''}`;
+  if (!fromProgress && !historyType && isEvaluationType(historyFilter)) returnQuery.set('tipo', historyFilter);
+  const backPath = fromProgress ? '/progress' : `/evaluations${historyType ? `/${historyType}` : ''}`;
+  const backUrl = backPath + (returnQuery.size ? `?${returnQuery}` : '');
+  const backLabel = fromProgress ? 'Voltar ao progresso' : 'Voltar às avaliações';
 
   const [result, setResult] = useState<EvaluationResult | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -626,7 +629,7 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
     return (
       <section className={`student-evaluation-detail ${mobileStyles.evaluationContent}`}>
         <header className="student-eval-detail-header">
-          <Link href={backUrl} className="student-workout-back" aria-label="Voltar às avaliações">
+          <Link href={backUrl} className="student-workout-back" aria-label={backLabel}>
             <IconArrowLeft />
           </Link>
           <div className="student-eval-detail-title">
@@ -645,7 +648,7 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
         ) : !evaluation ? (
           <div className="student-empty-state">
             <Link href={backUrl} className="student-inline-button">
-              Voltar às avaliações
+              {backLabel}
             </Link>
           </div>
         ) : (
@@ -659,7 +662,7 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
     <PageShell
       title={loading ? 'Avaliação' : evaluation ? `Avaliação ${typeLabel}` : 'Avaliação'}
       description="Detalhes da avaliação e indicadores do aluno."
-      breadcrumbs={[{ label: 'Avaliações', href: backUrl }]}
+      breadcrumbs={[{ label: fromProgress ? 'Progresso' : 'Avaliações', href: backUrl }]}
     >
       {updateNotice}
       {loading ? (

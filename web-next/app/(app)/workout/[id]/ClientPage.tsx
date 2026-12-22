@@ -213,15 +213,17 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       requestedStudentId={requestedStudentId}
       scopedUserId={scopedUserId}
       userId={userId}
+      fromProgress={searchParams.get('origem') === 'progresso'}
     />
   );
 }
 
-function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: {
+function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId, fromProgress }: {
   workoutId: string;
   requestedStudentId: string;
   scopedUserId: string;
   userId: string;
+  fromProgress: boolean;
 }) {
   const { user, role, isLoading: authLoading } = useAuth();
   const router = useRouter();
@@ -576,10 +578,15 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
   const canArchive = source === 'user' && verifiedAssignment === assignmentScope && Boolean(targetUserId) &&
     (isPersonal || role === 'admin');
   const explicitAdminScope = role === 'admin' && Boolean(requestedStudentId);
-  const listQuery = source === 'user' && (isPersonal || explicitAdminScope) && targetUserId
+  const listQuery = (source === 'user' || requestedStudentId) && (isPersonal || explicitAdminScope) && targetUserId
     ? `?studentId=${encodeURIComponent(targetUserId)}` : '';
   const archiveHref = '/workout/archived' + listQuery;
   const workoutsHref = '/workouts' + listQuery;
+  const progressHref = '/progress' + listQuery;
+  const returnFromStudentWorkout = () => {
+    if (fromProgress) router.push(progressHref);
+    else router.back();
+  };
   const archived = workout?.arquivos === true;
 
   const toggleArchived = async () => {
@@ -1375,7 +1382,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
         ? await deleteUserWorkout(scopedUserId, workout.id)
         : await deleteWorkout(workout.id);
       if (result.error) throw new Error(result.error);
-      if (currentPage.current) router.push(workoutsHref);
+      if (currentPage.current) router.push(fromProgress ? progressHref : workoutsHref);
     } catch {
       setError('Não foi possível excluir o treino. Tente novamente.');
     } finally {
@@ -1438,7 +1445,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
             {studentSnapshot.error && !studentAccessDenied && (
               <button type="button" className="student-workout-back-btn" onClick={studentSnapshot.refresh}>Tentar novamente</button>
             )}
-            <button type="button" className="student-workout-back-btn" style={{ minHeight: 48 }} onClick={() => router.back()}>
+            <button type="button" className="student-workout-back-btn" style={{ minHeight: 48 }} onClick={returnFromStudentWorkout}>
               <IconArrowLeft />
               Voltar
             </button>
@@ -1454,8 +1461,8 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
             type="button"
             className="student-workout-back"
             style={{ minWidth: 48, minHeight: 48 }}
-            onClick={() => router.back()}
-            aria-label="Voltar para treinos"
+            onClick={returnFromStudentWorkout}
+            aria-label={fromProgress ? 'Voltar ao progresso' : 'Voltar para treinos'}
           >
             <IconArrowLeft />
           </button>
@@ -1587,7 +1594,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     <PageShell
       title={title}
       description="Resumo de exercicios, series e progresso."
-      breadcrumbs={[{ label: 'Treinos', href: workoutsHref }]}
+      breadcrumbs={[fromProgress ? { label: 'Progresso', href: progressHref } : { label: 'Treinos', href: workoutsHref }]}
     >
       {!explicitAdminScope && <UserScopePicker />}
       {workout && (canEdit || canArchive) && (
