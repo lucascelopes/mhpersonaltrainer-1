@@ -102,6 +102,12 @@ function StudentProfile({ studentId }: { studentId: string }) {
   const studentQuery = `studentId=${encodeURIComponent(studentId)}`;
   const statusLabel = status === 'ativo' ? 'Acesso ativo' : 'Acesso suspenso';
 
+  useEffect(() => {
+    if (!error || accessDenied) return;
+    window.addEventListener('online', refresh);
+    return () => window.removeEventListener('online', refresh);
+  }, [error, accessDenied, refresh]);
+
   const handleOpenChat = async () => {
     if (!user?.uid || !data) return;
     if (typeof window !== 'undefined') {
@@ -244,18 +250,29 @@ function StudentProfile({ studentId }: { studentId: string }) {
     <PageShell title="Ficha do aluno" breadcrumbs={[{ label: 'Alunos', href: '/students' }]}>
       {loading && <p className="subtle" role="status">Abrindo ficha…</p>}
       {!loading && !data && (
-        <div className="card">
+        <section className={`card ${styles.unavailable}`}>
+          <h2>{!online ? 'Você está sem conexão' : accessDenied ? 'Ficha sem acesso' : error ? 'Não foi possível abrir a ficha' : 'Aluno não encontrado'}</h2>
           <p className="subtle" role={error ? 'alert' : 'status'}>
-            {!online ? 'Conecte-se à internet para abrir esta ficha.' : accessDenied ? 'Sua conta não tem acesso a esta ficha.' : error ? 'Não foi possível abrir a ficha.' : 'Aluno não encontrado.'}
+            {!online
+              ? 'A ficha será consultada quando a conexão voltar.'
+              : accessDenied && isPersonal
+                ? 'Se o aluno aparece pelo código antigo, envie seu convite para que ele confirme o vínculo na própria conta.'
+                : accessDenied
+                  ? 'Sua conta não tem acesso a esta ficha.'
+                  : error
+                    ? 'Tente consultar a ficha novamente ou volte para a lista de alunos.'
+                    : 'Abra a lista de alunos para conferir o cadastro.'}
           </p>
-          {online && accessDenied && isPersonal && (
-            <>
-              <p>Se o aluno só aparece pelo código antigo, compartilhe seu convite e peça que ele confirme o vínculo na própria conta.</p>
-              <Link className="button secondary" href="/students#convite">Abrir convite em Alunos</Link>
-            </>
-          )}
-          {error && online && !accessDenied && <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>}
-        </div>
+          <div className={styles.recoveryActions}>
+            {online && error && !accessDenied && (
+              <button type="button" className="button primary" onClick={refresh}>Tentar novamente</button>
+            )}
+            {online && accessDenied && isPersonal && (
+              <Link className="button primary" href="/students#convite">Abrir convite</Link>
+            )}
+            <Link className="button secondary" href="/students">Voltar para Alunos</Link>
+          </div>
+        </section>
       )}
       {!loading && data && (
         <div className={`student-profile ${styles.profile}`}>

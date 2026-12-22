@@ -19,6 +19,26 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.unavailable {
+  display: grid;
+  gap: 12px;
+}
+
+.unavailable h2,
+.unavailable p {
+  margin: 0;
+}
+
+.recoveryActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.recoveryActions :is(a, button) {
+  min-height: 44px;
+}
+
 .notice {
   display: flex;
   align-items: center;

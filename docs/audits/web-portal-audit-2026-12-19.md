@@ -508,3 +508,5 @@ node ./node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3107
 ```
 
 Use contas fictícias e vincule um aluno ao personal antes de repetir os testes. A configuração de QA só conecta os serviços locais no navegador em desenvolvimento, com a variável de ambiente ativa e o ID de projeto demo especificado acima.
+
+No Início do personal, os treinos recentes voltaram a sincronizar em segundo plano ao reconectar. No Chromium a 390 px com Firebase local, um treino novo apareceu na mesma aba, a lista permaneceu visível durante uma queda de rede, e a alteração feita durante a queda apareceu ao reconectar. Arquivar o treino retirou o cartão. A ficha vinculada manteve os dados já consultados durante a queda e ganhou um caminho de volta à lista nos estados de falha. O Início de aluno e a entrada administrativa foram conferidos com contas fictícias.

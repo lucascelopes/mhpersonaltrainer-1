@@ -5,7 +5,7 @@ import Link from 'next/link';
 import PersonalHomeOverview from '@/components/personal/PersonalHomeOverview';
 import DataTable from '@/components/data/DataTable';
 import { useAuth } from '@/lib/auth';
-import { formatDate } from '@/lib/firestoreHooks';
+import { formatDate, useBrowserConnection } from '@/lib/firestoreHooks';
 import { useAdminDashboardData } from '@/lib/hooks/useAdminDashboardData';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from '@/lib/services/ai';
@@ -13,7 +13,8 @@ import { fetchEvaluationsForStudents, getEvaluationStatusLabel, getEvaluationTyp
 import { formatStudentAccess } from '@/lib/studentActivity';
 import { firestoreService, type PersonalAccount, type Treino } from '@/lib/services/firestoreService';
 import { getPendingPersonalInviteHref } from '@/lib/services/personalInvite';
-import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
+import { listenToUserWorkouts } from '@/lib/services/workouts';
+import { subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { EvaluationType, PhysicalEvaluation, PersonalizedEvaluation } from '@/lib/types/evaluation';
 import { getCachedDashboard, rememberDashboard, type RecentWorkoutSummary, type UpcomingEvaluationSummary } from '@/lib/dashboardCache';
 
@@ -160,6 +161,7 @@ export default function DashboardPage() {
   const [recentWorkouts, setRecentWorkouts] = useState<RecentWorkoutSummary[]>(() => initialPersonalDashboard?.recentWorkouts || []);
   const [recentWorkoutsStatus, setRecentWorkoutsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [recentWorkoutsAttempt, setRecentWorkoutsAttempt] = useState(0);
+  const online = useBrowserConnection();
   const [workoutAccessIssue, setWorkoutAccessIssue] = useState(false);
   const [evolutionInsights, setEvolutionInsights] = useState<StudentEvolutionInsights | null>(null);
   const [evolutionLoading, setEvolutionLoading] = useState(false);
@@ -276,40 +278,67 @@ export default function DashboardPage() {
     if (!user?.uid || !dashboard.hasLoadedOnce) return;
 
     const uid = user.uid;
-    let active = true;
-    const loadWorkouts = async () => {
-      setRecentWorkoutsStatus('loading');
-      const candidates = recentWorkoutStudents;
-      const results = await Promise.all(
-        candidates.map((aluno) => refreshUserWorkoutsNow(aluno.id))
-      );
-      if (!active) return;
+    const cached = getCachedDashboard(uid, role)?.recentWorkouts || [];
+    const itemsByStudent = new Map(recentWorkoutStudents.map(({ id }) => [
+      id, cached.filter((workout) => workout.alunoId === id),
+    ]));
+    const pending = new Set(itemsByStudent.keys());
+    const unavailable = new Set<string>();
+    const denied = new Set<string>();
+    const publish = () => {
+      const recent = [...itemsByStudent.values()].flat().sort(byWorkoutDate).slice(0, 6);
+      setRecentWorkouts(recent);
+      setWorkoutAccessIssue(denied.size > 0);
+      setRecentWorkoutsStatus(pending.size ? 'loading' : unavailable.size ? 'error' : 'ready');
       const current = getCachedDashboard(uid, role);
-      const items = results.flatMap((result, index): RecentWorkoutSummary[] => {
-        const aluno = candidates[index];
-        if (result.accessDenied) return [];
-        if (!result.data) return current?.recentWorkouts?.filter((workout) => workout.alunoId === aluno.id) || [];
-        return result.data.map((workout) => ({
+      if (current) rememberDashboard(uid, role, { ...current, recentWorkouts: recent });
+    };
+    publish();
+
+    const cleanups = recentWorkoutStudents.map((aluno) => {
+      const onFailure = (accessDenied: boolean) => {
+        pending.delete(aluno.id);
+        if (accessDenied) {
+          itemsByStudent.delete(aluno.id);
+          unavailable.delete(aluno.id);
+          denied.add(aluno.id);
+        } else {
+          unavailable.add(aluno.id);
+        }
+        publish();
+      };
+      const unsubscribe = subscribeUserWorkouts(uid, aluno.id, false, (items, accessDenied) => {
+        if (accessDenied) {
+          onFailure(true);
+          return;
+        }
+        pending.delete(aluno.id);
+        unavailable.delete(aluno.id);
+        denied.delete(aluno.id);
+        itemsByStudent.set(aluno.id, items.map((workout) => ({
           id: JSON.stringify([aluno.id, workout.id]),
           workoutId: workout.id,
           alunoId: aluno.id,
           alunoNome: aluno.nome,
           treino: workout.nomeDoTreino || 'Treino',
           updatedAt: workout.updatedAt || workout.createdAt || workout.data,
-        }));
+        })));
+        publish();
       });
+      const stop = listenToUserWorkouts(uid, aluno.id, false, onFailure);
+      return () => {
+        stop();
+        unsubscribe();
+      };
+    });
 
-      const recent = items.sort(byWorkoutDate).slice(0, 6);
-      setRecentWorkouts(recent);
-      setWorkoutAccessIssue(results.some((result) => result.accessDenied));
-      setRecentWorkoutsStatus(results.some((result) => !result.data && !result.accessDenied) ? 'error' : 'ready');
-      if (current) rememberDashboard(uid, role, { ...current, recentWorkouts: recent });
+    const reconnect = () => {
+      if (unavailable.size) setRecentWorkoutsAttempt((attempt) => attempt + 1);
     };
-
-    loadWorkouts();
-
+    window.addEventListener('online', reconnect);
     return () => {
-      active = false;
+      window.removeEventListener('online', reconnect);
+      cleanups.forEach((stop) => stop());
     };
   }, [role, user?.uid, recentWorkoutStudents, dashboard.hasLoadedOnce, recentWorkoutsAttempt]);
 
@@ -506,7 +535,7 @@ export default function DashboardPage() {
     const firstName = user?.displayName?.trim().split(/\s+/)[0] || 'Personal';
     const previewStudentIds = new Set(recentWorkoutStudents.map((aluno) => aluno.id));
     const visibleRecentWorkouts = recentWorkouts.filter((workout) => previewStudentIds.has(workout.alunoId));
-    const recentWorkoutsUnavailable = recentWorkoutsStatus === 'error';
+    const recentWorkoutsUnavailable = !online || recentWorkoutsStatus === 'error';
     const hasMoreStudents = workoutStudents.length > recentWorkoutStudentLimit;
     const hasPendingStudentLinks = workoutStudents.length < dashboard.alunos.length;
     const inviteMessage = `E ai, tudo certo? Quero te convidar a usar o MH Personal Trainer para treinar comigo. Use meu codigo ${personalCode} ao criar sua conta.`;
@@ -546,13 +575,21 @@ export default function DashboardPage() {
             </p>
           )}
           {recentWorkoutsUnavailable && (
-            <div className="personal-empty">
+            <div className="personal-workout-sync">
               <p role="status">
-                {visibleRecentWorkouts.length ? 'Alguns treinos podem estar desatualizados.' : 'Não foi possível consultar os treinos recentes.'}
+                {!online
+                  ? visibleRecentWorkouts.length
+                    ? 'Sem conexão. Exibindo os últimos treinos disponíveis.'
+                    : 'Reconecte-se para consultar os treinos recentes.'
+                  : visibleRecentWorkouts.length
+                    ? 'Não foi possível atualizar todos os treinos.'
+                    : 'Não foi possível consultar os treinos recentes.'}
               </p>
-              <button type="button" className="button secondary sm" onClick={() => {
-                setRecentWorkoutsAttempt((attempt) => attempt + 1);
-              }}>Tentar novamente</button>
+              {online && (
+                <button type="button" className="button secondary sm" onClick={() => {
+                  setRecentWorkoutsAttempt((attempt) => attempt + 1);
+                }}>Atualizar treinos</button>
+              )}
             </div>
           )}
           {visibleRecentWorkouts.length ? (
