@@ -6,6 +6,7 @@ import PersonalHomeOverview from '@/components/personal/PersonalHomeOverview';
 import DataTable from '@/components/data/DataTable';
 import { useAuth } from '@/lib/auth';
 import { formatDate, useBrowserConnection } from '@/lib/firestoreHooks';
+import { workoutStatusOn } from '@/lib/workoutExecution';
 import { useAdminDashboardData } from '@/lib/hooks/useAdminDashboardData';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from '@/lib/services/ai';
@@ -54,16 +55,6 @@ const isTreinoDoDia = (treino: Treino, todayKey: string) => {
     if (todayKey === 'sexta' && normalized.includes('sex')) return true;
     return false;
   });
-};
-
-const isTreinoConcluidoHoje = (treino: Treino, today: Date) => {
-  const completed = toDate(treino?.lastCompletedAt);
-  if (!completed) return false;
-  return (
-    completed.getFullYear() === today.getFullYear() &&
-    completed.getMonth() === today.getMonth() &&
-    completed.getDate() === today.getDate()
-  );
 };
 
 const formatUpcomingDate = (date: Date) => {
@@ -825,9 +816,10 @@ export default function DashboardPage() {
     const today = new Date();
     const todayKey = getWeekdayKey(today);
     const treinosDoDia = dashboard.treinos.filter((treino) => isTreinoDoDia(treino, todayKey));
-    const treinoPrincipal = treinosDoDia.find((treino) => !isTreinoConcluidoHoje(treino, today))
+    const treinoPrincipal = treinosDoDia.find((treino) => workoutStatusOn(treino, today) !== 'completed')
       || treinosDoDia[0] || dashboard.treinos[0] || null;
-    const treinoConcluidoHoje = treinoPrincipal ? isTreinoConcluidoHoje(treinoPrincipal, today) : false;
+    const statusTreinoPrincipal = treinoPrincipal ? workoutStatusOn(treinoPrincipal, today) : null;
+    const treinoConcluidoHoje = statusTreinoPrincipal === 'completed';
     const outrosTreinos = dashboard.treinos.filter((treino) => treino.id !== treinoPrincipal?.id).slice(0, 3);
     const functionTiles = [
       {
@@ -912,6 +904,9 @@ export default function DashboardPage() {
                     <span className="student-hero-pill">{treinoPrincipal.tipo}</span>
                     {treinoConcluidoHoje && (
                       <span className="student-hero-pill is-success">Concluído hoje</span>
+                    )}
+                    {statusTreinoPrincipal === 'partial' && (
+                      <span className="student-hero-pill is-partial">Execução parcial hoje</span>
                     )}
                     {treinoPrincipal.exercicios !== undefined && (
                       <span className="student-hero-meta-text">
@@ -1049,7 +1044,8 @@ export default function DashboardPage() {
           </div>
           <div className="student-treino-list">
             {outrosTreinos.map((treino) => {
-              const concluidoHoje = isTreinoConcluidoHoje(treino, today);
+              const status = workoutStatusOn(treino, today);
+              const concluidoHoje = status === 'completed';
               return (
                 <div key={treino.id} className="student-treino-card">
                   <div className="student-treino-icon">
@@ -1061,6 +1057,9 @@ export default function DashboardPage() {
                       <span className="student-hero-pill">{treino.tipo}</span>
                       {concluidoHoje && (
                         <span className="student-hero-pill is-success">Concluído hoje</span>
+                      )}
+                      {status === 'partial' && (
+                        <span className="student-hero-pill is-partial">Execução parcial hoje</span>
                       )}
                       {treino.exercicios !== undefined && (
                         <span className="student-hero-meta-text">

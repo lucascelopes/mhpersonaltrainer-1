@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { latestWorkoutExecution, workoutStatusOn } from '@/lib/workoutExecution';
 import { useId, useMemo, useState } from 'react';
 import type { Aluno } from '@/lib/services/firestoreService';
 import type { UserWorkout } from '@/lib/types/workout';
@@ -53,8 +54,7 @@ const workoutDuration = (workout: UserWorkout) => {
 
 const workoutExercises = (workout: UserWorkout) => Array.isArray(workout.treino) ? workout.treino.length : 0;
 
-const isCompletedOn = (workout: UserWorkout, date: Date) =>
-  workout.lastCompletedAt?.toDateString() === date.toDateString();
+const isCompletedOn = (workout: UserWorkout, date: Date) => workoutStatusOn(workout, date) === 'completed';
 
 const recentTime = (workout: UserWorkout) =>
   (workout.updatedAt ?? workout.createdAt)?.getTime() || 0;
@@ -197,13 +197,20 @@ export default function PersonalWorkoutsDashboard({
               : selectedStudent ? week.map(({ label, date, assigned }) => (
                 <article key={label} className={`personal-workouts-day${assigned.length ? '' : ' is-rest'}${date.toDateString() === new Date().toDateString() ? ' is-today' : ''}`} aria-label={`${label}, ${displayDate(date)}`}>
                   <small>{label}<em>{displayDate(date)}</em></small>
-                  {assigned.length ? assigned.map((workout) => (
-                    <Link key={workout.id} href={workoutUrl(workout.id)}>
-                      <strong>{workout.nomeDoTreino || 'Treino'}</strong>
-                      <span>{workoutExercises(workout)} exercícios</span>
-                      <footer>{workoutDuration(workout)} {isCompletedOn(workout, date) && <b>Concluído</b>}</footer>
-                    </Link>
-                  )) : (
+                  {assigned.length ? assigned.map((workout) => {
+                    const status = workoutStatusOn(workout, date);
+                    return (
+                      <Link key={workout.id} href={workoutUrl(workout.id)}>
+                        <strong>{workout.nomeDoTreino || 'Treino'}</strong>
+                        <span>{workoutExercises(workout)} exercícios</span>
+                        <footer className={status ? undefined : "is-unrecorded"}>
+                          <span>{workoutDuration(workout)}</span>
+                          {status === 'completed' && <b>Concluído</b>}
+                          {status === 'partial' && <b className="is-partial">Execução parcial</b>}
+                        </footer>
+                      </Link>
+                    );
+                  }) : (
                     <div><strong>Sem treino</strong></div>
                   )}
                 </article>
@@ -240,15 +247,18 @@ export default function PersonalWorkoutsDashboard({
         ) : workouts.length ? (
           <>
             <div className="personal-workouts-recent-list" id={listId}>
-              {(showAll ? orderedWorkouts : orderedWorkouts.slice(0, 4)).map((workout) => (
-                <Link key={workout.id} href={workoutUrl(workout.id)} className="personal-workouts-recent-item">
-                  <strong>{workout.nomeDoTreino || 'Treino'}</strong>
-                  <span>{workoutExercises(workout)} exercícios · {workoutDuration(workout)}</span>
-                  <small className={workout.lastCompletedAt ? 'is-completed' : ''}>
-                    {workout.lastCompletedAt ? `Última execução: ${fullDate.format(workout.lastCompletedAt)}` : 'Sem execução registrada'}
-                  </small>
-                </Link>
-              ))}
+              {(showAll ? orderedWorkouts : orderedWorkouts.slice(0, 4)).map((workout) => {
+                const execution = latestWorkoutExecution(workout);
+                return (
+                  <Link key={workout.id} href={workoutUrl(workout.id)} className="personal-workouts-recent-item">
+                    <strong>{workout.nomeDoTreino || 'Treino'}</strong>
+                    <span>{workoutExercises(workout)} exercícios · {workoutDuration(workout)}</span>
+                    <small className={execution ? (execution.partial ? 'is-partial' : 'is-completed') : undefined}>
+                      {execution ? `${execution.label} · ${fullDate.format(execution.date)}` : 'Sem execução registrada'}
+                    </small>
+                  </Link>
+                );
+              })}
             </div>
             {orderedWorkouts.length > 4 && (
               <button type="button" className="button secondary personal-workouts-expand" aria-expanded={showAll} aria-controls={listId}
