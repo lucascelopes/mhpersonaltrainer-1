@@ -44,8 +44,8 @@ const mapNotification = (id: string, data: any): NotificationItem => ({
   autoEvent: Boolean(data.autoEvent),
   eventType: data.eventType,
   meta: data.meta,
-  treinoId: data.treino?.id,
-  avOnlineId: data.avOnline?.id,
+  treinoId: data.treinoId ?? data.workoutId ?? data.treino?.id ?? data.workout?.id ?? data.assignment?.workoutId,
+  avOnlineId: data.avOnlineId ?? data.avOnline?.id,
   securityEvent: Boolean(data.securityEvent),
   securityStatus: data.securityStatus,
   securityResolvedAt: data.securityResolvedAt?.toDate
