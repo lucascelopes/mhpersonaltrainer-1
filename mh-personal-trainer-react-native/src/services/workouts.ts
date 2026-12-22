@@ -6,6 +6,7 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  onSnapshot,
   query,
   where,
   orderBy,
@@ -386,7 +387,7 @@ function exerciseConfigsForWorkout(workout: UserWorkout, data: DocumentData): Wo
 function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout {
   const workout: UserWorkout = {
     id,
-    nomeDoTreino: data.nomeDoTreino || 'Treino',
+    nomeDoTreino: data.nomeDoTreino || data.nomeDotreino || data.nome || 'Treino',
     obsInstrucao: data.obsInstrucao,
     duracao: data.duracao,
     treino: data.treino || [],
@@ -398,6 +399,9 @@ function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout {
     arquivos: data.arquivos === true || data.arquivos === 'true',
     diasDaSemana: data.diasDaSemana || [],
     lastCompletedAt: coerceDate(data.lastCompletedAt),
+    lastSessionAt: coerceDate(data.lastSessionAt),
+    lastSessionStatus: data.lastSessionStatus,
+    lastSessionRemainingExercises: data.lastSessionRemainingExercises,
     data: coerceDate(data.data),
     createdAt: coerceDate(data.createdAt),
     updatedAt: coerceDate(data.updatedAt),
@@ -414,6 +418,15 @@ function workoutUpdates(updates: Partial<UserWorkout>) {
   return {
     ...omitUndefined(fields),
     ...(data && { data: coerceTimestamp(data) }),
+    ...(exerciseConfigs && Array.isArray(fields.treino) && {
+      seriesValues: exerciseConfigs.map((exercise) => ({
+        sets: (exercise.seriesDetalhes || []).map((set) => ({
+          reps: String(set.repeticoes ?? exercise.repeticoes ?? '').trim(),
+          load: String(set.carga ?? exercise.carga ?? '').trim(),
+          interval: String(set.intervalo ?? exercise.intervalo ?? '').trim(),
+        })),
+      })),
+    }),
     ...(exerciseConfigs && {
       exerciseConfigs: exerciseConfigs.map(({ seriesDetalhes, extraFields, ...exercise }) => ({
         ...omitUndefined(exercise),
@@ -425,41 +438,43 @@ function workoutUpdates(updates: Partial<UserWorkout>) {
   };
 }
 
+function assignedWorkoutRows(
+  documents: ReadonlyArray<{ id: string; data: () => DocumentData }>,
+  archived: boolean,
+): UserWorkout[] {
+  return documents
+    .map((item) => mapAssignedWorkout(item.id, item.data()))
+    .filter((workout) => Boolean(workout.arquivos) === archived)
+    .sort((a, b) => b.nomeDoTreino.localeCompare(a.nomeDoTreino, 'pt-BR', { sensitivity: 'base' }));
+}
+
 export async function fetchUserWorkouts(
   userId: string,
-  archived = false
+  archived = false,
 ): Promise<QueryResult<UserWorkout[]>> {
   try {
-    const workoutsRef = collection(db, 'users', userId, 'createTreinos');
-    const q = query(
-      workoutsRef,
-      orderBy('nomeDoTreino', 'desc')
-    );
-    const snapshot = await getDocs(q);
-    const workouts: UserWorkout[] = snapshot.docs.map((item) => mapAssignedWorkout(item.id, item.data()));
-    const filtered = workouts.filter((workout) =>
-      archived ? workout.arquivos === true : workout.arquivos !== true
-    );
-    return { data: filtered, error: null };
+    const snapshot = await getDocs(collection(db, 'users', userId, 'createTreinos'));
+    return { data: assignedWorkoutRows(snapshot.docs, archived), error: null };
   } catch (error: any) {
-    try {
-      const workoutsRef = collection(db, 'users', userId, 'createTreinos');
-      const q = query(workoutsRef);
-      const snapshot = await getDocs(q);
-      const workouts: UserWorkout[] = snapshot.docs.map((item) => mapAssignedWorkout(item.id, item.data()));
-      const filtered = workouts.filter((workout) =>
-        archived ? workout.arquivos === true : workout.arquivos !== true
-      );
-      filtered.sort((a, b) => {
-        const aName = (a.nomeDoTreino || '').toLowerCase();
-        const bName = (b.nomeDoTreino || '').toLowerCase();
-        return bName.localeCompare(aName);
-      });
-      return { data: filtered, error: null };
-    } catch (fallbackError: any) {
-      return { data: null, error: fallbackError.message || error.message };
-    }
+    return { data: null, error: error.message };
   }
+}
+
+export function listenToActiveUserWorkouts(
+  userId: string,
+  onRows: (workouts: UserWorkout[]) => void,
+  onError: (error: Error) => void,
+) {
+  return onSnapshot(
+    collection(db, 'users', userId, 'createTreinos'),
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+        onRows(assignedWorkoutRows(snapshot.docs, false));
+      }
+    },
+    onError,
+  );
 }
 
 export async function fetchUserWorkoutById(

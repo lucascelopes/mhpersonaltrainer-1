@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuthStore } from '../store/authStore';
 import { firestoreService, Treino, Aluno, Avaliacao, DashboardStats } from '../services/firestoreService';
-import { fetchUserWorkouts } from '../services/workouts';
+import { fetchUserWorkouts, listenToActiveUserWorkouts } from '../services/workouts';
 import { UserWorkout } from '../types/workout';
 
 interface DashboardData {
@@ -15,9 +15,29 @@ interface DashboardData {
   refresh: () => Promise<void>;
 }
 
+function mapUserWorkoutToTreino(workout: UserWorkout): Treino {
+  const intervalos = workout.intervalo || [];
+  const duration = typeof workout.duracao === 'string' ? workout.duracao.trim() : '';
+  return {
+    id: workout.id,
+    nome: workout.nomeDoTreino || 'Treino',
+    tipo: 'Musculacao',
+    duracao: duration || (intervalos.length ? `${intervalos.length * 2} min` : undefined),
+    exercicios: Array.isArray(workout.treino) ? workout.treino.length : 0,
+    concluido: Boolean(workout.lastCompletedAt),
+    dataCriacao: workout.createdAt,
+    diasDaSemana: workout.diasDaSemana || [],
+    lastCompletedAt: workout.lastCompletedAt,
+    lastSessionAt: workout.lastSessionAt,
+    lastSessionStatus: workout.lastSessionStatus,
+    lastSessionRemainingExercises: workout.lastSessionRemainingExercises,
+  };
+}
+
 export function useDashboardData(): DashboardData {
   const { user, role } = useAuthStore();
-  const [treinos, setTreinos] = useState<Treino[]>([]);
+  const [studentWorkouts, setStudentWorkouts] = useState<{ uid: string; items: Treino[] } | null>(null);
+  const treinos = studentWorkouts && studentWorkouts.uid === user?.uid ? studentWorkouts.items : [];
   const [alunos, setAlunos] = useState<Aluno[]>([]);
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
   const [stats, setStats] = useState<DashboardStats>({
@@ -30,24 +50,22 @@ export function useDashboardData(): DashboardData {
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const realtimeRef = useRef(false);
+  const workoutRevision = useRef(0);
 
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
 
-  const mapUserWorkoutToTreino = (workout: UserWorkout): Treino => {
-    const intervalos = workout.intervalo || [];
-    return {
-      id: workout.id,
-      nome: workout.nomeDoTreino || 'Treino',
-      tipo: 'Musculacao',
-      duracao: intervalos.length ? `${intervalos.length * 2} min` : undefined,
-      exercicios: Array.isArray(workout.treino) ? workout.treino.length : 0,
-      concluido: Boolean(workout.lastCompletedAt),
-      dataCriacao: workout.createdAt,
-      diasDaSemana: workout.diasDaSemana || [],
-      lastCompletedAt: workout.lastCompletedAt,
-    };
-  };
+  const studentUid = !isPersonal && !isAdmin ? user?.uid : undefined;
+
+  const publishStudentWorkouts = useCallback((uid: string, workouts: UserWorkout[]) => {
+    if (useAuthStore.getState().user?.uid !== uid) return;
+    const items = workouts.map(mapUserWorkoutToTreino);
+    const revision = ++workoutRevision.current;
+    setStudentWorkouts({ uid, items });
+    void firestoreService.getDashboardStatsForAluno(uid, items).then((result) => {
+      if (workoutRevision.current === revision && useAuthStore.getState().user?.uid === uid) setStats(result);
+    });
+  }, []);
 
   const fetchData = useCallback(async () => {
     if (!user?.uid || isAdmin) {
@@ -68,21 +86,18 @@ export function useDashboardData(): DashboardData {
           setStats(personalStats);
         }
       } else {
+        const uid = user.uid;
+        const revision = workoutRevision.current;
         const [workoutsResult, fetchedAvaliacoes] = await Promise.all([
-          fetchUserWorkouts(user.uid, false),
-          firestoreService.getAvaliacoesDoAluno(user.uid),
+          fetchUserWorkouts(uid, false),
+          firestoreService.getAvaliacoesDoAluno(uid),
         ]);
-
-        let fetchedTreinos = workoutsResult.data?.map(mapUserWorkoutToTreino) || [];
-        if (!fetchedTreinos.length) {
-          fetchedTreinos = await firestoreService.getTreinosDoAluno(user.uid);
-        }
-
-        setTreinos(fetchedTreinos);
+        if (useAuthStore.getState().user?.uid !== uid) return;
         setAvaliacoes(fetchedAvaliacoes);
-
-        const alunoStats = await firestoreService.getDashboardStatsForAluno(user.uid, fetchedTreinos);
-        setStats(alunoStats);
+        if (workoutRevision.current === revision) {
+          if (workoutsResult.data) publishStudentWorkouts(uid, workoutsResult.data);
+          else setError('Não foi possível atualizar os treinos.');
+        }
       }
 
     } catch (err) {
@@ -94,11 +109,30 @@ export function useDashboardData(): DashboardData {
         setHasLoadedOnce(true);
       }
     }
-  }, [user?.uid, isPersonal, isAdmin]);
+  }, [user?.uid, isPersonal, isAdmin, publishStudentWorkouts]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    if (!studentUid) return;
+    return listenToActiveUserWorkouts(
+      studentUid,
+      (workouts) => {
+        setError(null);
+        publishStudentWorkouts(studentUid, workouts);
+      },
+      (failure) => {
+        if (useAuthStore.getState().user?.uid !== studentUid) return;
+        if ('code' in failure && (failure.code === 'permission-denied' || failure.code === 'unauthenticated')) {
+          workoutRevision.current += 1;
+          setStudentWorkouts(null);
+        }
+        setError('Não foi possível atualizar os treinos.');
+      },
+    );
+  }, [studentUid, publishStudentWorkouts]);
 
   useEffect(() => {
     if (!user?.uid || isAdmin || !isPersonal) {
