@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
+import { getNotificationAction } from '@/lib/notificationAction';
 import { formatDate } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
 import { listenToNotificationsForUser, respondToSecurityLoginAlert } from '@/lib/services/notificationCenter';
@@ -36,13 +37,17 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
   useEffect(() => {
     const syncConnection = () => setOnline(navigator.onLine);
     syncConnection();
-    window.addEventListener('online', syncConnection);
+    const reconnect = () => {
+      syncConnection();
+      if (error) setAttempt((value) => value + 1);
+    };
+    window.addEventListener('online', reconnect);
     window.addEventListener('offline', syncConnection);
     return () => {
-      window.removeEventListener('online', syncConnection);
+      window.removeEventListener('online', reconnect);
       window.removeEventListener('offline', syncConnection);
     };
-  }, []);
+  }, [error]);
 
   useEffect(() => {
     if (!ownerUid) return;
@@ -144,34 +149,38 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
         )}
         {filtered.length > 0 && (
           <ul className={styles.list} aria-label="Notificações recebidas">
-            {filtered.map((row) => (
-              <li key={row.id} className={styles.item}>
-                <div className={styles.meta}>
-                  <span>{row.tipo || 'Sistema'}</span>
-                  {row.data && <span>{formatDate(row.data)}</span>}
-                </div>
-                <h2>{row.titulo || 'Notificação'}</h2>
-                {row.descricao && <p className={styles.description}>{row.descricao}</p>}
-                {row.securityEvent && (
-                  <div className="notifications-security-box">
-                    {!row.securityStatus || row.securityStatus === 'pending' ? (
-                      <div className="notifications-security-actions">
-                        <button type="button" className="button secondary" disabled={!online || error || actionLoadingId !== null} onClick={() => void handleSecurityDecision(row, 'confirmed')}>
-                          Fui eu
-                        </button>
-                        <button type="button" className="button" disabled={!online || error || actionLoadingId !== null} onClick={() => void handleSecurityDecision(row, 'denied')}>
-                          Não fui eu
-                        </button>
-                      </div>
-                    ) : (
-                      <p className="notifications-security-status">
-                        {row.securityStatus === 'confirmed' ? 'Login confirmado por você.' : 'Login marcado como suspeito.'}
-                      </p>
-                    )}
+            {filtered.map((row) => {
+              const action = getNotificationAction(row, ownerUid, role);
+              return (
+                <li key={row.id} className={styles.item}>
+                  <div className={styles.meta}>
+                    <span>{row.tipo || 'Sistema'}</span>
+                    {row.data && <span>{formatDate(row.data)}</span>}
                   </div>
-                )}
-              </li>
-            ))}
+                  <h2>{row.titulo || 'Notificação'}</h2>
+                  {row.descricao && <p className={styles.description}>{row.descricao}</p>}
+                  {action && <Link className={`button secondary ${styles.action}`} href={action.href}>{action.label}</Link>}
+                  {row.securityEvent && (
+                    <div className="notifications-security-box">
+                      {!row.securityStatus || row.securityStatus === 'pending' ? (
+                        <div className="notifications-security-actions">
+                          <button type="button" className="button secondary" disabled={!online || error || actionLoadingId !== null} onClick={() => void handleSecurityDecision(row, 'confirmed')}>
+                            Fui eu
+                          </button>
+                          <button type="button" className="button" disabled={!online || error || actionLoadingId !== null} onClick={() => void handleSecurityDecision(row, 'denied')}>
+                            Não fui eu
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="notifications-security-status">
+                          {row.securityStatus === 'confirmed' ? 'Login confirmado por você.' : 'Login marcado como suspeito.'}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

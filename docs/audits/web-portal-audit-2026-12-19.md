@@ -482,6 +482,8 @@ No pacote com reserva por transação, a Agenda associa a tentativa ao rascunho 
 
 Na avaliação física, o editor mostra quantas medidas do protocolo foram preenchidas, lista os campos incompletos e leva o foco ao primeiro campo a corrigir. Um aluno que consta apenas pelo código recebe a indicação de confirmar o vínculo antes de abrir o editor. Em Chromium a 390 px com Firebase local, o personal conferiu esse estado, a validação dos campos básicos, as sete dobras faltantes e o aviso de protocolo incompatível. Depois de preencher as medidas fictícias, salvou a avaliação. Aluno e administrador abriram o mesmo percentual estimado, sem rolagem horizontal.
 
+A central de Notificações passa a mostrar atalhos internos quando um aviso individual contém a referência de treino, avaliação ou feedback. As referências dos avisos ficam limitadas aos destinos previstos para o papel e o tipo de evento. Em Chromium a 390 px com dados fictícios, o aluno abriu o treino e a avaliação a partir da caixa, o personal abriu os feedbacks do aluno e os links de treino e avaliação apontaram para o mesmo cadastro. O administrador manteve o atalho de envio e os comunicados gerais ficaram sem link para registro individual. A lista do aluno permaneceu visível durante a queda de rede e recebeu a nova notificação ao reconectar.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local

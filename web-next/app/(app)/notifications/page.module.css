@@ -71,3 +71,10 @@
   color: var(--text-secondary);
   white-space: pre-wrap;
 }
+
+.action {
+  margin-top: 12px;
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
