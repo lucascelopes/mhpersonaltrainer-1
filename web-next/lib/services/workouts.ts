@@ -20,7 +20,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { auth } from '@/lib/firebaseClient';
-import { readAssignedWorkoutSets, readWorkoutSets, serializeNativeWorkoutExercises, serializeWorkoutSets } from '@/lib/workoutSets';
+import { readAssignedWorkoutMedia, readAssignedWorkoutSets, readWorkoutSets, serializeNativeWorkoutExercises, serializeWorkoutSets, workoutExerciseLayout, type WorkoutExerciseOrder } from '@/lib/workoutSets';
 import { clearExerciseCatalog, getCachedExerciseCatalog, rememberExerciseCatalog, shouldRefreshExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import { getCachedAerobicWorkouts, getCachedUserWorkouts, invalidateAerobicWorkouts, invalidateUserWorkouts, rejectAerobicWorkoutAccess, rejectUserWorkoutAccess, rememberAerobicWorkouts, rememberUserWorkouts, shouldRefreshUserWorkouts } from '@/lib/userWorkoutsCache';
 import {
@@ -114,6 +114,7 @@ export type TreinorExercisePayload = {
 
 const mapWorkout = (id: string, data: DocumentData): Workout => ({
   ...data,
+  ...(Array.isArray(data.treino) ? { treino: normalizeWorkoutExerciseNames(data.treino) } : {}),
   id,
   seriesValues: readWorkoutSets(data.seriesValues),
   createdAt: coerceDate(data.createdAt),
@@ -196,20 +197,42 @@ export async function createWorkout(
 
 export async function updateWorkout(
   workoutId: string,
-  updates: Partial<Workout>
+  updates: Partial<Workout>,
+  order?: WorkoutExerciseOrder
 ): Promise<QueryResult<void>> {
   try {
     const docRef = doc(db, 'treinos', workoutId);
     const { seriesValues, ...fields } = updates;
-    await updateDoc(docRef, {
+    const payload = {
       ...fields,
       ...(seriesValues && { seriesValues: serializeWorkoutSets(seriesValues) }),
       updatedAt: Timestamp.now(),
-    });
+    };
+    if (order) {
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(docRef);
+        const data = snapshot.data();
+        if (!data) throw new Error('Treino não encontrado.');
+        assertWorkoutExerciseOrder(workoutExerciseLayout({
+          ...data, treino: normalizeWorkoutExerciseNames(data.treino), seriesValues: readWorkoutSets(data.seriesValues),
+        }), order);
+        transaction.update(docRef, payload);
+      });
+    } else {
+      await updateDoc(docRef, payload);
+    }
     
     return { data: undefined, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
+  }
+}
+
+export const WORKOUT_ORDER_CHANGED = 'A lista de exercícios mudou. Reabra o treino para editar a versão atual.';
+
+function assertWorkoutExerciseOrder(layout: string, order: WorkoutExerciseOrder) {
+  if (layout !== order.originalLayout) {
+    throw new Error(WORKOUT_ORDER_CHANGED);
   }
 }
 
@@ -570,6 +593,7 @@ export function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout 
     updatedAt: coerceDate(data.updatedAt),
   };
   workout.seriesValues = readAssignedWorkoutSets(workout, data.seriesValues, data.exerciseConfigs);
+  Object.assign(workout, readAssignedWorkoutMedia(workout, data.exerciseConfigs));
   return workout;
 }
 
@@ -709,7 +733,8 @@ export async function createUserWorkout(
 export async function updateUserWorkout(
   userId: string,
   workoutId: string,
-  updates: Partial<UserWorkout>
+  updates: Partial<UserWorkout>,
+  order?: WorkoutExerciseOrder
 ): Promise<QueryResult<void>> {
   try {
     const ref = doc(db, 'users', userId, 'createTreinos', workoutId);
@@ -721,10 +746,11 @@ export async function updateUserWorkout(
         const data = snapshot.data();
         if (!data) throw new Error('Treino não encontrado.');
         const current = mapAssignedWorkout(snapshot.id, data);
+        if (order) assertWorkoutExerciseOrder(workoutExerciseLayout(current), order);
         transaction.update(ref, {
           ...payload,
           seriesValues: serializeWorkoutSets(seriesValues),
-          exerciseConfigs: serializeNativeWorkoutExercises(workoutId, { ...current, ...fields }, seriesValues, data.exerciseConfigs),
+          exerciseConfigs: serializeNativeWorkoutExercises(workoutId, { ...current, ...fields }, seriesValues, data.exerciseConfigs, order),
         });
       });
     } else {

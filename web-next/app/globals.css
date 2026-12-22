@@ -5443,8 +5443,40 @@
     color: var(--brand-deep);
   }
 
+  .student-exercise-thumb {
+    position: relative;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    overflow: hidden;
+  }
+
+  .student-exercise-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .student-exercise-thumb img[hidden] {
+    display: none;
+  }
+
+  .student-exercise-thumb:has(img:not([hidden])) span {
+    position: absolute;
+    inset: auto auto 0 0;
+    min-width: 17px;
+    padding: 1px 3px;
+    border-radius: 0 7px 0 0;
+    background: var(--brand-deep);
+    color: #fff;
+    text-align: center;
+    font-size: 0.7rem;
+  }
+
   .student-exercise-content {
     flex: 1;
+    min-width: 0;
     display: grid;
     gap: 6px;
   }
