@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth';
 import { usePersonalStudentOptions } from '@/lib/hooks/usePersonalStudentOptions';
 import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
-import { fetchUserWorkouts } from '@/lib/services/workouts';
+import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
 import { fetchEvaluations, calculateIMC } from '@/lib/services/evaluations';
 import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from '@/lib/services/ai';
 import { useAiAccessStatus } from '@/lib/hooks/useAiAccessStatus';
@@ -72,10 +72,10 @@ export default function AiInsightsPanel({
   const [error, setError] = useState('');
   const [insightsError, setInsightsError] = useState('');
   const [insightsLoading, setInsightsLoading] = useState(false);
+  const [confirmedStudent, setConfirmedStudent] = useState('');
+  const [refreshAttempt, setRefreshAttempt] = useState(0);
+  const generating = useRef(false);
   const aiAccess = useAiAccessStatus();
-  const openRouterKey =
-    process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY;
-  const hasOpenRouter = Boolean(openRouterKey);
   const hasPremiumInsights = aiAccess.premium;
   const students = usePersonalStudentOptions(user?.uid || '', hasPremiumInsights && role !== 'aluno');
 
@@ -109,6 +109,9 @@ export default function AiInsightsPanel({
 
   useEffect(() => {
     let active = true;
+    setConfirmedStudent('');
+    setInsights(null);
+    setInsightsError('');
     const loadStats = async () => {
       if (!hasPremiumInsights) {
         setStats(null);
@@ -139,35 +142,34 @@ export default function AiInsightsPanel({
       setError('');
       setLoading(!cachedEvaluations || !cachedWorkouts);
       const [workoutResult, evalResult] = await Promise.all([
-        fetchUserWorkouts(selectedId, false),
-        fetchEvaluations(selectedId),
+        refreshUserWorkoutsNow(selectedId, false),
+        fetchEvaluations(selectedId, undefined, { fromServer: true }),
       ]);
       if (!active) return;
       if (workoutResult.error) {
         setError(workoutResult.error);
-        if (!cachedWorkouts) setStats(null);
+        if (workoutResult.accessDenied || !cachedWorkouts) setStats(null);
       } else {
         const workoutList = workoutResult.data || [];
         setStats(buildStats(workoutList));
       }
       if (evalResult.error) {
         setError(evalResult.error);
-        if (!cachedEvaluations) setEvaluations([]);
+        setEvaluations([]);
       } else {
         const items = evalResult.data ? [...evalResult.data] : [];
         items.sort(sortByDateDesc);
         setEvaluations(items);
         if (user?.uid) rememberMemoryList(user.uid, evaluationScope, items);
       }
-      setInsights(null);
-      setInsightsError('');
+      if (!workoutResult.error && !evalResult.error) setConfirmedStudent(selectedId);
       setLoading(false);
     };
     loadStats();
     return () => {
       active = false;
     };
-  }, [hasPremiumInsights, selectedId, user?.uid]);
+  }, [hasPremiumInsights, refreshAttempt, selectedId, user?.uid]);
 
   const evaluationSummary = useMemo(() => {
     const grouped = {
@@ -177,15 +179,9 @@ export default function AiInsightsPanel({
       personalizada: evaluations.filter(isPersonalizada).sort(sortByDateDesc),
     };
     const latest = evaluations[0] || null;
-    const lastStamp = evaluations.reduce((max, evaluation) => {
-      const stamp = evaluation.updatedAt || evaluation.createdAt || evaluation.date;
-      const value = stamp ? stamp.getTime() : 0;
-      return Math.max(max, value);
-    }, 0);
     return {
       grouped,
       latest,
-      lastStamp,
       total: evaluations.length,
     };
   }, [evaluations]);
@@ -221,20 +217,9 @@ export default function AiInsightsPanel({
       ? latestImc - firstImc
       : null;
 
-  const cacheKey = useMemo(
-    () => (selectedId ? `student-evolution:${selectedId}` : ''),
-    [selectedId]
-  );
-  const cacheVersion = useMemo(() => {
-    if (!stats) return '';
-    return `${stats.totalWorkouts}:${evaluationSummary.total}:${evaluationSummary.lastStamp}`;
-  }, [evaluationSummary.lastStamp, evaluationSummary.total, stats]);
-
   const buildInsightsContext = useMemo(() => {
     if (!stats) return '';
     const lines = [];
-    const label = selectedStudent?.nome || selectedStudent?.email || studentLabel || 'Aluno';
-    lines.push(`Aluno: ${label}`);
     lines.push(`Treinos cadastrados: ${stats.totalWorkouts}`);
     lines.push(`Exercicios totais: ${stats.totalExercises}`);
     if (stats.topExercises.length) {
@@ -292,70 +277,25 @@ export default function AiInsightsPanel({
     latestOnline,
     latestPersonalizada,
     latestPostural,
-    selectedStudent?.email,
-    selectedStudent?.nome,
     stats,
     weightDelta,
   ]);
 
-  const loadInsights = async (force = false) => {
-    if (!hasPremiumInsights) {
-      setInsightsError('Insights de IA disponiveis apenas no Premium.');
-      return;
-    }
-    if (!hasOpenRouter) {
-      setInsightsError('IA indisponivel no momento.');
-      return;
-    }
-    if (!cacheKey || !cacheVersion || !buildInsightsContext) return;
+  const canGenerate = Boolean(hasPremiumInsights && confirmedStudent && confirmedStudent === selectedId &&
+    !loading && !insightsLoading && (stats?.totalWorkouts || evaluationSummary.total));
+  const handleGenerate = async () => {
+    if (!canGenerate || generating.current) return;
+    generating.current = true;
     setInsightsError('');
-
-    if (!force && typeof window !== 'undefined') {
-      try {
-        const cached = window.localStorage.getItem(cacheKey);
-        if (cached) {
-          const parsed = JSON.parse(cached) as {
-            version?: string;
-            data?: StudentEvolutionInsights;
-          };
-          if (parsed?.version === cacheVersion && parsed?.data) {
-            setInsights(parsed.data);
-            return;
-          }
-        }
-      } catch {
-        setInsightsError('Falha ao ler o cache local.');
-      }
-    }
-
     setInsightsLoading(true);
     try {
-      const response = await generateStudentEvolutionInsights({ context: buildInsightsContext });
-      setInsights(response);
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(
-          cacheKey,
-          JSON.stringify({ version: cacheVersion, data: response })
-        );
-      }
+      setInsights(await generateStudentEvolutionInsights({ context: buildInsightsContext }));
     } catch (err: any) {
       setInsightsError(err.message || 'Erro ao gerar insights.');
     } finally {
+      generating.current = false;
       setInsightsLoading(false);
     }
-  };
-
-  useEffect(() => {
-    if (!hasPremiumInsights || !hasOpenRouter || !stats) return;
-    if (evaluationSummary.total > 0 || stats.totalWorkouts > 0) {
-      loadInsights(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cacheKey, cacheVersion, evaluationSummary.total, hasOpenRouter, hasPremiumInsights, stats?.totalWorkouts]);
-
-  const handleGenerate = async () => {
-    if (!selectedId || !stats) return;
-    await loadInsights(true);
   };
 
   const maxCount = Math.max(1, ...(stats?.topExercises.map((item) => item.count) || [1]));
@@ -400,6 +340,7 @@ export default function AiInsightsPanel({
                   Aluno
                   <select
                     value={selectedId}
+                    disabled={insightsLoading}
                     onChange={(event) => setSelectedId(event.target.value)}
                     className="ai-select"
                   >
@@ -417,7 +358,7 @@ export default function AiInsightsPanel({
                   className="button secondary"
                   type="button"
                   onClick={handleGenerate}
-                  disabled={!stats || loading || insightsLoading || !hasOpenRouter}
+                  disabled={!canGenerate}
                 >
                   {insightsLoading ? 'Gerando...' : 'Gerar insights'}
                 </button>
@@ -432,9 +373,9 @@ export default function AiInsightsPanel({
                   className="button secondary"
                   type="button"
                   onClick={handleGenerate}
-                  disabled={!stats || loading || insightsLoading || !hasOpenRouter}
+                  disabled={!canGenerate}
                 >
-                  {insightsLoading ? 'Gerando...' : 'Atualizar insights'}
+                  {insightsLoading ? 'Gerando…' : insights ? 'Atualizar insights' : 'Gerar insights'}
                 </button>
               </>
             )}
@@ -445,7 +386,17 @@ export default function AiInsightsPanel({
       </div>
 
       {loading && <div className="ai-insights-alert">Carregando estatisticas...</div>}
-      {error && <div className="ai-insights-alert is-error">{error}</div>}
+      {error && (
+        <div className="ai-insights-alert is-error">
+          <p role="alert">Não foi possível conferir os treinos e as avaliações do aluno.</p>
+          <button className="button secondary" type="button" onClick={() => setRefreshAttempt((attempt) => attempt + 1)}>
+            Tentar novamente
+          </button>
+        </div>
+      )}
+      {confirmedStudent === selectedId && selectedId && stats?.totalWorkouts === 0 && evaluationSummary.total === 0 && (
+        <p className="subtle">Adicione um treino ou uma avaliação para gerar um resumo.</p>
+      )}
 
       {stats && (
         <>
@@ -532,7 +483,7 @@ export default function AiInsightsPanel({
         </>
       )}
 
-      {insightsError && <div className="ai-insights-alert is-error">{insightsError}</div>}
+      {insightsError && <div className="ai-insights-alert is-error" role="alert">{insightsError}</div>}
 
       {insights && (
         <div className="ai-insights-grid ai-insights-grid--ai">
@@ -550,7 +501,7 @@ export default function AiInsightsPanel({
               ))}
             </div>
           </div>
-          <div className="ai-insights-card ai-insights-card--impact">
+          {insights.graficos.length > 0 && <div className="ai-insights-card ai-insights-card--impact">
             <div className="ai-insights-card-header">
               <strong>Impacto no aluno</strong>
               <p className="subtle">Intensidade e resposta geral.</p>
@@ -566,8 +517,8 @@ export default function AiInsightsPanel({
                 </div>
               ))}
             </div>
-          </div>
-          <div className="ai-insights-card ai-insights-card--distribution">
+          </div>}
+          {insights.pizza.length > 0 && <div className="ai-insights-card ai-insights-card--distribution">
             <div className="ai-insights-card-header">
               <strong>Distribuicao de apoio</strong>
               <p className="subtle">Balanceamento entre pilares.</p>
@@ -583,7 +534,7 @@ export default function AiInsightsPanel({
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
       )}
     </div>

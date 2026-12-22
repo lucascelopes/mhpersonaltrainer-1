@@ -164,9 +164,7 @@ export default function DashboardPage() {
   const [evolutionError, setEvolutionError] = useState('');
   const [evolutionUpdatedAt, setEvolutionUpdatedAt] = useState<Date | null>(null);
   const copyTimerRef = useRef<number | null>(null);
-  const hasOpenRouter = Boolean(
-    process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
-  );
+  const generatingEvolution = useRef(false);
 
   useEffect(() => {
     if (!user?.uid || (role !== 'personal' && role !== 'professor')) {
@@ -372,11 +370,7 @@ export default function DashboardPage() {
   }, [dashboard.alunos]);
 
   const handleGenerateEvolution = async () => {
-    if (evolutionLoading) return;
-    if (!hasOpenRouter) {
-      setEvolutionError('OpenRouter nao configurado.');
-      return;
-    }
+    if (generatingEvolution.current) return;
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const totalAlunos = dashboard.stats.totalAlunos ?? dashboard.alunos.length;
@@ -388,14 +382,14 @@ export default function DashboardPage() {
     ).length;
 
     const workoutLines = recentWorkouts.map(
-      (item) => `${item.alunoNome}: ${item.treino}`
+      (item) => item.treino
     );
     const completionLines = recentCompletions.map(
       (item) =>
-        `${item.nome} (ultimo treino: ${getUltimoTreinoText(item.ultimoTreino)})`
+        getUltimoTreinoText(item.ultimoTreino)
     );
     const evaluationLines = upcomingEvaluations.map(
-      (item) => `${item.nome} - ${item.tipo} - ${item.horario}`
+      (item) => `${item.tipo} - ${item.horario}`
     );
 
     const context = [
@@ -413,6 +407,7 @@ export default function DashboardPage() {
       .filter(Boolean)
       .join('\n');
 
+    generatingEvolution.current = true;
     setEvolutionLoading(true);
     setEvolutionError('');
     try {
@@ -422,6 +417,7 @@ export default function DashboardPage() {
     } catch (err: any) {
       setEvolutionError(err.message || 'Erro ao gerar resumo.');
     } finally {
+      generatingEvolution.current = false;
       setEvolutionLoading(false);
     }
   };
@@ -640,15 +636,12 @@ export default function DashboardPage() {
                   type="button"
                   className="button secondary sm"
                   onClick={handleGenerateEvolution}
-                  disabled={evolutionLoading || !hasOpenRouter}
+                  disabled={evolutionLoading || dashboard.loading}
                 >
                   {evolutionLoading ? 'Gerando...' : 'Gerar resumo'}
                 </button>
               </div>
-              {!hasOpenRouter && (
-                <p className="subtle">O resumo por IA está indisponível no momento.</p>
-              )}
-              {evolutionError && <p className="personal-ai-error">{evolutionError}</p>}
+              {evolutionError && <p className="personal-ai-error" role="alert">{evolutionError}</p>}
               {evolutionInsights ? (
                 <div className="personal-ai-content">
                   <p className="personal-ai-summary">{evolutionInsights.resumo}</p>

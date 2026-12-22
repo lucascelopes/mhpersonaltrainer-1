@@ -241,7 +241,6 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     updatedAt?: Date;
     isStale: boolean;
   } | null>(null);
-  const [hasStoredInsights, setHasStoredInsights] = useState(false);
   const videoCacheRef = useRef<Map<string, string>>(new Map());
   const videoObjectUrlRef = useRef<Map<string, string>>(new Map());
   const videoPrefetchingRef = useRef<Set<string>>(new Set());
@@ -252,9 +251,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const targetUserId = scopedUserId || userId;
   const assignmentScope = JSON.stringify([user?.uid, targetUserId, workoutId]);
-  const hasOpenRouter = Boolean(
-    process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
-  );
+  const generatingInsights = useRef(false);
   const isPersonal = role === 'personal' || role === 'professor';
   const isStudent = role === 'aluno';
   const studentUid = isStudent && !authLoading ? user?.uid || '' : '';
@@ -308,7 +305,6 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       setArchiveStatus(null);
       setInsights(null);
       setInsightsMeta(null);
-      setHasStoredInsights(false);
       setInsightsError('');
 
       if (authLoading || !role) return;
@@ -792,19 +788,15 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         updatedAt: result.data.updatedAt,
         isStale: stale,
       });
-      setHasStoredInsights(true);
     } else {
       setInsights(null);
       setInsightsMeta(null);
-      setHasStoredInsights(false);
     }
   };
 
   const getInsightsContext = () => {
     if (!overallStats || !workout) return '';
     const lines = [];
-    lines.push(`Aluno: ${studentInfo?.displayName || studentInfo?.email || 'Aluno'}`);
-    lines.push(`Treino atual: ${workout.nomeDoTreino || workout.nome || workout.id}`);
     lines.push(`Exercicios no treino: ${totalExercises}`);
     lines.push(`Series totais: ${formatMetric(totalSeries)}`);
     lines.push(`Reps totais: ${formatMetric(totalReps)}`);
@@ -848,23 +840,16 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     return lines.join('\n');
   };
 
-  const loadInsights = async (force = false) => {
-    if (!hasOpenRouter) {
-      setInsightsError('IA indisponivel no momento.');
-      return;
-    }
-    if (!insightsCacheKey || !insightsCacheVersion) return;
+  const loadInsights = async () => {
+    if (!insightsCacheKey || !insightsCacheVersion || generatingInsights.current || insightsDataLoading) return;
     setInsightsError('');
-
-    if (!force && hasStoredInsights && insightsMeta?.isStale === false) {
-      return;
-    }
-
+    generatingInsights.current = true;
     setInsightsLoading(true);
     try {
       const context = getInsightsContext();
       if (!context) return;
       const response = await generateStudentEvolutionInsights({ context });
+      setInsights(response);
       const statsSnapshot = overallStats
         ? {
             totalWorkouts: overallStats.totalWorkouts,
@@ -882,7 +867,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         latestImc: latestImc ?? null,
       };
       if (scopedUserId && workout?.id) {
-        await saveWorkoutInsights({
+        const saved = await saveWorkoutInsights({
           userId: scopedUserId,
           workoutId: workout.id,
           version: insightsCacheVersion,
@@ -892,18 +877,22 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           statsSnapshot,
           evaluationSnapshot,
         });
+        if (saved.error) {
+          setInsightsMeta(null);
+          setInsightsError('Não foi possível salvar este resumo no treino.');
+          return;
+        }
       }
-      setInsights(response);
       setInsightsMeta({
         source: 'openrouter',
         generatedAt: new Date(),
         updatedAt: new Date(),
         isStale: false,
       });
-      setHasStoredInsights(true);
     } catch (err: any) {
       setInsightsError(err.message || 'Erro ao gerar insights.');
     } finally {
+      generatingInsights.current = false;
       setInsightsLoading(false);
     }
   };
@@ -1991,8 +1980,8 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                     <button
                       className="button secondary sm"
                       type="button"
-                      onClick={() => loadInsights(true)}
-                      disabled={insightsLoading || !overallStats || !hasOpenRouter}
+                      onClick={loadInsights}
+                      disabled={insightsLoading || insightsDataLoading || !overallStats}
                     >
                       {insightsLoading ? 'Gerando...' : insights ? 'Atualizar IA' : 'Gerar IA'}
                     </button>
@@ -2001,7 +1990,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                 {insightsDataLoading && (
                   <p className="subtle">Carregando estatisticas do aluno...</p>
                 )}
-                {insightsError && <p style={{ color: '#c0392b' }}>{insightsError}</p>}
+                {insightsError && <p role="alert" style={{ color: '#c0392b' }}>{insightsError}</p>}
                 {!insights && !insightsLoading && !insightsError && (
                   <p className="subtle">Nenhum insight salvo ainda.</p>
                 )}
