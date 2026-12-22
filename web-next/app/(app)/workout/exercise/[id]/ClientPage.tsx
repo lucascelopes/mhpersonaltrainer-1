@@ -10,6 +10,8 @@ import { mapExerciseDetail } from '@/lib/services/workouts';
 import { getCachedExerciseCatalog, reconcileCatalogExercise } from '@/lib/exerciseCatalogCache';
 import { usePathname } from 'next/navigation';
 
+const EXERCISE_SYNC_TIMEOUT_MS = 8000;
+
 export default function ExerciseDetailPage({ params }: { params: { id: string } }) {
   const pathname = usePathname();
   const exerciseId = exportedRouteId(pathname, '/workout/exercise', params.id);
@@ -17,21 +19,26 @@ export default function ExerciseDetailPage({ params }: { params: { id: string } 
 }
 
 function ExerciseDetailContent({ exerciseId }: { exerciseId: string }) {
-  const { data, loading, error, online, hasSnapshot, pendingWrites, refresh } = useDocumentData(
+  const { data, loading, error, online, hasSnapshot, serverConfirmed, refresh } = useDocumentData(
     exerciseId ? ['treinors', exerciseId] : [],
+    EXERCISE_SYNC_TIMEOUT_MS,
   );
   const cached = useMemo(() => getCachedExerciseCatalog()?.items.find((item) => item.id === exerciseId) ?? null, [exerciseId]);
   const liveExercise = useMemo(() => data ? mapExerciseDetail(exerciseId, data) : null, [data, exerciseId]);
   const denied = Boolean(error && 'code' in error && (error.code === 'permission-denied' || error.code === 'unauthenticated'));
   const exercise = denied ? null : liveExercise ?? (!hasSnapshot ? cached : null);
-  const ready = Boolean(liveExercise && online && !error);
+  const ready = Boolean(liveExercise && serverConfirmed);
 
   useEffect(() => {
-    if (denied || hasSnapshot && !error && !pendingWrites) reconcileCatalogExercise(exerciseId, liveExercise);
-  }, [denied, error, exerciseId, hasSnapshot, liveExercise, pendingWrites]);
+    if (denied || serverConfirmed) reconcileCatalogExercise(exerciseId, liveExercise);
+  }, [denied, exerciseId, liveExercise, serverConfirmed]);
 
-  const media = [liveExercise?.videoUrl1080, liveExercise?.videoUrl720, liveExercise?.videoUrl]
-    .map(parseVideoUrl).find(Boolean);
+  const media = Array.from(new Map(
+    [liveExercise?.videoUrl1080, liveExercise?.videoUrl720, liveExercise?.videoUrl]
+      .map(parseVideoUrl)
+      .filter((url): url is URL => url !== null)
+      .map((url) => [url.href, url]),
+  ).values());
   const photo = exercise?.fotoDoTreino || (/^[A-Za-z0-9]{20}$/.test(exerciseId) ? `/workout-photos/exercises/${exerciseId}.jpg` : null);
 
   return (
@@ -75,8 +82,8 @@ function ExerciseDetailContent({ exerciseId }: { exerciseId: string }) {
           <section className="card exercise-detail-state" aria-label="Vídeo do exercício">
             <h2>Vídeo de demonstração</h2>
             {!ready ? (
-              <p className="subtle">{loading ? 'Consultando o vídeo…' : 'Aguarde a atualização do exercício para abrir o vídeo.'}</p>
-            ) : media ? <ExerciseVideo key={media.href} url={media} title={exercise.nomeDoTreino} />
+              <p className="subtle">{online && !error ? 'Consultando o vídeo…' : 'O vídeo fica disponível depois que a ficha for atualizada.'}</p>
+            ) : media.length ? <ExerciseVideo key={JSON.stringify(media.map((url) => url.href))} urls={media} title={exercise.nomeDoTreino} />
               : <p className="subtle">Ainda não há vídeo cadastrado para este exercício.</p>}
           </section>
         </div>
@@ -94,17 +101,22 @@ function parseVideoUrl(value?: string | null) {
   }
 }
 
-function ExerciseVideo({ url, title }: { url: URL; title: string }) {
-  const [failed, setFailed] = useState(false);
-  const canPlayInline = /\.(mp4|webm|ogv|ogg)$/i.test(url.pathname);
+function ExerciseVideo({ urls, title }: { urls: URL[]; title: string }) {
+  const [sourceIndex, setSourceIndex] = useState(0);
+  const playable = urls.filter((url) => /\.(mp4|webm|ogv|ogg)$/i.test(url.pathname));
+  const current = playable[sourceIndex];
+  const exhausted = playable.length > 0 && !current;
+  const external = current || urls.find((url) => !playable.includes(url)) || urls[0];
+
   return (
     <>
-      {canPlayInline && !failed && (
-        <video className="exercise-detail-video" src={url.href} controls playsInline preload="none"
-          aria-label={`Demonstração de ${title}`} onError={() => setFailed(true)} />
+      {current && (
+        <video key={current.href} className="exercise-detail-video" src={current.href} controls playsInline preload="none"
+          aria-label={`Demonstração de ${title}`} onError={() => setSourceIndex(sourceIndex + 1)} />
       )}
-      {failed && <p role="status">Não foi possível reproduzir aqui. Abra o vídeo em uma nova aba.</p>}
-      <a className="button secondary" href={url.href} target="_blank" rel="noopener noreferrer">Abrir vídeo</a>
+      {current && sourceIndex > 0 && <p role="status">Versão alternativa disponível. Toque para reproduzir.</p>}
+      {exhausted && <p role="status">Não foi possível reproduzir aqui. Abra o vídeo em uma nova aba.</p>}
+      <a className="button secondary" href={external.href} target="_blank" rel="noopener noreferrer">Abrir vídeo</a>
     </>
   );
 }
