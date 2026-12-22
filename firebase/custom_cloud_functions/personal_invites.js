@@ -411,4 +411,7 @@ exports.claimPersonalInvite = functions.region(REGION).https.onCall(claimPersona
 exports.listPersonalStudents = functions.region(REGION).https.onCall(listPersonalStudents);
 exports.setPersonalStudentStatus = functions.region(REGION).https.onCall(setPersonalStudentStatus);
 exports.ensurePersonalIdentity = functions.region(REGION).https.onCall(ensurePersonalIdentity);
+exports.findPersonal = findPersonal;
+exports.parseCode = parseCode;
+exports.verifyInviteOwner = verifyInviteOwner;
 exports._test = { parseCode, isPremium, findPersonal, linkedStudentCount, listPersonalStudents, setPersonalStudentStatus, ensurePersonalIdentity };

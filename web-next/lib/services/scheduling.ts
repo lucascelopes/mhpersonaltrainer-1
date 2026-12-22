@@ -14,7 +14,9 @@ import {
   runTransaction,
   type DocumentData,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import { db, getFirebaseApp } from './firebase';
+import { getScheduleDateKey } from '../scheduleDate';
 import {
   Appointment,
   AppointmentType,
@@ -194,6 +196,38 @@ export async function createAppointment(
     console.error('Error creating appointment:', error);
     return { error: error.message || 'Erro ao criar agendamento' };
   }
+}
+
+export async function bookWebAppointment(
+  booking: Pick<Appointment, 'alunoId' | 'personalId' | 'data' | 'horaInicio' | 'horaFim' | 'tipo' | 'observacoes'>
+): Promise<FetchResult<string>> {
+  try {
+    const { data: day, ...fields } = booking;
+    const nextDay = new Date(day);
+    nextDay.setDate(nextDay.getDate() + 1);
+    const app = getFirebaseApp();
+    const functions = getFunctions(app, 'southamerica-east1');
+    if (process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true' &&
+        app.options.projectId === 'demo-mhportal-qa') {
+      connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+    }
+    const request = {
+      ...fields,
+      dayKey: getScheduleDateKey(day),
+      startMs: day.getTime(),
+      endMs: nextDay.getTime(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    };
+    const result = await httpsCallable<typeof request, { id: string }>(functions, 'bookWebAppointment')(request);
+    if (result.data.id) return { data: result.data.id };
+  } catch (error) {
+    const { code, message } = error as { code?: string; message?: string };
+    if (message && ['functions/already-exists', 'functions/invalid-argument',
+      'functions/failed-precondition', 'functions/permission-denied', 'functions/unauthenticated'].includes(code || '')) {
+      return { error: message };
+    }
+  }
+  return { error: 'Não foi possível salvar o compromisso. Os dados foram mantidos para uma nova tentativa.' };
 }
 
 export async function updateAppointment(

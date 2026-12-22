@@ -82,3 +82,6 @@ exports.ensurePersonalIdentity = personalInvites.ensurePersonalIdentity;
 
 const academyRegistration = require('./academy_registration.js');
 exports.registerAcademyWithCode = academyRegistration.registerAcademyWithCode;
+
+const scheduleBooking = require('./schedule_booking.js');
+exports.bookWebAppointment = scheduleBooking.bookWebAppointment;
