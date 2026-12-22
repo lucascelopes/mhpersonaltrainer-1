@@ -199,6 +199,7 @@ export const useDocumentData = <T extends DocumentData>(
     error: Error | null;
     hasSnapshot: boolean;
     pendingWrites?: boolean;
+    confirmedRevision?: number;
   };
   const [result, setResult] = useState<DocumentResult>(() => {
     const cached = getCachedDocument(ownerUid, pathKey);
@@ -217,7 +218,7 @@ export const useDocumentData = <T extends DocumentData>(
 
     const cached = getCachedDocument(ownerUid, pathKey);
     setResult((current) => current.pathKey === pathKey && current.ownerUid === ownerUid
-      ? { ...current, loading: !current.hasSnapshot || (confirmationTimeoutMs !== undefined && !current.data), error: null }
+      ? { ...current, loading: !current.hasSnapshot || (confirmationTimeoutMs !== undefined && !current.data), error: null, confirmedRevision: undefined }
       : { pathKey, ownerUid, data: cached?.data as T | null ?? null, loading: cached === null || (confirmationTimeoutMs !== undefined && !cached.data), error: null, hasSnapshot: cached !== null });
     let needsRetry = false;
     const reconnect = () => { if (needsRetry) refresh(); };
@@ -233,7 +234,12 @@ export const useDocumentData = <T extends DocumentData>(
       { includeMetadataChanges: true },
       (snapshot) => {
         if (!active) return;
-        if (snapshot.metadata.fromCache) return;
+        if (snapshot.metadata.fromCache) {
+          setResult((current) => current.confirmedRevision === undefined ? current : {
+            ...current, confirmedRevision: undefined,
+          });
+          return;
+        }
         window.clearTimeout(timeout);
         needsRetry = false;
         const data = snapshot.exists() ? ({ id: snapshot.id, ...snapshot.data() } as unknown as T) : null;
@@ -246,6 +252,7 @@ export const useDocumentData = <T extends DocumentData>(
           error: null,
           hasSnapshot: true,
           pendingWrites: snapshot.metadata.hasPendingWrites,
+          confirmedRevision: snapshot.metadata.hasPendingWrites ? undefined : revision,
         });
       },
       (err) => {
@@ -279,6 +286,7 @@ export const useDocumentData = <T extends DocumentData>(
   return {
     data: isCurrentPath ? result.data : currentCache?.data as T | null ?? null,
     hasSnapshot: isCurrentPath ? result.hasSnapshot : currentCache !== null,
+    serverConfirmed: online && isCurrentPath && result.confirmedRevision === revision,
     pendingWrites: isCurrentPath && Boolean(result.pendingWrites),
     loading: waiting && online,
     online,
