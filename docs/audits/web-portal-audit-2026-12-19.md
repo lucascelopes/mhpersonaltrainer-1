@@ -6,6 +6,8 @@ O [domínio oficial](https://mhpersonaltrainer.com.br) e o [canal de prévia](ht
 
 No Chromium, a 390 e 1280 px, as telas de entrada geral e de aluno couberam na largura do navegador. As visitas sem sessão a Treinos e Ficha do aluno redirecionaram para a entrada e preservaram o destino solicitado.
 
+Com as contas fictícias autenticadas no Firebase local, o aluno consultou o treino atribuído, o personal vinculado consultou a ficha e o treino, e o administrador consultou a ficha. A validação cobriu as consultas ao Firestore. As telas autenticadas desta rodada continuaram em teste no navegador.
+
 ## Exportação para o Firebase atualmente publicado
 
 Para reproduzir a criação de compromissos já servida pelo Hosting, defina `NEXT_PUBLIC_WEB_BOOKING_MODE=legacy` ao gerar a exportação. O formulário consulta a agenda acessível de cada perfil antes de gravar. A compilação padrão usa a reserva transacional. Essa opção depende de `bookWebAppointment` e dos dois índices compostos da Agenda. A indisponibilidade da função nunca aciona uma gravação direta na mesma tentativa.
