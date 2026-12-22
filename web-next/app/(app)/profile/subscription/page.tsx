@@ -10,6 +10,9 @@ import { useBrowserConnection } from '@/lib/firestoreHooks';
 import { cancelSubscription, formatCurrency, getSubscriptionOffers, getSubscriptionStatus, openBillingPortal } from '@/lib/services/payments';
 import styles from './page.module.css';
 
+const checkoutRetryDelay = 4000;
+const checkoutMaxRetries = 3;
+const awaitingCheckout = new Set(['not_found', 'incomplete']);
 const renewing = new Set(['active', 'trialing', 'past_due']);
 const statusNames: Record<string, string> = {
   active: 'Ativa', trialing: 'Em teste', past_due: 'Pagamento pendente',
@@ -43,6 +46,7 @@ function SubscriptionDetails({ user, role, refreshUser }: Pick<ReturnType<typeof
   const [checkoutReturn, setCheckoutReturn] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
   const request = useRef(0);
+  const checkoutRetries = useRef(0);
   const processing = useRef(false);
   const active = useRef(false);
   const online = useBrowserConnection();
@@ -53,6 +57,8 @@ function SubscriptionDetails({ user, role, refreshUser }: Pick<ReturnType<typeof
   const amount = billingAmount(subscription?.planAmount ?? subscription?.price?.unit_amount, subscription?.planCurrency ?? subscription?.price?.currency);
   const canManage = Boolean(subscription?.canManageBilling || subscription?.subscriptionId);
   const canCancel = Boolean(renewing.has(status) && subscription?.subscriptionId && !scheduled && !current?.error);
+  const checkoutPending = checkoutReturn === 'returned' && Boolean(current && !current.error) && awaitingCheckout.has(status);
+  const checkoutConfirmed = checkoutReturn === 'returned' && (status === 'active' || status === 'trialing');
   const confirming = canCancel && confirmingId === subscription?.subscriptionId;
   const offers = getSubscriptionOffers(role);
   const offerTitle = role === 'aluno' ? 'Plano do aluno' : 'Planos Premium';
@@ -83,6 +89,19 @@ function SubscriptionDetails({ user, role, refreshUser }: Pick<ReturnType<typeof
       window.removeEventListener('online', refresh);
     };
   }, [refresh]);
+
+  useEffect(() => {
+    if (!checkoutPending || !online || checkoutRetries.current >= checkoutMaxRetries) return;
+    const timer = window.setTimeout(() => {
+      checkoutRetries.current += 1;
+      void refresh();
+    }, checkoutRetryDelay);
+    return () => window.clearTimeout(timer);
+  }, [checkoutPending, current, online, refresh]);
+
+  useEffect(() => {
+    if (checkoutConfirmed) void refreshUser();
+  }, [checkoutConfirmed, refreshUser]);
 
   async function manage(action: 'portal' | 'cancel') {
     if (!online || processing.current || (action === 'cancel' && !confirming)) return;
@@ -125,19 +144,18 @@ function SubscriptionDetails({ user, role, refreshUser }: Pick<ReturnType<typeof
         <section className={`card ${styles.billing}`} aria-labelledby="billing-details">
           <h2 id="billing-details">Sua assinatura</h2>
           {checkoutReturn === 'canceled' && <p role="status">Você saiu do pagamento. Pode retomar o plano abaixo.</p>}
-          {checkoutReturn === 'returned' && (
+          {checkoutConfirmed && <p role="status">Sua assinatura foi confirmada.</p>}
+          {checkoutPending && (
             <div>
-              <p role="status">{user?.assinatura ? 'Sua assinatura está ativa.' : 'Aguardando a confirmação do Stripe.'}</p>
-              {!user?.assinatura && (
-                <button type="button" className="button secondary" onClick={() => void Promise.allSettled([refresh(), refreshUser()])}>
-                  Atualizar status
-                </button>
-              )}
+              <p role="status">{online ? 'Aguardando a confirmação do Stripe.' : 'A confirmação será consultada quando a conexão voltar.'}</p>
+              <button type="button" className="button secondary" onClick={() => void refresh()} disabled={!online}>
+                Atualizar status
+              </button>
             </div>
           )}
           {!current && <p role="status">Consultando assinatura…</p>}
           {current?.error && <p role="alert">{subscription ? 'Exibindo o último status confirmado. ' : ''}{current.error}</p>}
-          {current && (!current.error || subscription) && (
+          {current && !checkoutPending && (!current.error || subscription) && (
             status === 'not_found' || !status
               ? <p>Nenhuma assinatura encontrada para esta conta.</p>
               : <dl className={styles.details}>
@@ -193,7 +211,7 @@ function SubscriptionDetails({ user, role, refreshUser }: Pick<ReturnType<typeof
           <Link href="/support/ticket?queue=financeiro">Falar com o suporte financeiro</Link>
         </section>
         <AiAccessStatus showManageLink={false} />
-        {offers.length > 0 && current && !current.error && ['not_found', 'canceled', 'incomplete_expired'].includes(status) && !user?.assinatura && (
+        {offers.length > 0 && current && !current.error && !checkoutPending && ['not_found', 'canceled', 'incomplete_expired'].includes(status) && !user?.assinatura && (
           <section aria-labelledby="subscription-offers-title" className={styles.plans}>
             <h2 id="subscription-offers-title">{offerTitle}</h2>
             <div className="subscription-plan-grid">
