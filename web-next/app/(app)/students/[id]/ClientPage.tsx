@@ -80,6 +80,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
   const [actionLoading, setActionLoading] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
   const [actionError, setActionError] = useState('');
+  const actionPending = useRef(false);
   const actionsId = useId();
   const actionsButton = useRef<HTMLButtonElement>(null);
   const photoInputId = useId();
@@ -124,12 +125,13 @@ function StudentProfile({ studentId }: { studentId: string }) {
   };
 
   const handleToggleStatus = async () => {
-    if (!isPersonal || !user?.uid || !data || !online) return;
+    if (!isPersonal || !user?.uid || !data || !online || error || actionPending.current) return;
     const isInactive = status === 'inativo';
     if (!isInactive) {
       const confirmed = window.confirm('Desativar o acesso deste aluno ao MHPersonal?');
       if (!confirmed) return;
     }
+    actionPending.current = true;
     setActionLoading(true);
     setActionError('');
     setActionMessage('');
@@ -143,19 +145,20 @@ function StudentProfile({ studentId }: { studentId: string }) {
           personalName: user.displayName,
         }
       );
-      setActionMessage(isInactive ? 'Aluno ativado.' : 'Aluno desativado.');
+      setActionMessage(isInactive ? 'Acesso do aluno reativado.' : 'Acesso do aluno desativado.');
     } catch (err: any) {
       setActionError(err?.message || 'Erro ao atualizar status.');
     } finally {
+      actionPending.current = false;
       setActionLoading(false);
-      setTimeout(() => setActionMessage(''), 2200);
     }
   };
 
   const handleRemoveStudent = async () => {
-    if (!isPersonal || !user?.uid || !data || !online) return;
+    if (!isPersonal || !user?.uid || !data || !online || error || actionPending.current) return;
     const confirmed = window.confirm('Remover este aluno da sua lista? A conta dele continuará ativa.');
     if (!confirmed) return;
+    actionPending.current = true;
     setActionLoading(true);
     setActionError('');
     setActionMessage('');
@@ -166,8 +169,8 @@ function StudentProfile({ studentId }: { studentId: string }) {
     } catch (err: any) {
       setActionError(err?.message || 'Erro ao remover aluno.');
     } finally {
+      actionPending.current = false;
       setActionLoading(false);
-      setTimeout(() => setActionMessage(''), 2200);
     }
   };
 
@@ -299,6 +302,12 @@ function StudentProfile({ studentId }: { studentId: string }) {
               </div>
             </div>
             <div className={styles.actions}>
+              {isPersonal && status === 'inativo' && (
+                <button type="button" className="button primary" onClick={handleToggleStatus}
+                  disabled={actionLoading || !online || Boolean(error)}>
+                  Reativar aluno
+                </button>
+              )}
               <Link href={`/workout/create?${studentQuery}`} className="button">Criar treino</Link>
               <Link href={`/evaluations/create?${studentQuery}`} className="button secondary">Nova avaliação</Link>
               {isPersonal && (
@@ -322,23 +331,23 @@ function StudentProfile({ studentId }: { studentId: string }) {
                       className="button ghost"
                       aria-controls={actionsId}
                       aria-expanded={actionMenuOpen}
-                      disabled={actionLoading || !online}
+                      disabled={actionLoading || !online || Boolean(error)}
                       onClick={() => setActionMenuOpen((prev) => !prev)}
                     >
                       Mais ações
                     </button>
                     <div id={actionsId} className={`student-profile-actions-popover ${styles.popover}`} hidden={!actionMenuOpen}>
-                      <button
+                      {status === 'ativo' && <button
                         type="button"
-                        className={`button ghost sm ${status === 'inativo' ? 'is-success' : 'is-warning'}`}
+                        className="button ghost sm is-warning"
                         onClick={() => {
                           setActionMenuOpen(false);
                           actionsButton.current?.focus();
                           void handleToggleStatus();
                         }}
                       >
-                        {status === 'inativo' ? 'Reativar aluno' : 'Desativar acesso'}
-                      </button>
+                        Desativar acesso
+                      </button>}
                       <button
                         type="button"
                         className="button ghost sm is-danger"

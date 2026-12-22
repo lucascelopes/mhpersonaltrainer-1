@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
+import { useAdminAccountStatus } from '@/components/admin/useAdminAccountStatus';
 import { formatDate, useDocumentData } from '@/lib/firestoreHooks';
 import { getAdminDirectoryRole, type DirectoryAccount } from '@/lib/adminDirectoryRole';
 import styles from './page.module.css';
@@ -45,7 +46,7 @@ export default function AdminStudentDetailPage({ params }: { params: { id: strin
       breadcrumbs={[{ label: 'Admin', href: '/admin' }, { label: 'Alunos', href: '/admin/students' }]}
     >
       <AdminGate>
-        <StudentDetails studentId={studentId} />
+        <StudentDetails key={studentId} studentId={studentId} />
       </AdminGate>
     </PageShell>
   );
@@ -53,12 +54,14 @@ export default function AdminStudentDetailPage({ params }: { params: { id: strin
 
 function StudentDetails({ studentId }: { studentId: string }) {
   const { data, loading, error, online, refresh } = useDocumentData<StudentDoc>(['users', studentId]);
+  const { savingId, feedback, canChangeStatus, changeStatus } = useAdminAccountStatus();
   const isStudent = data && getAdminDirectoryRole(data) === 'aluno';
   const name = data?.displayName || data?.display_name || data?.email?.split('@')[0] || 'Aluno sem nome';
   const joinedAt = data?.alunoDesde || data?.created_time || data?.createdTime;
   const location = [data?.cidade || data?.city || data?.cidadeAtual, data?.estado || data?.uf || data?.state]
     .filter(Boolean).join(' · ');
   const studentQuery = `?studentId=${encodeURIComponent(studentId)}`;
+  const suspended = isTrue(data?.acessoSuspenso);
 
   return (
     <>
@@ -96,10 +99,25 @@ function StudentDetails({ studentId }: { studentId: string }) {
                 <h2 id="student-name">{name}</h2>
                 <p>{data.email || 'E-mail não informado'}</p>
               </div>
-              <span className={`${styles.status} ${isTrue(data.acessoSuspenso) ? styles.suspended : styles.active}`}>
-                {isTrue(data.acessoSuspenso) ? 'Acesso suspenso' : 'Acesso ativo'}
-              </span>
+              <div className={styles.access}>
+                <span className={`${styles.status} ${suspended ? styles.suspended : styles.active}`}>
+                  {suspended ? 'Acesso suspenso' : 'Acesso ativo'}
+                </span>
+                {canChangeStatus(studentId) && (
+                  <button
+                    type="button"
+                    className={`button ${suspended ? 'primary' : 'secondary'}`}
+                    disabled={!online || Boolean(error) || Boolean(savingId)}
+                    onClick={() => void changeStatus({ id: studentId, name, suspended })}
+                  >
+                    {savingId ? 'Salvando…' : suspended ? 'Reativar aluno' : 'Suspender acesso'}
+                  </button>
+                )}
+              </div>
             </section>
+            {feedback?.id === studentId && (
+              <div className={styles.state} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</div>
+            )}
 
             <nav className={styles.shortcuts} aria-label="Acompanhamento do aluno">
               <Link className="button secondary" href={'/workouts' + studentQuery}>Treinos</Link>
