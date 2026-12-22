@@ -14,12 +14,13 @@ import {
   orderBy, 
   limit,
   updateDoc,
+  runTransaction,
   serverTimestamp,
   arrayRemove,
   deleteField,
   DocumentReference
 } from 'firebase/firestore';
-import { getFirebaseDb } from './firebase';
+import { getFirebaseAuth, getFirebaseDb } from './firebase';
 import { listPersonalStudents, setPersonalStudentStatus } from './personalInvite';
 import { User } from '../types/user';
 import type { UserWorkout } from '../types/workout';
@@ -1022,52 +1023,59 @@ async function updateStudentStatus(
 }
 
 async function removeStudentFromPersonal(personalId: string, studentId: string): Promise<void> {
-  try {
-    const db = getFirebaseDb();
-    const [codigoPersonal, studentSnap] = await Promise.all([
-      getCodigoPersonal(personalId),
-      getDoc(doc(db, 'users', studentId)),
-    ]);
+  if (!personalId || !studentId || studentId.includes('/') || personalId === studentId ||
+      getFirebaseAuth().currentUser?.uid !== personalId) {
+    throw new Error('Não foi possível identificar este vínculo.');
+  }
 
-    if (studentSnap.exists()) {
-      const data = studentSnap.data();
-      const updates: Record<string, any> = {};
-      if (codigoPersonal && data.codigoPersonal && String(data.codigoPersonal) === String(codigoPersonal)) {
-        updates.codigoPersonal = deleteField();
-        updates.personalVinculadoEm = deleteField();
-        updates.nameDoSeuPersonal = deleteField();
-      }
-      if (Object.keys(updates).length) {
-        await updateDoc(doc(db, 'users', studentId), updates);
-      }
+  const db = getFirebaseDb();
+  const personalRef = doc(db, 'users', personalId);
+  const studentRef = doc(db, 'users', studentId);
+  const [nested, legacy] = await Promise.all([
+    getDocsFromServer(collection(personalRef, 'personalAccount')),
+    getDocsFromServer(query(collection(db, 'professorAccount'), where('uid', '==', personalId))),
+  ]);
+  const rosterRefs = [...nested.docs, ...legacy.docs].map((snapshot) => snapshot.ref);
+  const rosterEntries = (list: unknown) => Array.isArray(list) ? list.filter((entry) =>
+    entry === studentId ||
+    (typeof entry?.path === 'string' ? entry.path === studentRef.path : entry?.id === studentId),
+  ) : [];
+
+  await runTransaction(db, async (transaction) => {
+    const [personal, student, ...rosters] = await Promise.all([
+      transaction.get(personalRef),
+      transaction.get(studentRef),
+      ...rosterRefs.map((reference) => transaction.get(reference)),
+    ]);
+    const data = student.data();
+    const linkedId = data?.personalAccountId;
+    const reference = data?.personalAccount;
+    const matchesReference = reference?.path ? reference.path === personalRef.path
+      : !reference?.id || reference.id === personalId;
+    if (!personal.exists() || !data || !hasDirectPersonalLink(data, personalId) ||
+        (linkedId && linkedId !== personalId) || !matchesReference) {
+      throw new Error('O vínculo deste aluno mudou. Atualize a ficha antes de tentar novamente.');
     }
 
-    const studentRef = doc(db, 'users', studentId);
-    await updateDoc(doc(db, 'users', personalId), {
-      alunos: arrayRemove(studentId, studentRef),
+    transaction.update(studentRef, {
+      personalAccountId: deleteField(),
+      personalAccount: deleteField(),
+      codigoPersonal: deleteField(),
+      personalVinculadoEm: deleteField(),
+      nameDoSeuPersonal: deleteField(),
+      vinculadoPorAcademia: deleteField(),
     });
-
-    const personalAccountRef = collection(db, 'users', personalId, 'personalAccount');
-    const personalSnapshot = await getDocs(personalAccountRef);
-    await Promise.all(
-      personalSnapshot.docs.map((docItem) =>
-        updateDoc(docItem.ref, { userList: arrayRemove(studentId, studentRef) })
-      )
-    );
-
-    const professorAccountRef = collection(db, 'professorAccount');
-    const professorSnapshot = await getDocs(
-      query(professorAccountRef, where('uid', '==', personalId), limit(1))
-    );
-    await Promise.all(
-      professorSnapshot.docs.map((docItem) =>
-        updateDoc(docItem.ref, { userList: arrayRemove(studentId, studentRef) })
-      )
-    );
-  } catch (error) {
-    console.error('Error removing student from personal:', error);
-    throw error;
-  }
+    const personalEntries = rosterEntries(personal.data()?.alunos);
+    if (personalEntries.length) {
+      transaction.update(personalRef, { alunos: arrayRemove(...personalEntries) });
+    }
+    for (const roster of rosters) {
+      const entries = rosterEntries(roster.data()?.userList);
+      if (entries.length) transaction.update(roster.ref, { userList: arrayRemove(...entries) });
+    }
+  });
+  clearPersonalStudentsCache();
+  clearDashboardCache();
 }
 
 export const firestoreService = {
