@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import PageShell from '@/components/PageShell';
+import UserScopePicker from '@/components/data/UserScopePicker';
 import { doc, getDocFromServer } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL, type StorageReference } from 'firebase/storage';
 import { db, storage } from '@/lib/firebaseClient';
@@ -16,11 +17,20 @@ export default function DocumentsUploadPage() {
   const [title, setTitle] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [pickedId, setPickedId] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [step, setStep] = useState<'checking' | 'upload' | 'register' | null>(null);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState<{ id: string; scope: string; label: string } | null>(null);
   const pending = useRef(false);
-  const uploaded = useRef<{ file: File; targetId: string; documentId: string; ref: StorageReference; url?: string } | null>(null);
+  const uploaded = useRef<{
+    actor: string;
+    file: File;
+    targetId: string;
+    documentId: string;
+    ref: StorageReference;
+    attempted: boolean;
+    url?: string;
+  } | null>(null);
+  const saving = step !== null;
 
   const requestedId = pickedId ?? userId;
   const student = roster.students.find((item) => (item.uid || item.id) === requestedId);
@@ -38,8 +48,12 @@ export default function DocumentsUploadPage() {
       setError('Informe o destinatário, o nome do documento e selecione um arquivo.');
       return;
     }
+    if (!navigator.onLine) {
+      setError('Sem conexão. Reconecte-se para enviar o documento.');
+      return;
+    }
     pending.current = true;
-    setSaving(true);
+    setStep('checking');
     setError('');
     try {
       let label = 'seus arquivos';
@@ -63,15 +77,27 @@ export default function DocumentsUploadPage() {
         label = recipient.displayName || recipient.display_name || 'o destinatário';
       }
       let transfer = uploaded.current;
-      if (!transfer || transfer.file !== file || transfer.targetId !== targetId) {
+      if (!transfer || transfer.actor !== user.uid || transfer.file !== file || transfer.targetId !== targetId) {
         const fileName = file.name.replace(/[\\/]/g, '_');
         const documentId = crypto.randomUUID();
         const object = ref(storage, 'users/' + targetId + '/documents/' + documentId + '-' + fileName);
-        const upload = await uploadBytes(object, file);
-        transfer = { file, targetId, documentId, ref: upload.ref };
+        transfer = { actor: user.uid, file, targetId, documentId, ref: object, attempted: false };
         uploaded.current = transfer;
       }
-      transfer.url ??= await getDownloadURL(transfer.ref);
+      setStep('upload');
+      if (!transfer.url && transfer.attempted) {
+        try {
+          transfer.url = await getDownloadURL(transfer.ref);
+        } catch (reason) {
+          if ((reason as { code?: string })?.code !== 'storage/object-not-found') throw reason;
+        }
+      }
+      if (!transfer.url) {
+        transfer.attempted = true;
+        await uploadBytes(transfer.ref, file);
+        transfer.url = await getDownloadURL(transfer.ref);
+      }
+      setStep('register');
       const result = await createUserDocument(targetId, { nome: title.trim(), arquivos: transfer.url }, transfer.documentId);
       if (result.error || !result.data) {
         setError('O arquivo foi carregado, mas não apareceu na biblioteca. Tente salvar novamente.');
@@ -83,7 +109,7 @@ export default function DocumentsUploadPage() {
       setError('Não foi possível concluir o envio. O arquivo e o título foram mantidos para uma nova tentativa.');
     } finally {
       pending.current = false;
-      setSaving(false);
+      setStep(null);
     }
   };
 
@@ -96,8 +122,8 @@ export default function DocumentsUploadPage() {
       <div className={styles.workspace}>
         {saved ? (
           <section className="card">
-            <h2 role="status">Documento salvo</h2>
-            <p>{isStudent ? 'O arquivo está na sua biblioteca.' : 'O arquivo está disponível para ' + saved.label + '.'}</p>
+            <h2>Documento salvo</h2>
+            <p role="status">{isStudent ? 'O arquivo está na sua biblioteca.' : 'O arquivo está disponível para ' + saved.label + '.'}</p>
             <div className={styles.toolbar}>
               <Link className="button" href={'/documents/view/' + encodeURIComponent(saved.id) + saved.scope}>Ver documento</Link>
               <Link className="button secondary" href={listPath + saved.scope}>Voltar à biblioteca</Link>
@@ -118,12 +144,7 @@ export default function DocumentsUploadPage() {
             {isTrainer && roster.error && <p role="status">{roster.error} <button type="button" className="button secondary sm" onClick={roster.retry}>Atualizar lista</button></p>}
             {isTrainer && roster.hasUnconfirmedLinks && <p>Cadastros com vínculo antigo precisam confirmar o vínculo para receber documentos.</p>}
             {isTrainer && !roster.loading && !roster.error && !roster.students.length && <p>Nenhum aluno vinculado. <Link href="/students">Ver alunos</Link></p>}
-            {isAdmin && (
-              <label className="documents-upload-label">
-                UID do destinatário
-                <input required className="documents-upload-input" value={requestedId} disabled={saving} onChange={(event) => setPickedId(event.target.value)} />
-              </label>
-            )}
+            {isAdmin && <UserScopePicker selection={{ id: targetId, onChange: setPickedId, disabled: saving }} />}
             <label className="documents-upload-label">
               Nome do documento
               <input required className="documents-upload-input" value={title} disabled={saving} onChange={(event) => setTitle(event.target.value)} />
@@ -136,9 +157,10 @@ export default function DocumentsUploadPage() {
               </div>
             </label>
             {error && <p className="documents-upload-error" role="alert">{error}</p>}
+            {saving && <p role="status">{step === 'checking' ? 'Conferindo destinatário…' : step === 'upload' ? 'Enviando arquivo…' : 'Registrando na biblioteca…'}</p>}
             <div className="documents-upload-actions">
               <button className="button" type="submit" disabled={saving || !targetId || !file || !title.trim()}>
-                {saving ? 'Salvando…' : isStudent ? 'Adicionar à biblioteca' : 'Enviar documento'}
+                {isStudent ? 'Adicionar à biblioteca' : 'Enviar documento'}
               </button>
             </div>
           </form>

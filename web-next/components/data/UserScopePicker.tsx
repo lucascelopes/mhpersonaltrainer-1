@@ -16,14 +16,18 @@ const normalize = (value: string) => value.trim().normalize('NFD').replace(/\p{D
 const clean = (value: unknown) => typeof value === 'string' ? value.trim() : '';
 const nameOf = (profile: DirectoryUser) => clean(profile.displayName) || clean(profile.display_name) || clean(profile.email) || 'Cadastro sem nome';
 
-export default function UserScopePicker() {
+type RecipientSelection = { id: string; onChange: (id: string) => void; disabled?: boolean };
+
+export default function UserScopePicker({ selection }: { selection?: RecipientSelection } = {}) {
   const { role, user } = useAuth();
   if (role !== 'admin' || !user?.uid) return null;
-  return <AdminScopePicker key={user.uid} />;
+  return <AdminScopePicker key={user.uid} selection={selection} />;
 }
 
-function AdminScopePicker() {
-  const { userId, setUserId } = useUserScope();
+function AdminScopePicker({ selection }: { selection?: RecipientSelection }) {
+  const { userId: scopeUid, setUserId } = useUserScope();
+  const userId = selection?.id ?? scopeUid;
+  const disabled = selection?.disabled ?? false;
   const inputId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -40,27 +44,30 @@ function AdminScopePicker() {
     : [], [directory.data, term]);
 
   const select = (id: string) => {
-    setUserId(id);
+    if (disabled) return;
+    (selection?.onChange ?? setUserId)(id);
     setQuery('');
     setManualUid('');
     searchRef.current?.focus();
   };
 
   return (
-    <section className={`card ${styles.picker}`} aria-label="Filtro por usuário">
+    <section className={selection ? styles.picker : `card ${styles.picker}`} aria-label={selection ? 'Destinatário' : 'Filtro por usuário'}>
       <div className={styles.header}>
         <div className={styles.selection}>
-          <strong>{selected ? nameOf(selected) : userId ? 'Cadastro selecionado' : 'Consultar um cadastro'}</strong>
+          <strong>{selected ? nameOf(selected) : userId ? 'Cadastro selecionado' : selection ? 'Escolher destinatário' : 'Consultar um cadastro'}</strong>
           {userId && <span className="subtle">{clean(selected?.email) || userId}</span>}
         </div>
         {userId && (
-          <button type="button" className="button secondary" onClick={() => select('')}>Limpar filtro</button>
+          <button type="button" className="button secondary" disabled={disabled} onClick={() => select('')}>
+            {selection ? 'Trocar destinatário' : 'Limpar filtro'}
+          </button>
         )}
       </div>
 
       <label htmlFor={inputId} className={styles.label}>Buscar por nome ou e-mail</label>
       <input id={inputId} ref={searchRef} type="search" value={query} autoComplete="off"
-        onChange={(event) => setQuery(event.target.value)} />
+        disabled={disabled} onChange={(event) => setQuery(event.target.value)} />
 
       {term.length >= 2 && (
         directory.error ? (
@@ -70,7 +77,7 @@ function AdminScopePicker() {
             <ul className={styles.results} aria-label="Cadastros encontrados">
               {results.slice(0, 6).map((profile) => (
                 <li key={profile.id}>
-                  <button type="button" onClick={() => select(profile.id)}>
+                  <button type="button" disabled={disabled} onClick={() => select(profile.id)}>
                     <strong>{nameOf(profile)}</strong>
                     <span>{clean(profile.email) || profile.id}</span>
                   </button>
@@ -87,7 +94,7 @@ function AdminScopePicker() {
       <details className={styles.manual}>
         <summary>Usar UID</summary>
         <div className={styles.controls}>
-          <input aria-label="UID do usuário" value={manualUid} autoComplete="off" placeholder="UID do usuário"
+          <input aria-label="UID do usuário" value={manualUid} autoComplete="off" placeholder="UID do usuário" disabled={disabled}
             onChange={(event) => setManualUid(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && validUid) {
@@ -95,7 +102,7 @@ function AdminScopePicker() {
                 select(uid);
               }
             }} />
-          <button type="button" className="button secondary" disabled={!validUid} onClick={() => select(uid)}>Aplicar UID</button>
+          <button type="button" className="button secondary" disabled={disabled || !validUid} onClick={() => select(uid)}>Aplicar UID</button>
         </div>
       </details>
     </section>
