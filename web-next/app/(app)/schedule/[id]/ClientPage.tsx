@@ -36,6 +36,7 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
     : null;
   const denied = Boolean(syncError && 'code' in syncError && (syncError.code === 'permission-denied' || syncError.code === 'unauthenticated'));
   const appointment = denied ? null : synced ?? cached;
+  const appointmentEnd = typeof appointment?.endAtMs === 'number' ? new Date(appointment.endAtMs) : null;
   const agendaHref = appointment ? `/schedule?date=${getScheduleDateKey(appointment.data)}` : '/schedule';
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -86,7 +87,15 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
           <p className={styles.status} role="status">{status}</p>
           <dl className={styles.facts}>
             <div><dt>Data</dt><dd>{formatDate(appointment.data)}</dd></div>
-            <div><dt>Horário</dt><dd>{appointment.horaInicio || '—'}{appointment.horaFim ? ` às ${appointment.horaFim}` : ''}</dd></div>
+            <div>
+              <dt>Horário</dt>
+              <dd>
+                {appointment.horaInicio || '—'}
+                {appointment.horaFim ? ` às ${appointment.horaFim}` : ''}
+                {appointmentEnd && getScheduleDateKey(appointmentEnd) !== getScheduleDateKey(appointment.data)
+                  ? ` de ${formatDate(appointmentEnd)}` : ''}
+              </dd>
+            </div>
             {role === 'aluno' && appointment.personalNome && <div><dt>Personal</dt><dd>{appointment.personalNome}</dd></div>}
             {role !== 'aluno' && appointment.alunoNome && <div><dt>Aluno</dt><dd>{appointment.alunoNome}</dd></div>}
             {appointment.local && <div><dt>Local</dt><dd>{appointment.local}</dd></div>}
