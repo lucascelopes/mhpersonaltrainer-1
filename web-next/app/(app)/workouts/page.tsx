@@ -95,8 +95,7 @@ export default function WorkoutsPage() {
   const [loadedWorkoutsStudentId, setLoadedWorkoutsStudentId] = useState('');
   const [workoutsError, setWorkoutsError] = useState('');
   const [studentAerobicWorkouts, setStudentAerobicWorkouts] = useState<AerobicWorkout[]>(() => user?.uid && role === 'aluno' ? getCachedAerobicWorkouts(user.uid, user.uid)?.items || [] : []);
-  const [studentLoading, setStudentLoading] = useState(() => !(user?.uid && role === 'aluno' && (getCachedUserWorkouts(user.uid, user.uid, false) || getCachedAerobicWorkouts(user.uid, user.uid))));
-  const [studentSyncing, setStudentSyncing] = useState(true);
+  const [studentLoading, setStudentLoading] = useState(() => !(user?.uid && role === 'aluno' && getCachedUserWorkouts(user.uid, user.uid, false) && getCachedAerobicWorkouts(user.uid, user.uid)));
   const [studentWorkoutErrors, setStudentWorkoutErrors] = useState<string[]>([]);
   const [workoutsAttempt, setWorkoutsAttempt] = useState(0);
   const paramStudentId = searchParams.get('studentId') || '';
@@ -198,8 +197,7 @@ export default function WorkoutsPage() {
       setStudentAerobicWorkouts(items);
       reportAccess('cárdio', denied);
     });
-    setStudentLoading(!cached && !cachedAerobic);
-    setStudentSyncing(true);
+    setStudentLoading(!cached || !cachedAerobic);
     setStudentWorkoutErrors([]);
     const uid = user.uid;
     const strength = refreshUserWorkoutsNow(uid).then((result) => {
@@ -221,7 +219,6 @@ export default function WorkoutsPage() {
         ...(cardio.status === 'rejected' || cardio.value ? ['cárdio'] : []),
       ]);
       setStudentLoading(false);
-      setStudentSyncing(false);
     });
     return () => {
       active = false;
@@ -311,7 +308,7 @@ export default function WorkoutsPage() {
                 const duration = String(workout.duracao || '').trim();
                 const exerciseCount = Array.isArray(workout.treino) ? workout.treino.length : 0;
                 return (
-                  <Link key={workout.id} href={`/workout/${encodeURIComponent(workout.id)}`} className="student-workout-card">
+                  <Link key={`strength:${workout.id}`} href={`/workout/${encodeURIComponent(workout.id)}`} className="student-workout-card">
                     <div className="student-workout-header">
                       <div className="student-workout-badge">
                         <IconBarbell />
@@ -351,7 +348,7 @@ export default function WorkoutsPage() {
                 ? [workout.treino]
                 : [];
               return (
-                <Link key={workout.id} href={`/workout/aerobico?rotina=${encodeURIComponent(workout.id)}`} className="student-workout-card">
+                <Link key={`aerobic:${workout.id}`} href={`/workout/aerobico?rotina=${encodeURIComponent(workout.id)}`} className="student-workout-card">
                   <div className="student-workout-header">
                     <div className="student-workout-badge is-aerobic">
                       <IconBicycle />
@@ -383,7 +380,7 @@ export default function WorkoutsPage() {
                 </Link>
               );
             })
-          ) : studentLoading || studentSyncing ? (
+          ) : studentLoading ? (
             <p className="student-workouts-empty" role="status">Buscando suas rotinas…</p>
           ) : studentWorkoutErrors.length ? null : (
             <div className="student-workouts-empty">

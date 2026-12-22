@@ -639,12 +639,16 @@ export async function fetchExerciseById(exerciseId: string): Promise<QueryResult
 }
 
 export function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout {
+  const storedExercises = Array.isArray(data.treino) ? data.treino : data.exercicios;
+  const exerciseConfigs = data.exerciseConfigs ?? data.exercicios;
+  const name = [data.nomeDoTreino, data.nomeDotreino, data.nome]
+    .find((value): value is string => typeof value === 'string' && Boolean(value.trim()));
   const workout: UserWorkout = {
     id,
-    nomeDoTreino: data.nomeDoTreino || 'Treino',
+    nomeDoTreino: name || 'Treino',
     obsInstrucao: data.obsInstrucao,
     duracao: data.duracao,
-    treino: normalizeWorkoutExerciseNames(data.treino),
+    treino: normalizeWorkoutExerciseNames(storedExercises),
     seriesRep: data.seriesRep || [],
     repeticoes: data.repeticoes || [],
     carga: data.carga || [],
@@ -652,16 +656,21 @@ export function mapAssignedWorkout(id: string, data: DocumentData): UserWorkout 
     videoUrls: data.videoUrls || [],
     fotoUrls: data.fotoUrls || [],
     arquivos: data.arquivos === true || data.arquivos === 'true',
-    diasDaSemana: data.diasDaSemana || [],
+    tipoTreino: typeof data.tipoTreino === 'string' ? data.tipoTreino : undefined,
+    categoria: typeof data.categoria === 'string' ? data.categoria : undefined,
+    concluido: data.concluido === true || data.concluido === 'true',
+    diasDaSemana: Array.isArray(data.diasDaSemana)
+      ? data.diasDaSemana.filter((day: unknown) => typeof day === 'string')
+      : typeof data.diasDaSemana === 'string' ? data.diasDaSemana.split(/[,;]/).map((day: string) => day.trim()).filter(Boolean) : [],
     data: coerceDate(data.data),
     lastCompletedAt: coerceDate(data.lastCompletedAt),
     lastSessionAt: coerceDate(data.lastSessionAt),
     lastSessionStatus: data.lastSessionStatus,
-    createdAt: coerceDate(data.createdAt),
+    createdAt: coerceDate(data.createdAt) || coerceDate(data.dataCriacao),
     updatedAt: coerceDate(data.updatedAt),
   };
-  workout.seriesValues = readAssignedWorkoutSets(workout, data.seriesValues, data.exerciseConfigs);
-  Object.assign(workout, readAssignedWorkoutMedia(workout, data.exerciseConfigs));
+  workout.seriesValues = readAssignedWorkoutSets(workout, data.seriesValues, exerciseConfigs);
+  Object.assign(workout, readAssignedWorkoutMedia(workout, exerciseConfigs));
   return workout;
 }
 
@@ -671,34 +680,15 @@ async function fetchUserWorkoutsFromServer(
 ): Promise<QueryResult<UserWorkout[]>> {
   try {
     const workoutsRef = collection(db, 'users', userId, 'createTreinos');
-    const q = query(workoutsRef, orderBy('nomeDoTreino', 'desc'));
-    const snapshot = await getDocsFromServer(q);
-    const workouts: UserWorkout[] = snapshot.docs.map((item) => mapAssignedWorkout(item.id, item.data()));
-    const filtered = workouts.filter((workout) =>
-      archived ? workout.arquivos === true : workout.arquivos !== true
-    );
-    return { data: filtered, error: null };
+    // Firestore orderBy omits older documents that do not have nomeDoTreino.
+    const snapshot = await getDocsFromServer(workoutsRef);
+    const workouts = snapshot.docs
+      .map((item) => mapAssignedWorkout(item.id, item.data()))
+      .filter((workout) => Boolean(workout.arquivos) === archived)
+      .sort((left, right) => right.nomeDoTreino.toLowerCase().localeCompare(left.nomeDoTreino.toLowerCase(), 'pt-BR'));
+    return { data: workouts, error: null };
   } catch (error: any) {
-    if (isWorkoutAccessDenied(error.code) || error.code === 'unavailable') {
-      return { data: null, error: error.message, accessDenied: isWorkoutAccessDenied(error.code) };
-    }
-    try {
-      const workoutsRef = collection(db, 'users', userId, 'createTreinos');
-      const q = query(workoutsRef);
-      const snapshot = await getDocsFromServer(q);
-      const workouts: UserWorkout[] = snapshot.docs.map((item) => mapAssignedWorkout(item.id, item.data()));
-      const filtered = workouts.filter((workout) =>
-        archived ? workout.arquivos === true : workout.arquivos !== true
-      );
-      filtered.sort((a, b) => {
-        const aName = (a.nomeDoTreino || '').toLowerCase();
-        const bName = (b.nomeDoTreino || '').toLowerCase();
-        return bName.localeCompare(aName);
-      });
-      return { data: filtered, error: null };
-    } catch (fallbackError: any) {
-      return { data: null, error: fallbackError.message || error.message, accessDenied: isWorkoutAccessDenied(fallbackError.code) };
-    }
+    return { data: null, error: error.message, accessDenied: isWorkoutAccessDenied(error.code) };
   }
 }
 
