@@ -7,6 +7,7 @@ type InvitePreview = {
   displayName: string;
   specialization: string;
   code: string;
+  alreadyLinked?: boolean;
 };
 
 declare global {

@@ -243,15 +243,19 @@ test('retires an old invitation code once the professional has a different prima
   const legacy = db.doc('professorAccount/qa-invite-retired-' + suffix);
   const second = db.doc('users/qa-invite-active-legacy-' + suffix);
   const secondLegacy = db.doc('professorAccount/qa-invite-active-legacy-' + suffix);
-  const preview = (code) => invites.previewPersonalInvite.run({ code }, {});
+  const student = db.doc('users/qa-invite-reassigned-student-' + suffix);
+  const preview = (code, context = {}) => invites.previewPersonalInvite.run({ code }, context);
+  const studentContext = { auth: { uid: student.id } };
   const prepare = (ref) => invites.ensurePersonalIdentity.run({}, { auth: { uid: ref.id } });
 
   try {
     await Promise.all([
       owner.set({ accountType: 'personal', display_name: 'Personal QA' }),
       legacy.set({ uid: owner.id, codigoPersonal: oldCode }),
+      student.set({ accountType: 'aluno', codigoPersonal: oldCode, personalAccountId: owner.id, personalAccount: owner }),
     ]);
     assert.equal((await preview(oldCode)).displayName, 'Personal QA');
+    assert.equal((await preview(oldCode, studentContext)).alreadyLinked, true);
     const original = await invites.findPersonal(db, invites.parseCode(oldCode));
     await owner.update({ codigoPersonal: currentCode });
     await assert.rejects(preview(oldCode), (error) => error.code === 'not-found');
@@ -265,6 +269,11 @@ test('retires an old invitation code once the professional has a different prima
     ]);
     assert.equal((await preview(oldCode)).displayName, 'Outro personal QA');
     assert.equal((await prepare(second)).code, oldCode);
+    assert.equal((await preview(oldCode, studentContext)).alreadyLinked, false);
+    assert.equal('alreadyLinked' in await preview(oldCode), false);
+    assert.equal((await invites.claimPersonalInvite.run({ code: oldCode }, studentContext)).linked, true);
+    assert.equal((await student.get()).data().personalAccountId, second.id);
+    assert.equal((await preview(oldCode, studentContext)).alreadyLinked, true);
 
     await second.update({ acessoSuspenso: true });
     await assert.rejects(prepare(second), (error) =>
@@ -274,7 +283,7 @@ test('retires an old invitation code once the professional has a different prima
       error.code === 'failed-precondition' && error.details?.reason === 'invite-code-conflict');
     assert.equal((await second.get()).data().codigoPersonal, currentCode);
   } finally {
-    await Promise.all([owner, legacy, second, secondLegacy].map((ref) => ref.delete()));
+    await Promise.all([owner, legacy, second, secondLegacy, student].map((ref) => ref.delete()));
     await deleteApp(app);
   }
 });
