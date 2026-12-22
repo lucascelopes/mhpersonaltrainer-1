@@ -462,6 +462,8 @@ Treinos antigos abrem no mesmo editor numerado usado em Criar treino. Os campos 
 
 O Início do aluno agora acompanha as avaliações no mesmo fluxo do histórico. O cartão apresenta o peso, o IMC e o percentual de gordura registrados quando esses valores existem. Em Chromium a 390 px, com contas fictícias no Firebase local, a criação de uma avaliação física atualizou Início e Evolução sem recarregar. O cartão preservou o último registro durante a queda de conexão e recebeu a alteração ao reconectar. A exclusão voltou ao registro anterior e, quando não havia avaliações, mostrou a mensagem correspondente. As páginas iniciais do personal e do administrador abriram sem rolagem horizontal.
 
+No histórico de Feedbacks, a resposta do personal passou a usar o identificador do documento do Firebase. O histórico aguarda a confirmação de gravação antes de exibir a resposta. Em Chromium a 390 px, o personal abriu um feedback fictício com um identificador legado diferente, perdeu a conexão e conservou o texto digitado. Ao reconectar, repetiu o envio e gravou a resposta no documento correto. Aluno e administrador abriram a mesma resposta e a remoção do registro de teste atualizou o estado vazio no administrador. As três telas couberam na largura do teste.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local
