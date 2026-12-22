@@ -13,13 +13,13 @@ import { useAlertStore, AlertButton } from '../../store/alertStore';
 import { useTheme } from '../../hooks/useTheme';
 import { spacing, borderRadius } from '../../theme';
 
-const isAndroid = Platform.OS === 'android';
+const usesAppAlert = Platform.OS === 'android' || Platform.OS === 'web';
 
 export function AppAlertHost() {
   const { colors } = useTheme();
   const { visible, title, message, buttons, options, hide } = useAlertStore();
 
-  if (!isAndroid || !visible) {
+  if (!usesAppAlert || !visible) {
     return null;
   }
 
