@@ -407,6 +407,8 @@ No editor de treinos existentes, o personal confirmou uma edição após reconec
 
 Os botões Subir e Descer permitem reordenar os exercícios no celular. A ordem preserva séries, foto, vídeo, GIF e identificadores das linhas existentes no formato do aplicativo. O teste a 390 px moveu dois exercícios com o mesmo nome e dados diferentes, removeu um deles e adicionou outro pelo catálogo. O aluno abriu a ficha e viu as fotos das duas linhas restantes. O administrador reordenou uma rotina geral e recebeu um aviso ao tentar sobrescrever uma foto alterada depois de abrir o editor. Os dados eram fictícios e a gravação foi conferida no Firebase local.
 
+Treinos antigos abrem no mesmo editor numerado usado em Criar treino. Os campos gerais preenchem cada série e os valores já separados no texto do exercício são distribuídos quando correspondem à quantidade cadastrada. No Chromium a 390 px, o personal alterou a carga da segunda série e acrescentou a quarta. O aluno conferiu as duas na ficha e o formato usado pelo app recebeu os mesmos valores no Firebase local. Também foi verificada a edição por série do administrador e de um exercício do catálogo que ainda aguardava seu primeiro salvamento após uma queda de conexão.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local

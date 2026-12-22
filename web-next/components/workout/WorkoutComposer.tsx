@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SyntheticEvent } from 'react';
 import { fetchAvailableExercises, refreshAvailableExercises } from '@/lib/services/workouts';
 import type { Exercise, WorkoutSet } from '@/lib/types/workout';
-import { summarizeWorkoutSets } from '@/lib/workoutSets';
+import { getEditableWorkoutSets, summarizeWorkoutSets } from '@/lib/workoutSets';
 import { getMHWorkoutPhoto } from '@/lib/workoutPhotos';
 import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 import { workoutTemplates, type WorkoutExerciseDraft, type WorkoutTemplate } from '@/lib/workoutTemplates';
@@ -13,10 +13,10 @@ import styles from './WorkoutComposer.module.css';
 type SeriesDraft = Pick<WorkoutExerciseDraft, 'name' | 'sets' | 'reps' | 'load' | 'interval' | 'seriesValues'>;
 
 export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { exercise: T; onChange: (next: T) => void }) {
-  const savedCount = exercise.seriesValues?.length || 0;
-  const count = savedCount || Math.min(30, Math.max(1, Number.parseInt(exercise.sets, 10) || 1));
-  const fallback = exercise.seriesValues?.at(-1) || { reps: exercise.reps, load: exercise.load, interval: exercise.interval };
-  const values = Array.from({ length: count }, (_, i) => exercise.seriesValues?.[i] || { ...fallback });
+  const defaults = { reps: exercise.reps, load: exercise.load, interval: exercise.interval };
+  const values = getEditableWorkoutSets(exercise.seriesValues, exercise.sets, defaults);
+  const count = values.length;
+  const lastSet = values.at(-1) || defaults;
   const commit = (next: WorkoutSet[]) => onChange({
     ...exercise,
     sets: String(next.length),
@@ -30,7 +30,7 @@ export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { ex
   };
   const resize = (nextCount: number) => {
     if (nextCount === count) return;
-    commit(Array.from({ length: nextCount }, (_, index) => values[index] || { ...fallback }));
+    commit(Array.from({ length: nextCount }, (_, index) => values[index] || { ...lastSet }));
   };
 
   return <div className={styles.seriesEditor} role="group" aria-label={`Séries de ${exercise.name}`}>
