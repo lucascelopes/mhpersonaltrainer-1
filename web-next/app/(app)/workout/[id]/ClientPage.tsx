@@ -33,12 +33,12 @@ import {
   refreshUserWorkoutsNow,
   updateUserWorkout,
   updateWorkout,
+  WORKOUT_ORDER_CHANGED,
 } from '@/lib/services/workouts';
 import { SeriesEditor } from '@/components/workout/WorkoutComposer';
 import { WorkoutSetList } from '@/components/workout/WorkoutSetList';
-import { summarizeWorkoutSets } from '@/lib/workoutSets';
-import type { Exercise, UserWorkout, WorkoutSet } from '@/lib/types/workout';
-import { getMHWorkoutPhoto } from '@/lib/workoutPhotos';
+import { summarizeWorkoutSets, workoutExerciseLayout } from '@/lib/workoutSets';
+import type { Exercise, UserWorkout, WorkoutExercise, WorkoutSet } from '@/lib/types/workout';
 import { useSearchParams, usePathname } from 'next/navigation';
 import { useRouter } from 'next/navigation';
 import {
@@ -70,12 +70,14 @@ interface WorkoutDetail {
   seriesValues?: WorkoutSet[][];
   videoUrls?: string[];
   fotoUrls?: string[];
-  exercicios?: Array<{ exerciseId?: string }>;
+  exercicios?: Array<Partial<WorkoutExercise>>;
   obsInstrucao?: string;
   arquivos?: boolean;
   lastCompletedAt?: Date;
   updatedAt?: Date;
 }
+
+type ExerciseMedia = { videoUrl: string; photoUrl: string; originalIndex: number | null; catalogId?: string };
 
 type WorkoutStats = {
   totalWorkouts: number;
@@ -242,8 +244,8 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
   const [repeticoes, setRepeticoes] = useState<string[]>([]);
   const [carga, setCarga] = useState<string[]>([]);
   const [intervalo, setIntervalo] = useState<string[]>([]);
-  const [exerciseVideos, setExerciseVideos] = useState<string[]>([]);
-  const [videosLoading, setVideosLoading] = useState(false);
+  const [exerciseMedia, setExerciseMedia] = useState<ExerciseMedia[]>([]);
+  const [catalogVideos, setCatalogVideos] = useState<Map<string, string>>(() => new Map());
   const [showExerciseModal, setShowExerciseModal] = useState(false);
   const [availableExercises, setAvailableExercises] = useState<Exercise[]>(() => getCachedExerciseCatalog()?.items || []);
   const [exerciseSearch, setExerciseSearch] = useState('');
@@ -381,7 +383,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
       setRepeticoes([]);
       setCarga([]);
       setIntervalo([]);
-      setExerciseVideos([]);
+      setExerciseMedia([]);
       setObsInstrucao(nextWorkout?.obsInstrucao || '');
       setEditingIndex(null);
       return;
@@ -395,6 +397,11 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     setRepeticoes(toValues(nextWorkout.repeticoes));
     setCarga(toValues(nextWorkout.carga));
     setIntervalo(toValues(nextWorkout.intervalo));
+    setExerciseMedia(nextWorkout.treino.map((_, index) => ({
+      videoUrl: nextWorkout.videoUrls?.[index] || nextWorkout.exercicios?.[index]?.videoUrl || '',
+      photoUrl: nextWorkout.fotoUrls?.[index] || '',
+      originalIndex: index,
+    })));
     setObsInstrucao(nextWorkout.obsInstrucao || '');
     setEditingIndex(null);
   };
@@ -436,56 +443,30 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     [videoCacheTick]
   );
 
-  const hydrateExerciseVideos = async (names: string[]) => {
-    if (!names.length) {
-      setExerciseVideos([]);
-      return;
-    }
-    setVideosLoading(true);
-    try {
-      const results = await Promise.all(
-        names.map(async (rawName) => {
-          const name = String(rawName || '').trim();
-          if (!name) return '';
-          const key = name.toLowerCase();
-          if (videoCacheRef.current.has(key)) {
-            return videoCacheRef.current.get(key) || '';
-          }
-          const result = await fetchExerciseByName(name);
-          const url = result.data?.videoUrl || '';
-          videoCacheRef.current.set(key, url);
-          return url;
-        })
-      );
-      setExerciseVideos(results);
-      if (typeof window !== 'undefined') {
-        const warmup = results.filter(Boolean).slice(0, 3);
-        const schedule =
-          typeof window.requestIdleCallback === 'function'
-            ? window.requestIdleCallback
-            : (callback: () => void) => window.setTimeout(callback, 200);
-        schedule(() => {
-          warmup.forEach((url) => prefetchVideo(url));
-        });
-      }
-    } finally {
-      setVideosLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (isStudent) {
-      setExerciseVideos([]);
-      return;
-    }
-    if (!workout?.treino?.length) {
-      setExerciseVideos([]);
-      return;
-    }
-    if (editingIndex !== null) return;
-    hydrateExerciseVideos(workout.treino.map((item) => String(item || '')));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isStudent, workout?.treino?.join('||'), editingIndex]);
+    if (isStudent || !studentSnapshot.online || editingIndex !== null) return;
+    const missing = new Set(exerciseNames.filter((name, index) => name && !exerciseMedia[index]?.videoUrl));
+    if (!missing.size && !exerciseMedia.some((item) => item.videoUrl)) return;
+    let active = true;
+    void Promise.all([...missing].map(async (name) => {
+      const key = normalizeText(name);
+      if (videoCacheRef.current.has(key)) return;
+      const { data, error } = await fetchExerciseByName(name);
+      if (!error) videoCacheRef.current.set(key, data?.videoUrl1080 || data?.videoUrl720 || data?.videoUrl || '');
+    })).then(() => {
+      if (!active) return;
+      const videos = new Map(videoCacheRef.current);
+      setCatalogVideos(videos);
+      const warmup = exerciseNames.map((name, index) => exerciseMedia[index]?.videoUrl || videos.get(normalizeText(name)))
+        .filter((url): url is string => Boolean(url)).slice(0, 3);
+      const schedule = typeof window.requestIdleCallback === 'function'
+        ? window.requestIdleCallback : (callback: () => void) => window.setTimeout(callback, 200);
+      schedule(() => {
+        if (active) warmup.forEach((url) => void prefetchVideo(url));
+      });
+    });
+    return () => { active = false; };
+  }, [isStudent, studentSnapshot.online, editingIndex, exerciseNames, exerciseMedia, prefetchVideo]);
 
   const loadExercises = async () => {
     const cached = getCachedExerciseCatalog();
@@ -915,14 +896,17 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     setIntervalo((items) => items.map((item, i) => i === index ? summarizeWorkoutSets(sets, 'interval') : item));
   };
 
-  const buildWorkoutPayload = (payload?: {
+  type WorkoutEditorPayload = {
     names: string[];
     series: string[];
     reps: string[];
     cargas: string[];
     intervalos: string[];
     sets?: WorkoutSet[][];
-  }) => {
+    media?: ExerciseMedia[];
+  };
+
+  const buildWorkoutPayload = (payload?: WorkoutEditorPayload) => {
     const sourceNames = payload?.names ?? exerciseNames;
     const sourceSeries = payload?.series ?? seriesRep;
     const sourceReps = payload?.reps ?? repeticoes;
@@ -937,6 +921,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
         reps: sourceReps[index] || '',
         carga: sourceCarga[index] || '',
         intervalo: sourceIntervalo[index] || '',
+        media: (payload?.media ?? exerciseMedia)[index],
       }))
       .filter((item) => item.name);
 
@@ -947,6 +932,9 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
       repeticoes: cleaned.map((item) => item.reps),
       carga: cleaned.map((item) => item.carga),
       intervalo: cleaned.map((item) => item.intervalo),
+      videoUrls: cleaned.map((item) => item.media?.videoUrl || ''),
+      fotoUrls: cleaned.map((item) => item.media?.photoUrl || ''),
+      media: cleaned.map((item) => item.media),
     };
   };
 
@@ -977,14 +965,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     }
   };
 
-  const persistWorkout = async (payload?: {
-    names: string[];
-    series: string[];
-    reps: string[];
-    cargas: string[];
-    intervalos: string[];
-    sets?: WorkoutSet[][];
-  }) => {
+  const persistWorkout = async (payload?: WorkoutEditorPayload) => {
     if (!canEdit || !workout || pendingWrite.current) return;
     setSaveMessage('');
     if (!navigator.onLine) {
@@ -997,17 +978,37 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     setSaveFailed(false);
     setError('');
     try {
-      const nextPayload = buildWorkoutPayload(payload);
+      const { media, ...nextPayload } = buildWorkoutPayload(payload);
       const updates = { ...nextPayload, obsInstrucao };
+      const order = {
+        originalNames: workout.treino || [],
+        originalIndexes: media.map((item) => item?.originalIndex ?? null),
+        originalLayout: workoutExerciseLayout(workout),
+      };
+      const publicExercises = source === 'public' ? updates.treino.map((nome, index) => {
+        const item = media[index];
+        const prior = item?.originalIndex != null ? workout.exercicios?.[item.originalIndex] : undefined;
+        return {
+          ...prior,
+          exerciseId: prior?.exerciseId || item?.catalogId || `${workout.id}-${index}`,
+          nome,
+          series: updates.seriesRep[index],
+          repeticoes: updates.repeticoes[index],
+          carga: updates.carga[index],
+          intervalo: updates.intervalo[index],
+          videoUrl: updates.videoUrls[index],
+        };
+      }) : undefined;
       const result = source === 'user' && scopedUserId
-        ? await updateUserWorkout(scopedUserId, workout.id, updates)
-        : await updateWorkout(workout.id, updates);
+        ? await updateUserWorkout(scopedUserId, workout.id, updates, order)
+        : await updateWorkout(workout.id, publicExercises ? { ...updates, exercicios: publicExercises } : updates, order);
       if (result.error) throw new Error(result.error);
       setWorkout((prev) =>
         prev
           ? {
               ...prev,
               ...updates,
+              ...(publicExercises ? { exercicios: publicExercises } : {}),
               updatedAt: new Date(),
             }
           : prev
@@ -1020,10 +1021,10 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
       setCarga(nextPayload.carga);
       setIntervalo(nextPayload.intervalo);
       setEditingIndex(null);
-      hydrateExerciseVideos(nextPayload.treino);
-    } catch {
+    } catch (err) {
       setSaveFailed(true);
-      setError('Não foi possível salvar o treino. Suas alterações continuam nesta tela.');
+      setError(err instanceof Error && err.message === WORKOUT_ORDER_CHANGED
+        ? err.message : 'Não foi possível salvar o treino. Suas alterações continuam nesta tela.');
     } finally {
       pendingWrite.current = false;
       setSaving(false);
@@ -1058,10 +1059,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     const nextReps = moveItem(repeticoes, fromIndex, toIndex);
     const nextCarga = moveItem(carga, fromIndex, toIndex);
     const nextIntervalo = moveItem(intervalo, fromIndex, toIndex);
-    const nextVideos =
-      exerciseVideos.length === exerciseNames.length
-        ? moveItem(exerciseVideos, fromIndex, toIndex)
-        : exerciseVideos;
+    const nextMedia = moveItem(exerciseMedia, fromIndex, toIndex);
 
     setExerciseNames(nextNames);
     setExerciseSets(nextSets);
@@ -1069,7 +1067,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     setRepeticoes(nextReps);
     setCarga(nextCarga);
     setIntervalo(nextIntervalo);
-    setExerciseVideos(nextVideos);
+    setExerciseMedia(nextMedia);
     setEditingIndex(null);
     void persistWorkout({
       names: nextNames,
@@ -1078,6 +1076,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
       reps: nextReps,
       cargas: nextCarga,
       intervalos: nextIntervalo,
+      media: nextMedia,
     });
   };
 
@@ -1284,7 +1283,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     setRepeticoes((prev) => [...prev, '']);
     setCarga((prev) => [...prev, '']);
     setIntervalo((prev) => [...prev, '']);
-    setExerciseVideos((prev) => [...prev, '']);
+    setExerciseMedia((prev) => [...prev, { videoUrl: '', photoUrl: '', originalIndex: null }]);
     setEditingIndex(nextIndex);
     setShowExerciseModal(false);
   };
@@ -1303,16 +1302,14 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     const nextIntervalo = [...intervalo, String(exercise.intervalo ?? 60)];
     const videoUrl = exercise.videoUrl1080 || exercise.videoUrl720 || exercise.videoUrl || '';
 
-    if (videoUrl) {
-      videoCacheRef.current.set(normalized, videoUrl);
-    }
+    const nextMedia = [...exerciseMedia, { videoUrl, photoUrl: exercise.fotoDoTreino || '', originalIndex: null, catalogId: exercise.id }];
 
     setExerciseNames(nextNames);
     setSeriesRep(nextSeries);
     setRepeticoes(nextReps);
     setCarga(nextCarga);
     setIntervalo(nextIntervalo);
-    setExerciseVideos((prev) => [...prev, videoUrl]);
+    setExerciseMedia(nextMedia);
     setEditingIndex(null);
     setShowExerciseModal(false);
     persistWorkout({
@@ -1321,6 +1318,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
       reps: nextReps,
       cargas: nextCarga,
       intervalos: nextIntervalo,
+      media: nextMedia,
     });
   };
 
@@ -1332,12 +1330,14 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
     const nextReps = repeticoes.filter((_, i) => i !== index);
     const nextCarga = carga.filter((_, i) => i !== index);
     const nextIntervalo = intervalo.filter((_, i) => i !== index);
+    const nextMedia = exerciseMedia.filter((_, i) => i !== index);
     setExerciseNames(nextNames);
     setExerciseSets(nextSets);
     setSeriesRep(nextSeries);
     setRepeticoes(nextReps);
     setCarga(nextCarga);
     setIntervalo(nextIntervalo);
+    setExerciseMedia(nextMedia);
     setEditingIndex(null);
     persistWorkout({
       names: nextNames,
@@ -1346,6 +1346,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
       reps: nextReps,
       cargas: nextCarga,
       intervalos: nextIntervalo,
+      media: nextMedia,
     });
   };
 
@@ -1394,10 +1395,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
         carga: studentWorkout.carga?.[index],
         intervalo: studentWorkout.intervalo?.[index],
         videoUrl: studentWorkout.videoUrls?.[index],
-        photoUrl: studentWorkout.fotoUrls?.[index] || getMHWorkoutPhoto(
-          String(name || ''),
-          ''
-        ),
+        photoUrl: studentWorkout.fotoUrls?.[index],
       }))
       .filter((item) => item.name);
   }, [studentWorkout]);
@@ -1531,7 +1529,16 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
               const intervaloLabel = formatWorkoutMetric(exercise.intervalo, 's');
               return (
                 <div key={exercise.id} className="student-exercise-card">
-                  <div className="student-exercise-index">
+                  <div className={`student-exercise-index${exercise.photoUrl ? ' student-exercise-thumb' : ''}`}>
+                    {exercise.photoUrl && (
+                      <img
+                        key={exercise.photoUrl}
+                        src={exercise.photoUrl}
+                        alt=""
+                        loading="lazy"
+                        onError={(event) => { event.currentTarget.hidden = true; }}
+                      />
+                    )}
                     <span>{index + 1}</span>
                   </div>
                   <div className="student-exercise-content">
@@ -1686,7 +1693,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
                   const isLocked = editingIndex !== null && !isEditing;
                   const isDragging = draggingIndex === index;
                   const isDropTarget = dragOverIndex === index && draggingIndex !== null && draggingIndex !== index;
-                  const videoUrl = exerciseVideos[index] || '';
+                  const videoUrl = exerciseMedia[index]?.videoUrl || catalogVideos.get(normalizeText(item || '')) || '';
                   const cachedVideoUrl = resolveVideoSrc(videoUrl);
                   const isVideoCached = Boolean(videoUrl && videoObjectUrlRef.current.has(videoUrl));
                   return (
@@ -1875,6 +1882,26 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId }: 
                                 disabled={saving || isLocked}
                               >
                                 Remover
+                              </button>
+                              <button
+                                className="button secondary sm"
+                                type="button"
+                                aria-label={`Subir ${item || 'exercício'}`}
+                                style={{ minHeight: 44 }}
+                                onClick={() => handleReorderExercises(index, index - 1)}
+                                disabled={!canReorder || index === 0}
+                              >
+                                Subir
+                              </button>
+                              <button
+                                className="button secondary sm"
+                                type="button"
+                                aria-label={`Descer ${item || 'exercício'}`}
+                                style={{ minHeight: 44 }}
+                                onClick={() => handleReorderExercises(index, index + 1)}
+                                disabled={!canReorder || index === displayRows.length - 1}
+                              >
+                                Descer
                               </button>
                               {canReplicateSeries && (
                                 <button
