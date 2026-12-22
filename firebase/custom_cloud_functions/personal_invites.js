@@ -325,41 +325,64 @@ async function ensurePersonalIdentity(_data, context) {
   if (!uid) throw new functions.https.HttpsError('unauthenticated', 'Entre na conta profissional.');
   const db = getFirestore();
   const ownerRef = db.collection('users').doc(uid);
-  const ownerSnap = await ownerRef.get();
-  const owner = ownerSnap.data() || {};
-  const identity = ownerSnap.exists ? await resolvePersonalOwner(db, uid, owner) : null;
-  if (!identity) throw new functions.https.HttpsError('permission-denied', 'Conta profissional não encontrada.');
-  const code = parseCode(identity.code);
-  await db.runTransaction(async (transaction) => {
-    const currentSnap = await transaction.get(ownerRef);
-    const current = currentSnap.data() || {};
-    if (!currentSnap.exists || !canOwnInvite(current)) {
-      throw new functions.https.HttpsError('permission-denied', 'Esta conta não pode ser convertida em profissional.');
+  const code = await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ownerRef);
+    const owner = snapshot.data() || {};
+    const identity = snapshot.exists
+      ? await readPersonalIdentity(db, uid, owner, (ref) => transaction.get(ref))
+      : null;
+    if (!identity || enabled(owner.acessoSuspenso)) {
+      throw new functions.https.HttpsError('permission-denied', 'Conta profissional ativa não encontrada.');
     }
-    const existingCode = current.codigoPersonal ?? current.codigoPersonalRef;
-    if (existingCode && !code.variants.includes(existingCode)) {
-      throw new functions.https.HttpsError('failed-precondition', 'O código profissional está inconsistente.');
+    if (identity.code) {
+      const existing = parseCode(identity.code);
+      if (!enabled(owner.professorAccount) || !existing.variants.includes(owner.codigoPersonal)) {
+        transaction.update(ownerRef, { professorAccount: true, codigoPersonal: existing.numeric });
+      }
+      return existing.numeric;
     }
-    transaction.update(ownerRef, {
-      professorAccount: true,
-      codigoPersonal: code.numeric,
-    });
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const candidate = parseCode(Math.floor(100000 + Math.random() * 900000));
+      const reservation = db.collection('personalCodes').doc(candidate.normalized);
+      const [reserved, users, legacy] = await Promise.all([
+        transaction.get(reservation),
+        transaction.get(db.collection('users').where('codigoPersonal', 'in', candidate.variants).limit(1)),
+        transaction.get(db.collection('professorAccount').where('codigoPersonal', 'in', candidate.variants).limit(1)),
+      ]);
+      if (reserved.exists || !users.empty || !legacy.empty) continue;
+      transaction.create(reservation, {
+        uid, owner: ownerRef, code: candidate.normalized, createdAt: FieldValue.serverTimestamp(),
+      });
+      transaction.update(ownerRef, { professorAccount: true, codigoPersonal: candidate.numeric });
+      return candidate.numeric;
+    }
+    throw new functions.https.HttpsError('unavailable', 'Não foi possível preparar um código. Tente novamente.');
   });
-  return { isPersonal: true, code: code.numeric };
+  return { isPersonal: true, code };
 }
 
-async function resolvePersonalOwner(db, uid, owner) {
+async function readPersonalIdentity(db, uid, owner, read) {
   if (!canOwnInvite(owner)) return null;
   const [legacy, nested] = await Promise.all([
-    db.collection('professorAccount').where('uid', '==', uid).limit(1).get(),
-    db.collection('users').doc(uid).collection('personalAccount').limit(1).get(),
+    read(db.collection('professorAccount').where('uid', '==', uid).limit(1)),
+    read(db.collection('users').doc(uid).collection('personalAccount').limit(1)),
   ]);
   const legacyData = legacy.docs[0]?.data() || {};
   const nestedData = nested.docs[0]?.data() || {};
   const isPersonal = classifyPersonalProfile(owner) === 'personal' || legacy.docs.length > 0;
   if (!isPersonal) return null;
-  const code = owner.codigoPersonal ?? owner.codigoPersonalRef ?? legacyData.codigoPersonal ?? nestedData.codigoPersonal;
-  return code ? { code } : null;
+  const code = [owner.codigoPersonal, owner.codigoPersonalRef, legacyData.codigoPersonal, nestedData.codigoPersonal]
+    .find((value) => {
+      const raw = String(value ?? '').trim();
+      return /^\d{1,10}$/.test(raw) && Number(raw) > 0;
+    });
+  return { code };
+}
+
+async function resolvePersonalOwner(db, uid, owner) {
+  const identity = await readPersonalIdentity(db, uid, owner, (ref) => ref.get());
+  return identity?.code ? identity : null;
 }
 
 async function verifyInviteOwner(transaction, personal, code) {

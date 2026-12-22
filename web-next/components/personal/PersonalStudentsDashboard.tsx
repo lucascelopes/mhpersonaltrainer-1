@@ -22,6 +22,9 @@ type PersonalStudentsDashboardProps = {
   ownerUid: string;
   personalCode: string;
   inviteLink: string;
+  inviteLoading: boolean;
+  inviteOnline: boolean;
+  onRetryInvite: () => void;
   loading: boolean;
   initialQuery: string | null;
   onCopyLink: () => void;
@@ -64,6 +67,9 @@ export default function PersonalStudentsDashboard({
   ownerUid,
   personalCode,
   inviteLink,
+  inviteLoading,
+  inviteOnline,
+  onRetryInvite,
   loading,
   initialQuery,
   onCopyLink,
@@ -234,9 +240,20 @@ export default function PersonalStudentsDashboard({
             <h2>Convidar ou confirmar vínculo</h2>
             <p>Compartilhe o link com o aluno. Quem já tem cadastro deve entrar com a própria conta e escolher “Vincular convite à minha conta”.</p>
             <div className="personal-students-code"><span>Seu código</span><strong>{personalCode || '--'}</strong>{canShowTotals && <small>{confirmed} {confirmed === 1 ? 'vínculo confirmado' : 'vínculos confirmados'}</small>}</div>
-            <label><span>Link de convite</span><input readOnly value={inviteLink || 'Link do app indisponível'} /></label>
-            <button type="button" className="personal-students-copy primary" disabled={!inviteLink} onClick={onCopyLink}>Copiar link</button>
-            <button type="button" className="personal-students-copy secondary" disabled={!inviteLink} onClick={onCopyMessage}>Copiar mensagem</button>
+            {inviteLink ? (
+              <>
+                <label><span>Link de convite</span><input readOnly value={inviteLink} /></label>
+                <button type="button" className="personal-students-copy primary" onClick={onCopyLink}>Copiar link</button>
+                <button type="button" className="personal-students-copy secondary" onClick={onCopyMessage}>Copiar mensagem</button>
+              </>
+            ) : inviteLoading ? <p className="personal-students-feedback" role="status">Preparando seu convite…</p>
+              : !inviteOnline ? <p className="personal-students-feedback" role="status">Reconecte-se para preparar o convite.</p>
+              : (
+                <>
+                  <p className="personal-students-feedback" role="status">Não foi possível preparar o convite.</p>
+                  <button type="button" className="personal-students-copy primary" onClick={onRetryInvite}>Tentar novamente</button>
+                </>
+              )}
             {feedback ? <p className="personal-students-feedback" role="status">{feedback}</p> : null}
             {pending > 0 && (
               <div className="personal-students-tip">

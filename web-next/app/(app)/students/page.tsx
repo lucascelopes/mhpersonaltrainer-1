@@ -8,9 +8,10 @@ import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import PersonalStudentsDashboard from '@/components/personal/PersonalStudentsDashboard';
-import { firestoreHelpers, useCollectionData } from '@/lib/firestoreHooks';
+import { firestoreHelpers, useBrowserConnection, useCollectionData } from '@/lib/firestoreHooks';
 import { generateText } from '@/lib/services/ai';
 import { firestoreService } from '@/lib/services/firestoreService';
+import { ensurePersonalIdentity, parsePersonalInviteCode } from '@/lib/services/personalInvite';
 
 interface UserRow {
   id: string;
@@ -1518,9 +1519,15 @@ function StudentsContent() {
     isAdmin &&
     (searchParams.get('adminStudio') === '1' || searchParams.get('adminStudio') === 'true');
   const canUsePromoStudio = isPersonal || isAdminInstagramMode;
-  const [inviteLink, setInviteLink] = useState('');
+  const online = useBrowserConnection();
   const [inviteFeedback, setInviteFeedback] = useState('');
-  const [personalCode, setPersonalCode] = useState('');
+  const [inviteAttempt, setInviteAttempt] = useState(0);
+  const inviteOwner = isPersonal ? user?.uid || '' : '';
+  const profileCode = inviteOwner ? parsePersonalInviteCode(String(user?.codigoPersonal ?? '')) : null;
+  const [inviteSetup, setInviteSetup] = useState<{ uid: string; attempt: number; code: number | null } | null>(null);
+  const currentInvite = inviteSetup?.uid === inviteOwner && inviteSetup.attempt === inviteAttempt ? inviteSetup : null;
+  const resolvedCode = profileCode ?? currentInvite?.code;
+  const personalCode = resolvedCode ? String(resolvedCode) : '';
   const [adminBrandLabel, setAdminBrandLabel] = useState('MH PERSONAL TRAINER');
   const [adminFooterLabel, setAdminFooterLabel] = useState('@mhpersonaltrainer');
   const [adminCampaignBrief, setAdminCampaignBrief] = useState(
@@ -1587,6 +1594,9 @@ function StudentsContent() {
   const [promoStickerRotation, setPromoStickerRotation] = useState(0);
   const [promoStickerLayer, setPromoStickerLayer] = useState<PromoStickerLayerKey>('back');
   const appInviteBase = process.env.NEXT_PUBLIC_APP_INVITE_URL || 'https://mhpersonaltrainer.com.br/invite';
+  const inviteBase = process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true' &&
+    typeof window !== 'undefined' ? `${window.location.origin}/invite` : appInviteBase;
+  const inviteLink = personalCode ? buildInviteLink(inviteBase, personalCode) : '';
   const personalCodeNumber = personalCode ? Number(personalCode) : NaN;
   const shouldQueryInvites = isPersonal && personalCode;
   const shouldQueryNumeric = shouldQueryInvites && !Number.isNaN(personalCodeNumber);
@@ -1694,42 +1704,17 @@ function StudentsContent() {
   }, [isAdminInstagramMode]);
 
   useEffect(() => {
-    if (!isPersonal || !user?.uid) {
-      setPersonalCode('');
-      return;
-    }
+    if (!inviteOwner || profileCode !== null || !online) return;
     let active = true;
-    firestoreService.getCodigoPersonal(user.uid).then((code) => {
-      if (!active) return;
-      if (code) {
-        setPersonalCode(String(code));
-        return;
-      }
-      if (user?.codigoPersonal) {
-        setPersonalCode(String(user.codigoPersonal));
-        return;
-      }
-      setPersonalCode('');
+    void ensurePersonalIdentity().then(({ code }) => {
+      if (active) setInviteSetup({ uid: inviteOwner, attempt: inviteAttempt, code });
+    }, () => {
+      if (active) setInviteSetup({ uid: inviteOwner, attempt: inviteAttempt, code: null });
     });
     return () => {
       active = false;
     };
-  }, [isPersonal, user?.codigoPersonal, user?.uid]);
-
-  useEffect(() => {
-    if (isAdminInstagramMode) {
-      setInviteLink('');
-      return;
-    }
-    if (!isPersonal || !personalCode) {
-      setInviteLink('');
-      return;
-    }
-    const base = process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true'
-      ? `${window.location.origin}/invite`
-      : appInviteBase;
-    setInviteLink(buildInviteLink(base, personalCode));
-  }, [appInviteBase, isAdminInstagramMode, isPersonal, personalCode]);
+  }, [inviteAttempt, inviteOwner, online, profileCode]);
 
   useEffect(() => {
     if (!canUsePromoStudio || (isPersonal && !personalCode)) {
@@ -2233,6 +2218,9 @@ function StudentsContent() {
         }))}
         personalCode={personalCode}
         inviteLink={inviteLink}
+        inviteLoading={Boolean(inviteOwner && !currentInvite && !personalCode && online)}
+        inviteOnline={online}
+        onRetryInvite={() => setInviteAttempt((attempt) => attempt + 1)}
         loading={dashboard.loading}
         initialQuery={searchParams.get('search')}
         onCopyLink={() => handleCopyInvite(inviteLink, 'Link copiado!')}
