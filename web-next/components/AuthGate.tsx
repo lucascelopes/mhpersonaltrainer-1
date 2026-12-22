@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from '@/lib/auth';
@@ -10,11 +10,44 @@ import PortalLoading from '@/components/PortalLoading';
 import styles from './AuthGate.module.css';
 
 export default function AuthGate({ children }: { children: ReactNode }) {
-  const { user, isAuthenticated, isLoading, hasProfileError, role, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, hasProfileError, role, logout, retryProfile } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [accessRecord, setAccessRecord] = useState<{ uid: string; suspended: boolean } | null>(null);
   const uid = user?.uid;
+  const checking = useRef(false);
+  const [profileRetry, setProfileRetry] = useState<'idle' | 'offline' | 'checking' | 'failed'>('idle');
+
+  const retry = useCallback(async () => {
+    if (checking.current) return;
+    if (!navigator.onLine) {
+      setProfileRetry('offline');
+      return;
+    }
+    checking.current = true;
+    setProfileRetry('checking');
+    try {
+      await retryProfile();
+      setProfileRetry('idle');
+    } catch {
+      setProfileRetry('failed');
+    } finally {
+      checking.current = false;
+    }
+  }, [retryProfile]);
+
+  useEffect(() => {
+    if (!hasProfileError) return;
+    const reconnect = () => { void retry(); };
+    const disconnect = () => setProfileRetry('offline');
+    if (!navigator.onLine) disconnect();
+    window.addEventListener('online', reconnect);
+    window.addEventListener('offline', disconnect);
+    return () => {
+      window.removeEventListener('online', reconnect);
+      window.removeEventListener('offline', disconnect);
+    };
+  }, [hasProfileError, retry]);
 
   useEffect(() => {
     if (!uid || !isAuthenticated) {
@@ -44,10 +77,18 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       <main className={styles.accessNotice}>
         <section className={`card ${styles.accessCard}`} aria-labelledby="profile-unavailable-heading">
           <h1 id="profile-unavailable-heading">Não foi possível verificar seu acesso</h1>
-          <p>Tente novamente para continuar nesta página.</p>
-          <button type="button" className="button secondary" onClick={() => window.location.reload()}>
-            Tentar novamente
-          </button>
+          <p role="status">
+            {profileRetry === 'offline' ? 'Sem conexão. Vamos verificar assim que a internet voltar.'
+              : profileRetry === 'checking' ? 'Verificando seu perfil no Firebase…'
+              : profileRetry === 'failed' ? 'A verificação ainda está indisponível. Tente novamente ou entre em outra conta.'
+              : 'Tente novamente para continuar nesta página.'}
+          </p>
+          <div className={styles.noticeActions}>
+            <button type="button" className="button primary" onClick={() => void retry()} disabled={profileRetry === 'checking' || profileRetry === 'offline'}>
+              {profileRetry === 'checking' ? 'Verificando…' : 'Tentar novamente'}
+            </button>
+            <button type="button" className="button secondary" onClick={() => void logout()}>Sair da conta</button>
+          </div>
         </section>
       </main>
     );

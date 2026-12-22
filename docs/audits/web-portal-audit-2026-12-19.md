@@ -470,6 +470,8 @@ Os prints da prévia mostraram uma ficha indisponível e um aviso de treinos des
 
 Treinos, Treinos arquivados, Cárdio e Criar treino orientam o personal a compartilhar o convite quando o aluno consta apenas pelo código antigo. Em Chromium a 390 px, Treinos abriu com o aluno confirmado, preservou a seleção de um aluno pendente e retirou as ações específicas até a confirmação. O teste abriu as quatro telas sem rolagem horizontal. O aluno fictício confirmou o convite na própria conta e o treino ativo apareceu na aba do personal sem recarga. Ao reabrir as outras telas, o personal consultou o arquivo e a rotina de cárdio do mesmo aluno e o encontrou selecionado em Criar treino. As funções e os dados usados estavam no Firebase local.
 
+A tela de indisponibilidade do perfil passou a repetir a consulta ao Firebase na própria página. No Chromium a 390 px, a interrupção do Firestore local durante a abertura preservou a rota e ocultou o painel até a verificação. O personal recuperou a sessão pelo botão e o administrador voltou automaticamente ao reconectar, ambos no mesmo documento do navegador. Quando a conta fictícia do aluno foi suspensa durante a interrupção, a reconexão mostrou somente o aviso de suspensão. Depois da reativação no Firebase local, o aluno voltou a Meus treinos na mesma página.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local
