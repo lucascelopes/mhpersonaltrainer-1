@@ -23,9 +23,9 @@ export function getCachedPersonalStudents(uid: string): Aluno[] | null {
     const saved: unknown = JSON.parse(raw);
     if (!saved || typeof saved !== 'object' || !('uid' in saved) || saved.uid !== uid || !('roster' in saved) || !Array.isArray(saved.roster)) return null;
     if (!saved.roster.every((item: unknown) => item && typeof item === 'object' && 'id' in item && typeof item.id === 'string' && 'nome' in item && typeof item.nome === 'string')) return null;
-    const students = (saved.roster as Aluno[]).map((student) => ({
+    const students = (saved.roster as Array<Aluno & { ultimoTreino?: unknown }>).map(({ ultimoTreino, ...student }) => ({
       ...student,
-      ultimoTreino: reviveDate(student.ultimoTreino),
+      ultimoAcesso: reviveDate(student.ultimoAcesso ?? ultimoTreino),
       alunoDesde: reviveDate(student.alunoDesde),
       personalVinculadoEm: reviveDate(student.personalVinculadoEm),
     }));

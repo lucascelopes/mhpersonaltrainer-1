@@ -35,9 +35,9 @@ const reviveSnapshot = (data: DashboardSnapshot): DashboardSnapshot => ({
     dataCriacao: dateOrUndefined(item.dataCriacao),
     lastCompletedAt: dateOrUndefined(item.lastCompletedAt),
   })),
-  alunos: data.alunos.map((item) => ({
+  alunos: data.alunos.map(({ ultimoTreino, ...item }: Aluno & { ultimoTreino?: unknown }) => ({
     ...item,
-    ultimoTreino: dateOrUndefined(item.ultimoTreino),
+    ultimoAcesso: dateOrUndefined(item.ultimoAcesso ?? ultimoTreino),
     alunoDesde: dateOrUndefined(item.alunoDesde),
     personalVinculadoEm: dateOrUndefined(item.personalVinculadoEm),
   })),

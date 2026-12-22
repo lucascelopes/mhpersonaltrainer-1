@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { readStudentListFilters, rememberStudentListFilters, type StudentListStatus } from '@/lib/studentListFilters';
+import { formatStudentAccess } from '@/lib/studentActivity';
 import './PersonalStudentsDashboard.css';
 
 export type PersonalStudentRow = {
@@ -46,14 +47,6 @@ function getInitials(value?: string | null) {
   return (names.slice(0, 2).map((name) => name[0]).join('') || 'MH').toUpperCase();
 }
 
-function formatActivity(value?: Date) {
-  if (!value) return 'Sem acesso registrado';
-  const days = Math.max(0, Math.floor((Date.now() - value.getTime()) / 86400000));
-  if (days === 0) return 'Hoje';
-  if (days === 1) return 'Ontem';
-  return `Há ${days} dias`;
-}
-
 function statusFor(student: PersonalStudentRow) {
   if (student.status === 'inativo') return { label: 'Inativo', tone: 'attention' };
   if (student.status === 'pendente') return { label: 'Pendente', tone: 'new' };
@@ -83,7 +76,7 @@ export default function PersonalStudentsDashboard({
   onRetry,
 }: PersonalStudentsDashboardProps) {
   const [storedFilters] = useState(() => readStudentListFilters(ownerUid));
-  const [filter, setFilter] = useState(storedFilters.status);
+  const [filter, setFilter] = useState(initialQuery === null ? storedFilters.status : 'todos');
   const [query, setQuery] = useState(initialQuery ?? storedFilters.query);
   useEffect(() => rememberStudentListFilters(ownerUid, { query, status: filter }), [ownerUid, query, filter]);
 
@@ -188,7 +181,7 @@ export default function PersonalStudentsDashboard({
                       </div>
                       <span role="cell" className="personal-students-activity">
                         <span className="personal-students-row-label">Último acesso</span>
-                        <strong>{formatActivity(student.lastActive)}</strong>
+                        <strong>{formatStudentAccess(student.lastActive)}</strong>
                       </span>
                       <div className="personal-students-row-actions" role="cell">
                         <span className={`personal-students-status is-${status.tone}`}>{status.label}</span>

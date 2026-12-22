@@ -50,7 +50,7 @@ export interface Aluno {
   email: string;
   photoUrl?: string;
   personalPhotoUrl?: string;
-  ultimoTreino?: Date;
+  ultimoAcesso?: Date;
   status: 'ativo' | 'inativo' | 'pendente';
   treinosConcluidos: number;
   alunoDesde?: Date;
@@ -88,7 +88,6 @@ export interface DashboardStats {
   taxaConclusao: number;
   totalAlunos?: number;
   alunosAtivos?: number;
-  treinosHoje?: number;
 }
 
 export interface PersonalProfile {
@@ -377,7 +376,7 @@ async function getAlunosDoPersonal(uid: string, options?: {
         email: data.email || '',
         photoUrl: data.photo_url,
         personalPhotoUrl: data.personal_photo_url || data.personalPhotoUrl,
-        ultimoTreino: data.last_active_time?.toDate?.(),
+        ultimoAcesso: readDirectoryDate(data.last_active_time) || readDirectoryDate(data.lastActiveTime),
         status: toBool(data.acessoSuspenso) ? 'inativo' : 'ativo',
         treinosConcluidos: data.treinosConcluidos || 0,
         alunoDesde: data.alunoDesde?.toDate?.(),
@@ -963,21 +962,7 @@ async function getDashboardStatsForAluno(uid: string, treinos: Treino[]): Promis
 
 async function getDashboardStatsForPersonal(uid: string, alunos: Aluno[]): Promise<DashboardStats> {
   const alunosAtivos = alunos.filter(a => a.status === 'ativo').length;
-  
-  const hoje = new Date();
-  hoje.setHours(0, 0, 0, 0);
-  
-  let treinosHoje = 0;
-  for (const aluno of alunos) {
-    if (aluno.ultimoTreino) {
-      const dataTreino = new Date(aluno.ultimoTreino);
-      dataTreino.setHours(0, 0, 0, 0);
-      if (dataTreino.getTime() === hoje.getTime()) {
-        treinosHoje++;
-      }
-    }
-  }
-  
+
   return {
     totalTreinos: 0,
     treinosConcluidos: 0,
@@ -985,7 +970,6 @@ async function getDashboardStatsForPersonal(uid: string, alunos: Aluno[]): Promi
     taxaConclusao: 0,
     totalAlunos: alunos.length,
     alunosAtivos,
-    treinosHoje,
   };
 }
 
