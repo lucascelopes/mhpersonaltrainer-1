@@ -17,6 +17,7 @@ const routes = new Map([
   ['/login-aluno', 'login-aluno.html'],
   ['/forgot-password?from=personal&redirect=%2Fstudents', 'forgot-password.html'],
   ['/app', 'app.html'],
+  ['/progress', 'progress.html'],
   ['/workouts', 'workouts.html'],
   ['/workout/archived', 'workout/archived.html'],
   ['/workout/templates', 'workout/templates.html'],

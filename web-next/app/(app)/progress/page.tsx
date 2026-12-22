@@ -8,16 +8,13 @@ import UserScopePicker from '@/components/data/UserScopePicker';
 import { useAuth } from '@/lib/auth';
 import { formatDate, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
-import { fetchEvaluations, getEvaluationStatusLabel, getEvaluationTypeLabel } from '@/lib/services/evaluations';
+import { getEvaluationStatusLabel, getEvaluationTypeLabel, listenToEvaluationHistory } from '@/lib/services/evaluations';
 import { mapAssignedWorkout } from '@/lib/services/workouts';
 import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import { getCachedUserWorkouts, invalidateUserWorkouts } from '@/lib/userWorkoutsCache';
 import type { PhysicalEvaluation, OnlineEvaluation, PhysicalTestEvaluation } from '@/lib/types/evaluation';
 import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
-
-const accessDenied = (message?: string | null) =>
-  Boolean(message && /permission|permissão|insufficient|acesso negado/i.test(message));
 
 const activityTime = (item: UserWorkout) =>
   (item.lastCompletedAt || item.updatedAt || item.createdAt || item.data)?.getTime() || 0;
@@ -60,28 +57,22 @@ function useProgressEvaluations(ownerUid: string, targetUid: string) {
 
   useEffect(() => {
     if (!ownerUid || !targetUid) return;
-    let active = true;
-    const cached = getCachedMemoryList<PhysicalEvaluation>(ownerUid, scope);
-    setResult({ scope: key, rows: cached, failed: false });
-    const fail = (message?: string | null) => {
-      if (!active) return;
-      const denied = accessDenied(message);
+    let previous = getCachedMemoryList<PhysicalEvaluation>(ownerUid, scope);
+    setResult({ scope: key, rows: previous, failed: false });
+    const unsubscribe = listenToEvaluationHistory(targetUid, (next) => {
+      previous = next;
+      rememberMemoryList(ownerUid, scope, next);
+      setResult({ scope: key, rows: next, failed: false });
+    }, (error) => {
+      const code = (error as { code?: string })?.code;
+      const denied = code === 'permission-denied' || code === 'unauthenticated';
       if (denied) forgetMemoryList(ownerUid, scope);
-      setResult({ scope: key, rows: denied ? null : cached, failed: true });
-    };
-    void fetchEvaluations(targetUid, undefined, { fromServer: true }).then((response) => {
-      if (!active) return;
-      if (response.data) {
-        rememberMemoryList(ownerUid, scope, response.data);
-        setResult({ scope: key, rows: response.data, failed: false });
-      } else {
-        fail(response.error);
-      }
-    }, () => fail());
+      setResult({ scope: key, rows: denied ? null : previous, failed: true });
+    });
     const reconnect = () => setAttempt((value) => value + 1);
     window.addEventListener('online', reconnect);
     return () => {
-      active = false;
+      unsubscribe();
       window.removeEventListener('online', reconnect);
     };
   }, [ownerUid, targetUid, key, scope, attempt]);

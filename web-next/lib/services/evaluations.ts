@@ -5,6 +5,7 @@ import {
   getDocs,
   getDocsFromServer,
   getDocFromServer,
+  onSnapshot,
   addDoc,
   updateDoc,
   deleteDoc,
@@ -15,6 +16,7 @@ import {
   serverTimestamp,
   writeBatch,
   DocumentData,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import { db, getFirebaseAuth } from './firebase';
 import { forgetCollection, forgetPersistedCollection, getCachedCollection, getPersistedCollection } from '../firestoreSnapshotCache';
@@ -61,6 +63,7 @@ const LEGACY_COLLECTION_MAP: Record<EvaluationType, string> = {
 };
 
 const PERSONALIZED_QUESTIONS = 'perguntasDasAvaliacoesPersonalizadas';
+const EVALUATION_TYPES: EvaluationType[] = ['online', 'personalizada', 'postural', 'fisica'];
 
 export function getCachedEvaluationFromHistory(
   ownerUid: string, userId: string, evaluationId: string, type: EvaluationType
@@ -580,15 +583,11 @@ async function fetchPersonalizedQuestions(userId: string, evaluationId: string, 
   return mergePersonalizedQuestions(evaluationId, data, snapshot.docs.map((item) => ({ id: item.id, data: item.data() })));
 }
 
-async function fetchCollectionByUser(
+async function readEvaluationSnapshot(
   userId: string,
   type: EvaluationType,
-  fromServer = false
+  snapshot: QuerySnapshot,
 ): Promise<PhysicalEvaluation[]> {
-  const collectionName = COLLECTION_MAP[type];
-  const ref = collection(db, 'users', userId, collectionName);
-  const snapshot = await (fromServer ? getDocsFromServer(ref) : getDocs(ref));
-
   const evaluations: PhysicalEvaluation[] = [];
 
   for (const docItem of snapshot.docs) {
@@ -610,6 +609,12 @@ async function fetchCollectionByUser(
   }
 
   return evaluations;
+}
+
+async function fetchCollectionByUser(userId: string, type: EvaluationType, fromServer = false) {
+  const ref = collection(db, 'users', userId, COLLECTION_MAP[type]);
+  const snapshot = await (fromServer ? getDocsFromServer(ref) : getDocs(ref));
+  return readEvaluationSnapshot(userId, type, snapshot);
 }
 
 async function fetchLegacyCollectionByUser(
@@ -643,7 +648,7 @@ export async function fetchEvaluations(
   try {
     const typesToFetch = type
       ? [type]
-      : (['online', 'personalizada', 'postural', 'fisica'] as EvaluationType[]);
+      : EVALUATION_TYPES;
 
     const groups = await Promise.all(typesToFetch.map(async (evalType) => {
       const current = await fetchCollectionByUser(userId, evalType, options?.fromServer);
@@ -672,6 +677,63 @@ export async function fetchEvaluations(
   } catch (error: any) {
     return { data: null, error: error.message };
   }
+}
+
+export function listenToEvaluationHistory(
+  userId: string,
+  onRows: (evaluations: PhysicalEvaluation[]) => void,
+  onError: (error: unknown) => void,
+) {
+  let active = true;
+  let legacyRows: PhysicalEvaluation[] | null = null;
+  const currentRows = new Map<EvaluationType, PhysicalEvaluation[]>();
+  const publish = () => {
+    if (!active || !legacyRows || currentRows.size !== EVALUATION_TYPES.length) return;
+    const entries = new Map<string, PhysicalEvaluation>();
+    for (const item of [...legacyRows, ...Array.from(currentRows.values()).flat()]) {
+      entries.set(`${item.type}-${item.id}`, item);
+    }
+    onRows([...entries.values()].sort((a, b) => b.date.getTime() - a.date.getTime()));
+  };
+
+  const reportError = (error: unknown) => {
+    if (!active) return;
+    active = false;
+    onError(error);
+  };
+  const stop = EVALUATION_TYPES.map((type) => {
+    let revision = 0;
+    return onSnapshot(collection(db, 'users', userId, COLLECTION_MAP[type]), { includeMetadataChanges: true },
+      (snapshot) => {
+        if (!active || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        const observedRevision = ++revision;
+        void readEvaluationSnapshot(userId, type, snapshot).then((rows) => {
+          if (!active || revision !== observedRevision) return;
+          currentRows.set(type, rows);
+          publish();
+        }, (error) => {
+          if (revision === observedRevision) reportError(error);
+        });
+      },
+      reportError,
+    );
+  });
+  void Promise.all(EVALUATION_TYPES.map(async (type) => {
+    try {
+      return await fetchLegacyCollectionByUser(userId, type, true);
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'permission-denied') return [];
+      throw error;
+    }
+  })).then((groups) => {
+    legacyRows = groups.flat();
+    publish();
+  }, reportError);
+
+  return () => {
+    active = false;
+    stop.forEach((unsubscribe) => unsubscribe());
+  };
 }
 
 export async function fetchEvaluationsForStudents(
