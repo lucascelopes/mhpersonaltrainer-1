@@ -1,9 +1,21 @@
 import type { Aluno } from '@/lib/services/firestoreService';
 
-export type PersonalStudentOption = Pick<Aluno, 'id' | 'nome'> & Partial<Pick<Aluno, 'uid' | 'email' | 'vinculoDireto' | 'photoUrl'>>;
+export type PersonalStudentOption = Pick<Aluno, 'id' | 'nome'> & Partial<Pick<Aluno, 'uid' | 'email' | 'vinculoDireto' | 'vinculoPorId' | 'photoUrl'>>;
 
 export const toPersonalStudentOptions = (students: Aluno[]): PersonalStudentOption[] =>
-  students.map(({ id, uid, nome, email, vinculoDireto, photoUrl }) => ({ id, uid, nome, email, vinculoDireto, photoUrl }));
+  students.map(({ id, uid, nome, email, vinculoDireto, vinculoPorId, photoUrl }) => ({ id, uid, nome, email, vinculoDireto, vinculoPorId, photoUrl }));
+
+export function mergeConfirmedRoster<T extends { id: string; vinculoPorId?: boolean }>(
+  previous: readonly T[],
+  linked: readonly T[],
+): T[] {
+  const confirmedIds = new Set(linked.map((student) => student.id));
+  const merged = new Map(previous
+    .filter((student) => !student.vinculoPorId || confirmedIds.has(student.id))
+    .map((student) => [student.id, student]));
+  for (const student of linked) merged.set(student.id, student);
+  return Array.from(merged.values());
+}
 
 const STORAGE_KEY = 'mhpersonal:student-options';
 let cachedRoster: { uid: string; students: Aluno[] } | null = null;
