@@ -104,9 +104,10 @@ export default function WorkoutsPage() {
   );
   const selectedStudent = paramStudentId
     ? dashboard.alunos.find((student) => student.id === paramStudentId) || null
-    : activeStudents[0] || null;
+    : activeStudents.find((student) => student.vinculoDireto !== false) || activeStudents[0] || null;
   const effectiveStudentId = selectedStudent?.id || '';
-  const personalList = useAssignedWorkoutList(isPersonal ? user?.uid || '' : '', effectiveStudentId);
+  const pendingStudentLink = selectedStudent?.vinculoDireto === false;
+  const personalList = useAssignedWorkoutList(isPersonal ? user?.uid || '' : '', pendingStudentLink ? '' : effectiveStudentId);
   const visibleStudents = selectedStudent?.status === 'inativo' ? [selectedStudent, ...activeStudents] : activeStudents;
   const loadingStudents = !dashboard.hasLoadedOnce && !selectedStudent;
   const unavailableSelection = Boolean(paramStudentId && !selectedStudent && !loadingStudents && !dashboard.error);
@@ -173,7 +174,7 @@ export default function WorkoutsPage() {
   }, [isStudent, user?.uid, workoutsAttempt]);
 
   const { feedbacks, loading: feedbacksPending, error: feedbacksError } = useStudentFeedback(
-    isPersonal ? selectedStudent?.uid : undefined
+    isPersonal && !pendingStudentLink ? selectedStudent?.uid : undefined
   );
   const recentFeedbacks = feedbacks.slice(0, 3);
 
