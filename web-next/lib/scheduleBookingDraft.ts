@@ -10,6 +10,7 @@ export type ScheduleBookingDraft = {
   notes: string;
   studentInput: string | null;
   personalInput: string;
+  attempt?: { id: string; studentId: string; personalId: string; timeZone: string };
 };
 
 const storageKey = 'mhpersonal:schedule-booking-draft:v1';
@@ -22,6 +23,10 @@ export function readScheduleBookingDraft(scope: string): ScheduleBookingDraft | 
     if (stored?.scope !== scope || !draft || !appointmentTypes.includes(draft.type) ||
         !['date', 'start', 'end', 'notes', 'personalInput'].every((key) => typeof draft[key] === 'string') ||
         (draft.studentInput !== null && typeof draft.studentInput !== 'string')) return null;
+    const { attempt } = draft;
+    if (attempt && !['id', 'studentId', 'personalId', 'timeZone'].every((key) => typeof attempt[key] === 'string')) {
+      return { ...draft, attempt: undefined };
+    }
     return draft;
   } catch {
     return null;

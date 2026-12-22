@@ -478,6 +478,8 @@ Os seletores profissionais que usam o cadastro compartilhado de alunos passaram 
 
 O formulário de Agenda passou a guardar um rascunho nesta aba, associado à conta, ao papel e ao ponto de entrada do formulário. Em Chromium a 390 px, o personal voltou à página com aluno, data, início, fim e observações e gravou um compromisso fictício no Firebase local. O aluno confirmou o vínculo pelo convite e, ao voltar, manteve a data, o horário e as observações. O administrador recarregou a página, recuperou as duas seleções e descartou o rascunho pela interface. A gravação confirmada e o descarte retiraram o rascunho correspondente. A prévia continua usando o fluxo de gravação compatível com o Firebase publicado.
 
+No pacote com reserva por transação, a Agenda associa a tentativa ao rascunho e a registra junto com o compromisso. Se a resposta falhar depois da gravação, o mesmo envio recupera o compromisso original. O teste em Chromium a 390 px fez a função gravar no Firebase local e devolveu uma falha temporária em vez da confirmação. Depois de recarregar, o personal retomou o formulário e abriu o mesmo compromisso. O teste também cobriu duas tentativas simultâneas com a mesma identificação, a recusa de um agendamento diferente no mesmo horário, a recusa de dados alterados para o mesmo identificador, a exclusão e um cliente anterior sem identificador de tentativa. Essa correção depende da publicação de bookWebAppointment e do pacote completo.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local
