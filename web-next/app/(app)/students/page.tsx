@@ -1619,7 +1619,7 @@ function StudentsContent() {
     photoUrl: aluno.photoUrl,
     status: aluno.status,
     createdAt: aluno.alunoDesde,
-    lastActive: aluno.ultimoTreino,
+    lastActive: aluno.ultimoAcesso,
   })) : [], [dashboard.alunos, isPersonal]);
 
   const studentsSummary = useMemo(() => {

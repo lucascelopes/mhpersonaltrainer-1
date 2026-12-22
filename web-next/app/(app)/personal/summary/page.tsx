@@ -7,21 +7,13 @@ import PersonalWorkspaceGate from '@/components/PersonalWorkspaceGate';
 import DataTable from '@/components/data/DataTable';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { formatDate } from '@/lib/firestoreHooks';
+import { daysSinceStudentAccess } from '@/lib/studentActivity';
 import type { Aluno } from '@/lib/services/firestoreService';
 
 type StatusFilter = 'todos' | 'ativo' | 'inativo' | 'pendente';
 type ActivityFilter = 'todos' | 'ok' | 'atencao' | 'critico';
 
 const normalize = (value?: string) => (value || '').toLowerCase().trim();
-
-const daysSince = (value?: Date) => {
-  if (!value) return null;
-  const start = new Date(value);
-  start.setHours(0, 0, 0, 0);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.floor((today.getTime() - start.getTime()) / 86400000);
-};
 
 const statusLabel = (status: Aluno['status']) => {
   if (status === 'ativo') return 'Ativo';
@@ -30,17 +22,17 @@ const statusLabel = (status: Aluno['status']) => {
 };
 
 const getStudentSignal = (aluno: Aluno) => {
-  const inactivityDays = daysSince(aluno.ultimoTreino);
+  const inactivityDays = daysSinceStudentAccess(aluno.ultimoAcesso);
   if (aluno.status !== 'ativo') {
     return { label: 'Base inativa', tone: 'critico' as const };
   }
-  if (inactivityDays === null || inactivityDays > 30) {
-    return { label: 'Sem treino ha 30+ dias', tone: 'critico' as const };
+  if (inactivityDays === null || inactivityDays >= 30) {
+    return { label: 'Sem acesso recente', tone: 'critico' as const };
   }
-  if (inactivityDays > 7) {
-    return { label: 'Sem treino ha 7+ dias', tone: 'atencao' as const };
+  if (inactivityDays >= 7) {
+    return { label: 'Sem acesso na última semana', tone: 'atencao' as const };
   }
-  return { label: 'Em dia', tone: 'ok' as const };
+  return { label: 'Acesso recente', tone: 'ok' as const };
 };
 
 export default function PersonalSummaryPage() {
@@ -53,6 +45,7 @@ export default function PersonalSummaryPage() {
 
 function PersonalSummaryContent() {
   const dashboard = useDashboardData();
+  const hasRoster = dashboard.hasLoadedOnce && (!dashboard.error || dashboard.alunos.length > 0);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('todos');
   const [activityFilter, setActivityFilter] = useState<ActivityFilter>('todos');
@@ -63,7 +56,7 @@ function PersonalSummaryContent() {
     dashboard.alunos.filter((aluno) => aluno.status === 'ativo').length;
   const alunosInativos = dashboard.alunos.filter((aluno) => aluno.status === 'inativo').length;
   const alunosPendentes = dashboard.alunos.filter((aluno) => aluno.status === 'pendente').length;
-  const treinosHoje = dashboard.stats.treinosHoje ?? 0;
+  const acessosHoje = dashboard.alunos.filter((aluno) => daysSinceStudentAccess(aluno.ultimoAcesso) === 0).length;
   const semEmail = dashboard.alunos.filter((aluno) => !normalize(aluno.email).includes('@')).length;
 
   const startOfMonth = useMemo(() => {
@@ -75,29 +68,29 @@ function PersonalSummaryContent() {
     (aluno) => aluno.alunoDesde && aluno.alunoDesde >= startOfMonth
   ).length;
 
-  const alunosSemTreino7 = dashboard.alunos.filter((aluno) => {
-    const inactivityDays = daysSince(aluno.ultimoTreino);
-    return inactivityDays === null || inactivityDays > 7;
+  const alunosSemAcesso7 = dashboard.alunos.filter((aluno) => {
+    const inactivityDays = daysSinceStudentAccess(aluno.ultimoAcesso);
+    return inactivityDays === null || inactivityDays >= 7;
   }).length;
 
-  const alunosSemTreino30 = dashboard.alunos.filter((aluno) => {
-    const inactivityDays = daysSince(aluno.ultimoTreino);
-    return inactivityDays === null || inactivityDays > 30;
+  const alunosSemAcesso30 = dashboard.alunos.filter((aluno) => {
+    const inactivityDays = daysSinceStudentAccess(aluno.ultimoAcesso);
+    return inactivityDays === null || inactivityDays >= 30;
   }).length;
 
   const taxaAtivos = totalAlunos > 0 ? Math.round((alunosAtivos / totalAlunos) * 100) : 0;
   const taxaAtividadeRecente =
-    totalAlunos > 0 ? Math.max(0, Math.round(((totalAlunos - alunosSemTreino7) / totalAlunos) * 100)) : 0;
+    totalAlunos > 0 ? Math.max(0, Math.round(((totalAlunos - alunosSemAcesso7) / totalAlunos) * 100)) : 0;
 
   const priorityStudents = useMemo(() => {
     const score = (aluno: Aluno) => {
-      const inactivityDays = daysSince(aluno.ultimoTreino);
+      const inactivityDays = daysSinceStudentAccess(aluno.ultimoAcesso);
       let points = 0;
       if (aluno.status !== 'ativo') points += 100;
       if (inactivityDays === null) points += 80;
-      else if (inactivityDays > 30) points += 70;
+      else if (inactivityDays >= 30) points += 70;
       else if (inactivityDays > 14) points += 45;
-      else if (inactivityDays > 7) points += 20;
+      else if (inactivityDays >= 7) points += 20;
       if (!normalize(aluno.email).includes('@')) points += 8;
       return points;
     };
@@ -134,20 +127,16 @@ function PersonalSummaryContent() {
   return (
     <PageShell
       title="Resumo do personal"
-      description="Visao de operacao, riscos e prioridades dos seus alunos."
+      description="Acompanhe os cadastros e os últimos acessos dos seus alunos."
       breadcrumbs={[{ label: 'Painel', href: '/app' }]}
     >
       <section className="personal-summary-page">
-        {dashboard.error && !dashboard.hasLoadedOnce ? (
-          <p className="personal-summary-alert">{dashboard.error}</p>
-        ) : null}
-
         <div className="personal-summary-hero card">
           <div>
             <p className="personal-summary-eyebrow">Visao diaria</p>
             <h2>O que precisa da sua atencao hoje?</h2>
             <p className="subtle">
-              {todayLabel}. Priorize alunos sem treino recente, base inativa e entradas novas para manter retencao.
+              {todayLabel}. Confira quem entrou recentemente e quem está há mais tempo sem acessar.
             </p>
           </div>
           <div className="personal-summary-hero-actions">
@@ -163,6 +152,18 @@ function PersonalSummaryContent() {
           </div>
         </div>
 
+        {dashboard.error && (
+          <div className="personal-summary-alert">
+            <p role="status">{hasRoster
+              ? 'Não foi possível atualizar o resumo. Mostrando os últimos dados disponíveis.'
+              : 'Não foi possível consultar os alunos.'}</p>
+            <button type="button" className="button secondary sm" onClick={() => void dashboard.refresh()}>
+              Atualizar resumo
+            </button>
+          </div>
+        )}
+        {!hasRoster && !dashboard.error && <p className="subtle" role="status">Buscando alunos…</p>}
+        {hasRoster && <>
         <div className="personal-summary-kpis">
           <article className="personal-summary-kpi card">
             <span>Total de alunos</span>
@@ -170,9 +171,9 @@ function PersonalSummaryContent() {
             <small>{alunosAtivos} ativos na base</small>
           </article>
           <article className="personal-summary-kpi card">
-            <span>Treinos hoje</span>
-            <strong>{treinosHoje}</strong>
-            <small>{alunosSemTreino7} sem atividade ha 7+ dias</small>
+            <span>Alunos que acessaram hoje</span>
+            <strong>{acessosHoje}</strong>
+            <small>{alunosSemAcesso7} sem acesso na última semana</small>
           </article>
           <article className="personal-summary-kpi card">
             <span>Base ativa</span>
@@ -188,19 +189,16 @@ function PersonalSummaryContent() {
 
         <div className="personal-summary-questions">
           <article className="personal-summary-question card">
-            <p className="personal-summary-question-title">Quem precisa de contato hoje?</p>
-            <strong>{alunosSemTreino7} alunos</strong>
-            <span>Sem treino recente (7+ dias).</span>
+            <p className="personal-summary-question-title">Sem acesso na última semana</p>
+            <strong>{alunosSemAcesso7} {alunosSemAcesso7 === 1 ? 'aluno' : 'alunos'}</strong>
           </article>
           <article className="personal-summary-question card">
-            <p className="personal-summary-question-title">Onde esta o risco de evasao?</p>
-            <strong>{alunosSemTreino30 + alunosInativos} alunos</strong>
-            <span>Sem treino 30+ dias ou com status inativo.</span>
+            <p className="personal-summary-question-title">Sem acesso nos últimos 30 dias</p>
+            <strong>{alunosSemAcesso30} {alunosSemAcesso30 === 1 ? 'aluno' : 'alunos'}</strong>
           </article>
           <article className="personal-summary-question card">
-            <p className="personal-summary-question-title">Como esta o ritmo da base?</p>
-            <strong>{taxaAtividadeRecente}% em ritmo</strong>
-            <span>Alunos com atividade recente (ultimos 7 dias).</span>
+            <p className="personal-summary-question-title">Acessaram na última semana</p>
+            <strong>{taxaAtividadeRecente}% dos alunos</strong>
           </article>
         </div>
 
@@ -209,19 +207,19 @@ function PersonalSummaryContent() {
             <div className="personal-summary-panel-head">
               <div>
                 <h3>Prioridades de acompanhamento</h3>
-                <p className="subtle">Alunos ordenados por risco de inatividade.</p>
+                <p className="subtle">Alunos ordenados por situação da conta e tempo sem acesso.</p>
               </div>
             </div>
             <ul className="personal-summary-priority-list">
               {priorityStudents.length ? (
                 priorityStudents.map((aluno) => {
-                  const inactivityDays = daysSince(aluno.ultimoTreino);
+                  const inactivityDays = daysSinceStudentAccess(aluno.ultimoAcesso);
                   const signal = getStudentSignal(aluno);
                   return (
                     <li key={aluno.id} className="personal-summary-priority-item">
                       <div>
                         <strong>{aluno.nome}</strong>
-                        <span>{inactivityDays === null ? 'Sem historico de treino' : `${inactivityDays} dias sem treino`}</span>
+                        <span>{inactivityDays === null ? 'Sem acesso registrado' : `${inactivityDays} dias sem acessar`}</span>
                       </div>
                       <div className="personal-summary-priority-badges">
                         <span className={`personal-summary-badge is-${aluno.status}`}>{statusLabel(aluno.status)}</span>
@@ -262,9 +260,9 @@ function PersonalSummaryContent() {
                 <strong>{alunosPendentes}</strong>
               </div>
               <div>
-                <span>Sem treino 30+ dias</span>
-                <div><i style={{ width: `${totalAlunos ? (alunosSemTreino30 / totalAlunos) * 100 : 0}%` }} /></div>
-                <strong>{alunosSemTreino30}</strong>
+                <span>Sem acesso no último mês</span>
+                <div><i style={{ width: `${totalAlunos ? (alunosSemAcesso30 / totalAlunos) * 100 : 0}%` }} /></div>
+                <strong>{alunosSemAcesso30}</strong>
               </div>
             </div>
           </article>
@@ -302,15 +300,15 @@ function PersonalSummaryContent() {
               </select>
             </label>
             <label>
-              Sinal de atividade
+              Faixa de acesso
               <select
                 value={activityFilter}
                 onChange={(event) => setActivityFilter(event.target.value as ActivityFilter)}
               >
                 <option value="todos">Todos</option>
-                <option value="ok">Em dia</option>
-                <option value="atencao">Atencao</option>
-                <option value="critico">Critico</option>
+                <option value="ok">Acesso recente</option>
+                <option value="atencao">Sem acesso na última semana</option>
+                <option value="critico">Acesso suspenso ou sem acesso recente</option>
               </select>
             </label>
           </div>
@@ -336,12 +334,12 @@ function PersonalSummaryContent() {
                 ),
               },
               {
-                key: 'ultimoTreino',
-                label: 'Ultimo treino',
+                key: 'ultimoAcesso',
+                label: 'Último acesso',
                 render: (row) => {
-                  const inactivityDays = daysSince(row.ultimoTreino);
+                  const inactivityDays = daysSinceStudentAccess(row.ultimoAcesso);
                   if (inactivityDays === null) return 'Sem registro';
-                  return `${formatDate(row.ultimoTreino)} (${inactivityDays}d)`;
+                  return `${formatDate(row.ultimoAcesso)} (${inactivityDays}d)`;
                 },
               },
               {
@@ -367,6 +365,7 @@ function PersonalSummaryContent() {
             emptyMessage="Nenhum aluno encontrado com esses filtros."
           />
         </article>
+        </>}
       </section>
     </PageShell>
   );

@@ -10,6 +10,7 @@ import { useAdminDashboardData } from '@/lib/hooks/useAdminDashboardData';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
 import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from '@/lib/services/ai';
 import { fetchEvaluationsForStudents, getEvaluationStatusLabel, getEvaluationTypeLabel } from '@/lib/services/evaluations';
+import { formatStudentAccess } from '@/lib/studentActivity';
 import { firestoreService, type PersonalAccount, type Treino } from '@/lib/services/firestoreService';
 import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
 import type { EvaluationType, PhysicalEvaluation, PersonalizedEvaluation } from '@/lib/types/evaluation';
@@ -87,15 +88,6 @@ const restoredUpcoming = (items?: UpcomingEvaluationSummary[]) => {
     const date = toDate(item.scheduledAt);
     return date && date >= startToday ? [{ ...item, scheduledAt: date, horario: formatUpcomingDate(date) }] : [];
   });
-};
-
-const getUltimoTreinoText = (ultimoTreino?: Date) => {
-  if (!ultimoTreino) return 'Nunca';
-  const now = new Date();
-  const diff = Math.floor((now.getTime() - ultimoTreino.getTime()) / (1000 * 60 * 60 * 24));
-  if (diff === 0) return 'Hoje';
-  if (diff === 1) return 'Ontem';
-  return `${diff} dias`;
 };
 
 const recentWorkoutStudentLimit = 4;
@@ -345,12 +337,12 @@ export default function DashboardPage() {
     }
   };
 
-  const recentCompletions = useMemo(() => {
+  const recentAccesses = useMemo(() => {
     return [...dashboard.alunos]
-      .filter((aluno) => aluno.ultimoTreino)
+      .filter((aluno) => aluno.ultimoAcesso)
       .sort((a, b) => {
-        const timeA = a.ultimoTreino?.getTime?.() || 0;
-        const timeB = b.ultimoTreino?.getTime?.() || 0;
+        const timeA = a.ultimoAcesso?.getTime() || 0;
+        const timeB = b.ultimoAcesso?.getTime() || 0;
         return timeB - timeA;
       })
       .slice(0, 4);
@@ -371,10 +363,7 @@ export default function DashboardPage() {
     const workoutLines = recentWorkouts.map(
       (item) => item.treino
     );
-    const completionLines = recentCompletions.map(
-      (item) =>
-        getUltimoTreinoText(item.ultimoTreino)
-    );
+    const accessLines = recentAccesses.map((item) => formatStudentAccess(item.ultimoAcesso, now));
     const evaluationLines = upcomingEvaluations.map(
       (item) => `${item.tipo} - ${item.horario}`
     );
@@ -384,8 +373,8 @@ export default function DashboardPage() {
       `Alunos ativos: ${alunosAtivos}.`,
       `Novos no mes: ${novosEsteMes}.`,
       workoutLines.length ? `Treinos atualizados: ${workoutLines.join(' | ')}.` : '',
-      completionLines.length
-        ? `Ultimos treinos concluidos: ${completionLines.join(' | ')}.`
+      accessLines.length
+        ? `Últimos acessos ao portal ou aplicativo: ${accessLines.join(' | ')}.`
         : '',
       evaluationLines.length
         ? `Avaliacoes proximas: ${evaluationLines.join(' | ')}.`
@@ -580,7 +569,7 @@ export default function DashboardPage() {
           <div className="personal-section-header">
             <div>
               <h2>Atividade dos alunos</h2>
-              <p className="subtle">Evolucao, treinos concluidos e agenda.</p>
+              <p className="subtle">Acessos recentes, evolução e avaliações.</p>
             </div>
             <Link href="/evaluations" className="personal-link">
               Ver avaliacoes
@@ -590,16 +579,15 @@ export default function DashboardPage() {
             <div className="card personal-activity-card">
               <div className="personal-card-header">
                 <div>
-                  <h3>Atividade recente</h3>
-                  <p className="subtle">Últimos registros de atividade.</p>
+                  <h3>Acessos recentes</h3>
                 </div>
-                <Link href="/workouts" className="personal-link">
-                  Ver todos
+                <Link href="/students" className="personal-link">
+                  Ver alunos
                 </Link>
               </div>
-              {recentCompletions.length ? (
+              {recentAccesses.length ? (
                 <ul className="personal-activity-list">
-                  {recentCompletions.map((aluno) => (
+                  {recentAccesses.map((aluno) => (
                     <li key={aluno.id} className="personal-activity-item">
                       <div className="personal-activity-avatar-stack">
                         <div className="personal-activity-avatar is-personal">
@@ -619,16 +607,15 @@ export default function DashboardPage() {
                       </div>
                       <div className="personal-activity-info">
                         <strong>{aluno.nome}</strong>
-                        <span>Última atividade</span>
                       </div>
                       <span className="personal-activity-pill">
-                        {getUltimoTreinoText(aluno.ultimoTreino)}
+                        {formatStudentAccess(aluno.ultimoAcesso, now)}
                       </span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="subtle">Nenhuma atividade registrada recentemente.</p>
+                <p className="subtle">Nenhum acesso registrado.</p>
               )}
             </div>
 
