@@ -32,6 +32,13 @@ export function parsePersonalInviteCode(value?: string | null): number | null {
   return code > 0 ? code : null;
 }
 
+export function getPendingPersonalInviteHref(
+  account?: { codigoPersonal?: number | string; personalAccountId?: string } | null,
+): string | null {
+  const code = parsePersonalInviteCode(String(account?.codigoPersonal ?? ''));
+  return !account?.personalAccountId && code !== null ? `/invite?code=${code}` : null;
+}
+
 export const inviteErrorMessage = (error: unknown) => {
   const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
   if (code === 'functions/permission-denied') return 'Este convite é exclusivo para contas de aluno.';

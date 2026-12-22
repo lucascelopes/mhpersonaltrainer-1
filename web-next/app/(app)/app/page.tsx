@@ -12,6 +12,7 @@ import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from 
 import { fetchEvaluationsForStudents, getEvaluationStatusLabel, getEvaluationTypeLabel } from '@/lib/services/evaluations';
 import { formatStudentAccess } from '@/lib/studentActivity';
 import { firestoreService, type PersonalAccount, type Treino } from '@/lib/services/firestoreService';
+import { getPendingPersonalInviteHref } from '@/lib/services/personalInvite';
 import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
 import type { EvaluationType, PhysicalEvaluation, PersonalizedEvaluation } from '@/lib/types/evaluation';
 import { getCachedDashboard, rememberDashboard, type RecentWorkoutSummary, type UpcomingEvaluationSummary } from '@/lib/dashboardCache';
@@ -818,7 +819,9 @@ export default function DashboardPage() {
     const personalName = user?.nameDoSeuPersonal || 'Seu personal';
     const personalCode = String(user?.codigoPersonal ?? '').trim();
     const personalCodeLabel = personalCode && personalCode !== '0' ? personalCode : '';
-    const hasPersonal = Boolean(user?.personalAccountId || personalCodeLabel);
+    const pendingInviteHref = getPendingPersonalInviteHref(user);
+    const hasPersonal = Boolean(user?.personalAccountId || pendingInviteHref);
+    const inviteInWorkoutCard = Boolean(pendingInviteHref && !treinoPrincipal && workouts === 'ready');
     const personalInitial = personalName.trim().charAt(0).toUpperCase() || 'P';
     const sortedEvaluations = [...dashboard.avaliacoes].sort(
       (a, b) => (toDate(b.data)?.getTime() || 0) - (toDate(a.data)?.getTime() || 0)
@@ -891,11 +894,13 @@ export default function DashboardPage() {
                 </div>
               </Link>
             ) : workouts === 'ready' ? (
-              <Link href={hasPersonal ? '/chat' : '/personal/change-code'} className="student-hero-card-link is-empty">
+              <Link href={pendingInviteHref ?? (hasPersonal ? '/chat' : '/personal/change-code')} className="student-hero-card-link is-empty">
                 <div className="student-hero-content">
                   <span className="student-hero-kicker">Nenhum treino disponível</span>
-                  <strong>{hasPersonal ? 'Converse com seu personal' : 'Vincule seu personal'}</strong>
-                  <span className="student-hero-sub">{hasPersonal ? 'Abrir conversa' : 'Adicionar código'}</span>
+                  <strong>{pendingInviteHref ? 'Confirmar vínculo com personal'
+                    : hasPersonal ? 'Converse com seu personal' : 'Vincule seu personal'}</strong>
+                  <span className="student-hero-sub">{pendingInviteHref ? 'Conferir personal pelo código salvo'
+                    : hasPersonal ? 'Abrir conversa' : 'Adicionar código'}</span>
                 </div>
                 <div className="student-hero-icon">
                   <IconChat />
@@ -942,11 +947,13 @@ export default function DashboardPage() {
               {hasPersonal ? (
                 <>
                   <Link href="/personal/change-code" className="student-link">
-                    Alterar vínculo
+                    {pendingInviteHref ? 'Usar outro código' : 'Alterar vínculo'}
                   </Link>
-                  <Link href="/personal/profile" className="student-link">
-                    Ver perfil
-                  </Link>
+                  {!pendingInviteHref && (
+                    <Link href="/personal/profile" className="student-link">
+                      Ver perfil
+                    </Link>
+                  )}
                 </>
               ) : (
                 <Link href="/personal/change-code" className="student-link">
@@ -962,10 +969,11 @@ export default function DashboardPage() {
                 <div className="student-personal-info">
                   <strong>{personalName}</strong>
                   {personalCodeLabel && <span>Código {personalCodeLabel}</span>}
+                  {pendingInviteHref && <span>Vínculo a confirmar</span>}
                 </div>
-                <Link href="/chat" className="student-inline-button">
-                  Abrir chat
-                </Link>
+                {pendingInviteHref ? !inviteInWorkoutCard && (
+                  <Link href={pendingInviteHref} className="student-inline-button">Confirmar vínculo</Link>
+                ) : <Link href="/chat" className="student-inline-button">Abrir chat</Link>}
               </div>
             ) : (
               <div className="student-empty-state">
