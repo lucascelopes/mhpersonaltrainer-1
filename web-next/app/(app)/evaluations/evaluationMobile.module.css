@@ -122,6 +122,25 @@
   overflow-wrap: anywhere;
 }
 
+.historySync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border: 1px solid var(--portal-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: var(--portal-muted);
+}
+
+.historySync p {
+  margin: 0;
+}
+
+.historySync button {
+  min-height: 44px;
+}
+
 .filterCount {
   margin-inline-start: 6px;
   font-variant-numeric: tabular-nums;

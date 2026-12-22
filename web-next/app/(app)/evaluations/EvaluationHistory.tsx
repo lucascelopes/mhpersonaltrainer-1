@@ -13,7 +13,7 @@ import {
   getEvaluationStatusLabel,
   getEvaluationTypeLabel,
 } from '@/lib/services/evaluations';
-import { getEvaluationDate, resolveEvaluationStatus } from '@/lib/evaluationStatus';
+import { getEvaluationDate, isEvaluationType, resolveEvaluationStatus } from '@/lib/evaluationStatus';
 import { confirmLinkedStudent } from '@/lib/services/firestoreService';
 import type { EvaluationType } from '@/lib/types/evaluation';
 import styles from './evaluationMobile.module.css';
@@ -94,8 +94,12 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
   const postural = useCollectionData<EvaluationRow>(['users', focus && focus !== 'postural' ? '' : userId, 'avaliacaoPostural']);
   const personalizada = useCollectionData<EvaluationRow>(['users', focus && focus !== 'personalizada' ? '' : userId, 'avaliacaoPersonalizada']);
   const fisica = useCollectionData<EvaluationRow>(['users', focus && focus !== 'fisica' ? '' : userId, 'avaliacoesFisicas']);
-  const [pickedFilter, setSelectedFilter] = useState<FilterId>('all');
-  const selectedFilter = focus ?? pickedFilter;
+  const filterParam = params.get('tipo');
+  const selectedFilter = focus ?? (isEvaluationType(filterParam) ? filterParam : 'all');
+  const historyQuery = new URLSearchParams();
+  if (focus) historyQuery.set('origem', focus);
+  else if (selectedFilter !== 'all') historyQuery.set('tipo', selectedFilter);
+  const historyContext = historyQuery.size ? `&${historyQuery}` : '';
   const title = focus ? `Avaliação ${getEvaluationTypeLabel(focus).toLowerCase()}` : 'Avaliações';
 
   const evaluationItems = useMemo(() => {
@@ -124,12 +128,12 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
             statusColor: getEvaluationStatusColor(status),
             detail,
             date,
-            href: `/evaluations/${encodeURIComponent(row.id)}?type=${collection.type}${linkScope ? `&${linkScope}` : ''}`,
+            href: `/evaluations/${encodeURIComponent(row.id)}?type=${collection.type}${linkScope ? `&${linkScope}` : ''}${historyContext}`,
           };
         })
       )
       .sort((a, b) => (b.date?.getTime?.() || 0) - (a.date?.getTime?.() || 0));
-  }, [fisica.data, online.data, personalizada.data, postural.data, linkScope]);
+  }, [fisica.data, online.data, personalizada.data, postural.data, linkScope, historyContext]);
 
   const filteredEvaluations = useMemo(() => {
     if (selectedFilter === 'all') return evaluationItems;
@@ -139,10 +143,29 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
   const queried = { online, postural, personalizada, fisica };
   const allQueries = Object.values(queried);
   const relevant = selectedFilter === 'all' ? allQueries : [queried[selectedFilter]];
-  const loading = relevant.some((query) => query.loading);
-  const error = relevant.some((query) => query.error);
+  const connected = online.online;
+  const error = connected && relevant.some((query) => query.error);
+  const known = Boolean(userId) && relevant.every((query) => query.serverConfirmed);
+  const waiting = Boolean(userId) && connected && !error && !known && !filteredEvaluations.length;
   const retryHistory = () => relevant.forEach((query) => query.refresh());
-  const allLoaded = Boolean(userId) && allQueries.every((query) => query.hasSnapshot && !query.error && !query.pendingWrites);
+  const allLoaded = Boolean(userId) && allQueries.every((query) => query.serverConfirmed);
+
+  const syncNotice = userId && (!connected || error) && (
+    <div className={styles.historySync} role="status">
+      <p>{!connected
+        ? filteredEvaluations.length ? 'Sem conexão. Exibindo as últimas avaliações consultadas.' : 'Reconecte-se para consultar as avaliações.'
+        : 'Não foi possível atualizar todas as avaliações.'}</p>
+      {connected && <button type="button" className="button secondary sm" onClick={retryHistory}>Atualizar avaliações</button>}
+    </div>
+  );
+
+  const setSelectedFilter = (next: FilterId) => {
+    const query = new URLSearchParams(params.toString());
+    if (next === 'all') query.delete('tipo');
+    else query.set('tipo', next);
+    const search = query.toString();
+    window.history.replaceState(null, '', search ? `${pathname}?${search}` : pathname);
+  };
 
   const selectStudent = (nextId: string) => {
     const query = new URLSearchParams(params.toString());
@@ -180,13 +203,8 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
           </div>
         )}
 
-        <div className="student-eval-list" aria-busy={loading}>
-          {error && (
-            <div className="student-empty-state">
-              <p role="status">Não foi possível atualizar todas as avaliações.</p>
-              <button type="button" className="student-inline-button" onClick={retryHistory}>Tentar novamente</button>
-            </div>
-          )}
+        <div className="student-eval-list" aria-busy={waiting}>
+          {syncNotice}
           {!userId ? (
             <div className="student-empty-state">
               <p>Entre na sua conta para ver as avaliações.</p>
@@ -214,16 +232,16 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
                 <span className="student-eval-arrow">›</span>
               </Link>
             ))
-          ) : loading ? (
+          ) : waiting ? (
             <p className="student-empty-state" role="status">Buscando avaliações…</p>
-          ) : error ? null : (
+          ) : known ? (
             <div className="student-empty-state">
               <p>Nenhuma avaliação encontrada.</p>
               <Link href="/chat" className="student-inline-button">
                 Falar com personal
               </Link>
             </div>
-          )}
+          ) : null}
         </div>
       </section>
     );
@@ -268,7 +286,7 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
       )}
 
       <div className="evaluations-layout">
-        <section className={`portal-card evaluations-list-card ${styles.historyList}`} aria-labelledby="evaluation-history-title" aria-busy={loading}>
+        <section className={`portal-card evaluations-list-card ${styles.historyList}`} aria-labelledby="evaluation-history-title" aria-busy={waiting}>
           <div className="evaluations-card-header">
             <div>
               <h2 id="evaluation-history-title">{focus === 'personalizada' ? 'Questionários e respostas' : 'Histórico de avaliações'}</h2>
@@ -283,7 +301,7 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
               {filterOptions.map((option) => {
                 const query = option.id === 'all' ? null : queried[option.id];
                 const count = query
-                  ? query.hasSnapshot && !query.error && !query.pendingWrites ? query.data.length : null
+                  ? query.serverConfirmed ? query.data.length : null
                   : allLoaded ? evaluationItems.length : null;
                 return (
                   <button
@@ -300,12 +318,7 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
               })}
             </div>
           )}
-          {error && userId && (
-            <div>
-              <p role="status">Não foi possível atualizar todas as avaliações.</p>
-              <button type="button" className="button secondary sm" onClick={retryHistory}>Tentar novamente</button>
-            </div>
-          )}
+          {syncNotice}
           {!userId ? (
             <div className="portal-empty">
               <strong>Selecione um aluno para ver o histórico.</strong>
@@ -332,14 +345,14 @@ export default function EvaluationHistory({ focus, tools }: { focus?: Evaluation
                 </li>
               ))}
             </ul>
-          ) : loading ? (
+          ) : waiting ? (
             <p className="subtle" role="status">Buscando avaliações…</p>
-          ) : error ? null : (
+          ) : known ? (
             <div className="portal-empty">
               <strong>Nenhuma avaliação encontrada.</strong>
               {canCreate && <Link href={scopedUrl('/evaluations/create', selectedFilter === 'all' ? undefined : selectedFilter)}>Criar avaliação</Link>}
             </div>
-          )}
+          ) : null}
         </section>
         {!focus && canCreate && (
           <div className={styles.historyTools}>
