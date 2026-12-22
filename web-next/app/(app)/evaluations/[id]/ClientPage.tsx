@@ -11,7 +11,7 @@ import PageShell from '@/components/PageShell';
 import { useAuth } from '@/lib/auth';
 import { formatDate, useUserScope } from '@/lib/firestoreHooks';
 import { hasEvaluationAnswer } from '@/lib/evaluationStatus';
-import { physicalCompositionMetrics, skinfoldLabels } from '@/lib/physicalEvaluationDisplay';
+import { circumferenceLabels, formatPhysicalMetric, physicalCompositionMetrics, skinfoldLabels } from '@/lib/physicalEvaluationDisplay';
 import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 import {
   confirmPersonalizedEvaluation,
@@ -190,27 +190,10 @@ function PersonalizedReviewForm({ evaluation, onReviewed }: {
 
 const mapCircumferenceEntries = (circunferencias?: Circumferences) => {
   if (!circunferencias) return [];
-  const labels: Record<string, string> = {
-    pescoco: 'Pescoço',
-    ombro: 'Ombro',
-    torax: 'Tórax',
-    cintura: 'Cintura',
-    quadril: 'Quadril',
-    bracoDireito: 'Braço direito',
-    bracoEsquerdo: 'Braço esquerdo',
-    antebracoDireito: 'Antebraço direito',
-    antebracoEsquerdo: 'Antebraço esquerdo',
-    punhoDireito: 'Punho direito',
-    punhoEsquerdo: 'Punho esquerdo',
-    coxaDireita: 'Coxa direita',
-    coxaEsquerda: 'Coxa esquerda',
-    panturrilhaDireita: 'Panturrilha direita',
-    panturrilhaEsquerda: 'Panturrilha esquerda',
-  };
   return Object.entries(circunferencias)
     .filter(([, value]) => typeof value === 'number' && Number.isFinite(value))
     .map(([key, value]) => ({
-      label: labels[key] || key,
+      label: circumferenceLabels[key as keyof Circumferences] || key,
       value: Number(value),
     }));
 };
@@ -345,7 +328,13 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
   const physicalData =
     evaluation?.type === 'fisica' ? (evaluation as PhysicalTestEvaluation) : null;
   const physicalComposition = physicalData?.composicaoCorporal;
-  const physicalMetrics = physicalCompositionMetrics(physicalComposition);
+  const physicalMetrics = physicalCompositionMetrics(physicalComposition, true);
+  const physicalTests = (physicalData?.testes ?? []).filter((test) => test && typeof test.nome === 'string');
+  const testNames = new Map(physicalTests.map((test) => [test.id, test]));
+  const physicalResults = (physicalData?.resultados ?? []).filter((result) =>
+    result && (typeof result.valor === 'string' || (typeof result.valor === 'number' && Number.isFinite(result.valor))));
+  const reportedTests = new Set(physicalResults.map((result) => result.testId));
+  const testsWithoutResult = physicalTests.filter((test) => !reportedTests.has(test.id));
   const physicalFolds = (Object.keys(skinfoldLabels) as (keyof typeof skinfoldLabels)[])
     .flatMap((key) => {
       const value = physicalComposition?.dobrasCutaneas?.[key];
@@ -555,26 +544,21 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
                 <strong>{text}</strong>
               </div>
             ))}
-            {!!physicalData.testes?.length && (
-              <div className="student-eval-detail-metric">
-                <span>Testes</span>
-                <strong>{physicalData.testes.length}</strong>
-              </div>
+            {physicalData.idade && (
+              <div className="student-eval-detail-metric"><span>Idade registrada</span><strong>{physicalData.idade} anos</strong></div>
             )}
-            {!!physicalData.resultados?.length && (
-              <div className="student-eval-detail-metric">
-                <span>Resultados dos testes</span>
-                <strong>{physicalData.resultados.length}</strong>
-              </div>
+            {physicalData.sexo && (
+              <div className="student-eval-detail-metric"><span>Sexo registrado</span><strong>{physicalData.sexo === 'feminino' ? 'Feminino' : 'Masculino'}</strong></div>
             )}
           </div>
           {physicalCirc.length > 0 && (
-            <div className="student-eval-detail-tags">
-              {physicalCirc.slice(0, 10).map((item) => (
-                <span key={`fisica-${item.label}`} className="student-eval-detail-tag">
-                  {item.label}: {formatMetric(item.value, 'cm')}
-                </span>
-              ))}
+            <div>
+              <h4>Circunferências</h4>
+              <div className="student-eval-detail-tags">
+                {physicalCirc.map(({ label, value }) => (
+                  <span key={label} className="student-eval-detail-tag">{label}: {formatMetric(value, 'cm')}</span>
+                ))}
+              </div>
             </div>
           )}
           {!!physicalFolds.length && (
@@ -585,6 +569,34 @@ export default function EvaluationDetailPage({ params }: { params: { id: string 
                   <span key={label} className="student-eval-detail-tag">{label}: {formatMetric(value, 'mm')}</span>
                 ))}
               </div>
+            </div>
+          )}
+          {(physicalResults.length > 0 || testsWithoutResult.length > 0) && (
+            <div>
+              <h4>Testes físicos</h4>
+              <ul className={mobileStyles.physicalTests}>
+                {physicalResults.map((result, index) => {
+                  const test = testNames.get(result.testId);
+                  const value = typeof result.valor === 'number'
+                    ? formatPhysicalMetric(result.valor, test?.unidade)
+                    : result.valor;
+                  return (
+                    <li key={`resultado-${index}`}>
+                      <strong>{test?.nome || 'Teste registrado'}</strong>
+                      {test?.descricao && <span>{test.descricao}</span>}
+                      <span>{value}</span>
+                      {result.classificacao && <span>{result.classificacao}</span>}
+                    </li>
+                  );
+                })}
+                {testsWithoutResult.map((test, index) => (
+                  <li key={`teste-${index}`}>
+                    <strong>{test.nome}</strong>
+                    {test.descricao && <span>{test.descricao}</span>}
+                    <span>Sem resultado registrado</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {physicalData.resultado && (

@@ -76,6 +76,18 @@
   gap: 8px;
 }
 
+.additionalMeasurements {
+  border-top: 1px solid var(--border);
+}
+
+.additionalMeasurements summary {
+  padding: 12px 0;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.additionalMeasurements > div { padding-bottom: 12px; }
+
 @media (max-width: 375px) {
   .fields { grid-template-columns: minmax(0, 1fr); }
 }
