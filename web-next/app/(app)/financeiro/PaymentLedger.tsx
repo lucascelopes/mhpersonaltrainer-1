@@ -3,56 +3,15 @@
 import { useMemo } from 'react';
 import { formatDate, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
 import { formatCurrency } from '@/lib/services/payments';
-import type { PaymentRecord } from '@/lib/types/finance';
-import { isPaymentPaid } from '@/lib/paymentStatus';
+import { normalizeLedgerPayment, summarizeLedgerPayments, type PaymentRow } from '@/lib/paymentLedger';
 import { isValidPaymentLink } from '@/lib/paymentLink';
 import styles from './aluno/page.module.css';
 
-interface PaymentRow {
-  id: string;
-  valorDaCombranca?: number;
-  valor?: number;
-  todoDiaDoMes?: number;
-  descricao?: string;
-  pago?: boolean;
-  Pago?: boolean;
-  repetirPMes?: number;
-  diaDoPagamento?: number;
-  datas?: any[];
-  checkoutUrl?: string;
-  checkout_url?: string;
-  stripeStatus?: string;
-  status?: string;
-  createdAt?: any;
-  data?: any;
-}
-
-const normalizePayment = (row: PaymentRow): PaymentRecord => {
-  const dates = Array.isArray(row.datas)
-    ? row.datas
-        .map((item) => (item?.toDate ? item.toDate() : item ? new Date(item) : null))
-        .filter(Boolean)
-    : [];
-
-  return {
-    id: row.id,
-    valorDaCombranca: row.valorDaCombranca ?? row.valor ?? 0,
-    todoDiaDoMes: row.todoDiaDoMes ?? row.diaDoPagamento ?? undefined,
-    descricao: row.descricao?.trim() || 'Cobrança',
-    pago: isPaymentPaid(row),
-    repetirPMes: row.repetirPMes,
-    diaDoPagamento: row.diaDoPagamento,
-    datas: dates as Date[],
-    checkoutUrl: row.checkoutUrl ?? row.checkout_url,
-    stripeStatus: row.stripeStatus ?? row.status,
-  };
-};
-
 export default function PaymentLedger({ readOnly = false }: { readOnly?: boolean }) {
   const { userId } = useUserScope();
-  const { data, loading, error, online, refresh } = useCollectionData<PaymentRow>(['users', userId, 'pagamentos']);
+  const { data, loading, error, online, hasSnapshot, refresh } = useCollectionData<PaymentRow>(['users', userId, 'pagamentos']);
 
-  const payments = useMemo(() => data.map(normalizePayment), [data]);
+  const payments = useMemo(() => data.map(normalizeLedgerPayment), [data]);
   const orderedPayments = useMemo(() => {
     return [...payments].sort((a, b) => {
       const timeA = a.datas?.[0]?.getTime?.() || 0;
@@ -61,25 +20,22 @@ export default function PaymentLedger({ readOnly = false }: { readOnly?: boolean
     });
   }, [payments]);
 
-  const totalPendente = useMemo(() => {
-    return payments.filter((item) => !item.pago).reduce((sum, item) => sum + (item.valorDaCombranca || 0), 0);
-  }, [payments]);
-
-  const totalPago = payments.reduce((sum, item) => sum + (item.pago ? item.valorDaCombranca ?? 0 : 0), 0);
-  const showSummary = Boolean(userId) && !loading && (!error || payments.length > 0);
+  const totals = useMemo(() => summarizeLedgerPayments(payments), [payments]);
+  const showSummary = Boolean(userId) && hasSnapshot;
 
   return (
     <div className={`finance-aluno ${styles.page}`}>
       <div className="finance-summary-grid">
         <div className="finance-summary-card">
           <span>Total pendente</span>
-          <strong>{showSummary ? formatCurrency(totalPendente) : '—'}</strong>
+          <strong>{showSummary && totals.pending !== null ? formatCurrency(totals.pending) : '—'}</strong>
         </div>
         <div className="finance-summary-card">
           <span>Total pago</span>
-          <strong>{showSummary ? formatCurrency(totalPago) : '—'}</strong>
+          <strong>{showSummary && totals.paid !== null ? formatCurrency(totals.paid) : '—'}</strong>
         </div>
       </div>
+      {totals.incomplete && <p className="subtle" role="status">Algumas cobranças têm valor indisponível e os totais podem estar incompletos.</p>}
 
       <div className="card finance-section">
         <div className="finance-card-header">
@@ -111,7 +67,7 @@ export default function PaymentLedger({ readOnly = false }: { readOnly?: boolean
                     <strong className={styles.paymentDescription}>{payment.descricao || 'Cobrança'}</strong>
                   </div>
                   <span className={`finance-payment-value ${styles.paymentValue}`}>
-                    {formatCurrency(payment.valorDaCombranca || 0)}
+                    {payment.valorDaCombranca === undefined ? 'Valor indisponível' : formatCurrency(payment.valorDaCombranca)}
                   </span>
                 </div>
                 <p className={`finance-payment-meta ${styles.paymentMeta}`}>

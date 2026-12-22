@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -16,53 +16,13 @@ import {
   type StripeConnectStatus,
 } from '@/lib/services/payments';
 import type { PaymentRecord } from '@/lib/types/finance';
-import { isPaymentPaid } from '@/lib/paymentStatus';
+import { normalizeLedgerPayment, summarizeLedgerPayments, type PaymentRow } from '@/lib/paymentLedger';
 import { parseBrazilianMoneyInput } from '@/lib/financeAmount';
 import { isValidPaymentLink } from '@/lib/paymentLink';
 import styles from './page.module.css';
 
 const STRIPE_FEE_RATE = 0.1;
 const emptyInvoice = { amount: '', description: '', dueDay: '', recurring: '0', checkoutUrl: '', autoStripe: false };
-
-interface PaymentRow {
-  id: string;
-  valorDaCombranca?: number;
-  valor?: number;
-  todoDiaDoMes?: number;
-  descricao?: string;
-  pago?: boolean;
-  Pago?: boolean;
-  repetirPMes?: number;
-  diaDoPagamento?: number;
-  datas?: any[];
-  checkoutUrl?: string;
-  checkout_url?: string;
-  stripeStatus?: string;
-  status?: string;
-  createdAt?: any;
-  data?: any;
-}
-
-const normalizePayment = (row: PaymentRow): PaymentRecord => {
-  const dates = Array.isArray(row.datas)
-    ? row.datas
-        .map((item) => (item?.toDate ? item.toDate() : item ? new Date(item) : null))
-        .filter(Boolean)
-    : [];
-
-  return {
-    id: row.id,
-    valorDaCombranca: row.valorDaCombranca ?? row.valor ?? 0,
-    todoDiaDoMes: row.todoDiaDoMes ?? row.diaDoPagamento ?? undefined,
-    descricao: row.descricao ?? 'Cobrança',
-    pago: isPaymentPaid(row),
-    repetirPMes: row.repetirPMes,
-    diaDoPagamento: row.diaDoPagamento,
-    datas: dates as Date[],
-    checkoutUrl: row.checkoutUrl ?? row.checkout_url,
-    stripeStatus: row.stripeStatus ?? row.status,
-  };
-};
 
 export default function FinanceiroPersonalPage() {
   const { role, user, isLoading: authLoading } = useAuth();
@@ -111,11 +71,11 @@ export default function FinanceiroPersonalPage() {
     setNotice(null);
   };
   const currentNotice = notice?.studentId === targetUserId ? notice : null;
-  const { data, loading: paymentsLoading, error: paymentsError, online: paymentsOnline, refresh: refreshPayments } = useCollectionData<PaymentRow>(
+  const { data, loading: paymentsLoading, error: paymentsError, online: paymentsOnline, hasSnapshot: showPaymentTotals, refresh: refreshPayments } = useCollectionData<PaymentRow>(
     targetUserId ? ['users', targetUserId, 'pagamentos'] : []
   );
 
-  const payments = useMemo(() => data.map(normalizePayment), [data]);
+  const payments = useMemo(() => data.map(normalizeLedgerPayment), [data]);
   const orderedPayments = useMemo(() => {
     return [...payments].sort((a, b) => {
       const timeA = a.datas?.[0]?.getTime?.() || 0;
@@ -124,15 +84,7 @@ export default function FinanceiroPersonalPage() {
     });
   }, [payments]);
 
-  const totalPendente = useMemo(() => {
-    return payments.filter((item) => !item.pago).reduce((sum, item) => sum + (item.valorDaCombranca || 0), 0);
-  }, [payments]);
-
-  const totalRecebido = useMemo(() => {
-    return payments.filter((item) => item.pago).reduce((sum, item) => sum + (item.valorDaCombranca || 0), 0);
-  }, [payments]);
-
-  const showPaymentTotals = !paymentsLoading && (!paymentsError || payments.length > 0);
+  const totals = useMemo(() => summarizeLedgerPayments(payments), [payments]);
 
   useEffect(() => {
     if (!isPersonal || !user?.uid || !stripeReady) {
@@ -378,13 +330,14 @@ export default function FinanceiroPersonalPage() {
             <div className="finance-summary-grid finance-summary-grid--hero">
               <div className="finance-summary-card">
                 <span>Total pendente</span>
-                <strong>{showPaymentTotals ? formatCurrency(totalPendente) : '—'}</strong>
+                <strong>{showPaymentTotals && totals.pending !== null ? formatCurrency(totals.pending) : '—'}</strong>
               </div>
               <div className="finance-summary-card">
                 <span>Recebido</span>
-                <strong>{showPaymentTotals ? formatCurrency(totalRecebido) : '—'}</strong>
+                <strong>{showPaymentTotals && totals.paid !== null ? formatCurrency(totals.paid) : '—'}</strong>
               </div>
             </div>
+            {totals.incomplete && <p className="subtle" role="status">Algumas cobranças têm valor indisponível e os totais podem estar incompletos.</p>}
           </section>
         )}
 
@@ -526,7 +479,7 @@ export default function FinanceiroPersonalPage() {
                           <strong>{payment.descricao || 'Cobrança'}</strong>
                         </div>
                         <span className="finance-payment-value">
-                          {formatCurrency(payment.valorDaCombranca || 0)}
+                          {payment.valorDaCombranca === undefined ? 'Valor indisponível' : formatCurrency(payment.valorDaCombranca)}
                         </span>
                       </div>
                       <p className="finance-payment-meta">
