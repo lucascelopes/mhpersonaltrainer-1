@@ -2,13 +2,13 @@
 
 import { exportedRouteId } from '@/lib/exportedRouteId';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { storage } from '@/lib/firebaseClient';
 import { formatDate, useDocumentData } from '@/lib/firestoreHooks';
-import { getDocumentTitle, useDocumentScope, type DocumentRow } from '../../useDocumentScope';
+import { forgetLibrarySnapshot, getDocumentTitle, getLibraryDocumentMetadata, useDocumentScope, type DocumentRow } from '../../useDocumentScope';
 import styles from '../../documentsWorkspace.module.css';
 
 const imageFormats = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']);
@@ -113,13 +113,25 @@ function DocumentPreview({ url, title }: { url: string; title: string }) {
 }
 
 export default function DocumentViewPage({ params }: { params: { id: string } }) {
-  const { userId, isStudent, isPersonal, roster, scopeQuery } = useDocumentScope();
+  const { user, userId, isStudent, isPersonal, roster, scopeQuery } = useDocumentScope();
   const pathname = usePathname();
   const documentId = exportedRouteId(pathname, '/documents/view', params.id);
   const backUrl = (isStudent ? '/documents/aluno' : '/documents') + scopeQuery;
-  const { data, loading, error } = useDocumentData<DocumentRow>(userId ? ['users', userId, 'arquivos', documentId] : []);
+  const { data, loading, error, online, hasSnapshot, refresh } = useDocumentData<DocumentRow>(userId && documentId ? ['users', userId, 'arquivos', documentId] : []);
+  const ownerUid = user?.uid || '';
+  const hint = useMemo(() => ownerUid && userId && documentId
+    ? getLibraryDocumentMetadata(ownerUid, userId, documentId)
+    : null, [ownerUid, userId, documentId]);
+  const denied = Boolean(error && 'code' in error && (error.code === 'permission-denied' || error.code === 'unauthenticated'));
+  const removed = hasSnapshot && !data && !error;
+  const metadata = denied || removed ? null
+    : data ? { title: getDocumentTitle(data), date: data.createdAt ?? data.data } : hint;
   const url = [data?.url, data?.arquivos, data?.fotos].map(documentUrl).find(Boolean);
-  const title = data ? getDocumentTitle(data) : 'Documento';
+  const title = metadata?.title || 'Documento';
+
+  useEffect(() => {
+    if (ownerUid && userId && (denied || removed && hint)) forgetLibrarySnapshot(ownerUid, userId);
+  }, [denied, hint, ownerUid, removed, userId]);
 
   return (
     <div className={styles.documentDetail}>
@@ -127,20 +139,23 @@ export default function DocumentViewPage({ params }: { params: { id: string } })
         <section className={`card ${styles.documentCard}`}>
           {!userId ? (
             <p role="status">{isPersonal && roster.loading ? 'Buscando o aluno…' : 'Abra o documento pela biblioteca do aluno.'}</p>
-          ) : error ? (
-            <p role="alert">Não foi possível carregar este documento. Tente novamente.</p>
-          ) : loading ? (
-            <p role="status">Buscando documento…</p>
-          ) : data ? (
-            <>
-              <p className="subtle">Data do documento: {formatDate(data.createdAt ?? data.data)}</p>
-              {url ? (
-                isPortalStorageUrl(url) ? <DocumentPreview key={url.href} url={url.href} title={title} />
-                  : <div className={styles.previewActions}><a href={url.href} className="button" target="_blank" rel="noopener noreferrer">Abrir arquivo em nova aba</a></div>
-              ) : <p className="subtle">O arquivo não está disponível neste registro.</p>}
-            </>
           ) : (
-            <p role="status">Documento não encontrado.</p>
+            <>
+              {metadata?.date && <p className="subtle">Data do documento: {formatDate(metadata.date)}</p>}
+              {error || !online ? (
+                <div>
+                  <p role="status">{!online ? 'Sem conexão para abrir o arquivo.' : 'Não foi possível atualizar este documento.'}</p>
+                  <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+                </div>
+              ) : loading ? (
+                <p role="status">{metadata ? 'Consultando o arquivo…' : 'Buscando documento…'}</p>
+              ) : data ? (
+                url ? (
+                  isPortalStorageUrl(url) ? <DocumentPreview key={url.href} url={url.href} title={title} />
+                    : <div className={styles.previewActions}><a href={url.href} className="button" target="_blank" rel="noopener noreferrer">Abrir arquivo em nova aba</a></div>
+                ) : <p className="subtle">O arquivo não está disponível neste registro.</p>
+              ) : <p role="status">Documento não encontrado.</p>}
+            </>
           )}
           <div className={styles.previewActions}><Link href={backUrl} className="button secondary">Voltar à biblioteca</Link></div>
         </section>

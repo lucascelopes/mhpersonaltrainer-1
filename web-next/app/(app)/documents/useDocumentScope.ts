@@ -1,8 +1,11 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
+import { collection } from 'firebase/firestore';
 import { useAuth } from '@/lib/auth';
+import { db } from '@/lib/firebaseClient';
 import { useUserScope } from '@/lib/firestoreHooks';
+import { forgetCollection, forgetPersistedCollection, getCachedCollection, getPersistedCollection } from '@/lib/firestoreSnapshotCache';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 
 export function useDocumentScope() {
@@ -40,4 +43,17 @@ export interface DocumentRow {
 export function getDocumentTitle(row: DocumentRow): string {
   return [row.titulo, row.nome].find((value) => typeof value === 'string' && value.trim())?.trim()
     || 'Documento sem título';
+}
+
+export function getLibraryDocumentMetadata(ownerUid: string, userId: string, documentId: string) {
+  const library = collection(db, 'users', userId, 'arquivos');
+  const rows = getCachedCollection(ownerUid, library) ??
+    getPersistedCollection(ownerUid, `users/${userId}/arquivos`);
+  const row = rows?.find((item) => item.id === documentId) as DocumentRow | undefined;
+  return row ? { title: getDocumentTitle(row), date: row.createdAt ?? row.data } : null;
+}
+
+export function forgetLibrarySnapshot(ownerUid: string, userId: string) {
+  forgetCollection(ownerUid, collection(db, 'users', userId, 'arquivos'));
+  forgetPersistedCollection(ownerUid, `users/${userId}/arquivos`);
 }

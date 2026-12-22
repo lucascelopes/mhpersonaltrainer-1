@@ -13,7 +13,7 @@ import styles from './documentsWorkspace.module.css';
 export default function DocumentsPage() {
   const router = useRouter();
   const { userId, isStudent, isPersonal, isAdmin, roster, linkedStudent, scopeQuery, adminTarget, setAdminScope } = useDocumentScope();
-  const { data, loading, error } = useCollectionData<DocumentRow>(userId ? ['users', userId, 'arquivos'] : []);
+  const { data, loading, error, refresh } = useCollectionData<DocumentRow>(userId ? ['users', userId, 'arquivos'] : []);
   const documents = [...data].sort((left, right) =>
     (getEvaluationDate(right.createdAt ?? right.data)?.getTime() ?? 0) -
     (getEvaluationDate(left.createdAt ?? left.data)?.getTime() ?? 0)
@@ -54,7 +54,12 @@ export default function DocumentsPage() {
           )}
           {isPersonal && roster.hasUnconfirmedLinks && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para compartilhar documentos.</p>}
           {linkedStudent && <h2>Arquivos de {linkedStudent.nome}</h2>}
-          {error && <p role="alert">Não foi possível atualizar os documentos. Atualize a página para tentar novamente.</p>}
+          {error && (
+            <div>
+              <p role="status">Não foi possível atualizar os documentos.</p>
+              <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+            </div>
+          )}
           {!userId ? (
             (!(isPersonal && roster.loading) && <p className="subtle">Escolha um aluno para consultar os arquivos.</p>)
           ) : documents.length > 0 ? (
