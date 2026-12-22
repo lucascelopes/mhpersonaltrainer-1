@@ -9,6 +9,7 @@ export type WorkoutPlanDraft = Record<(typeof textFields)[number], string> & {
   selectedExercises: WorkoutExerciseDraft[];
   scope: 'user' | 'public';
   pickedStudentId: string | null;
+  saveAttempts?: { targetId: string; workoutId: string }[];
 };
 
 type Entry = { key: string; draft: WorkoutPlanDraft };
@@ -17,6 +18,12 @@ const isDraft = (draft: WorkoutPlanDraft | undefined): draft is WorkoutPlanDraft
   Boolean(draft && textFields.every((field) => typeof draft[field] === 'string') &&
     (draft.scope === 'user' || draft.scope === 'public') &&
     (draft.pickedStudentId === null || typeof draft.pickedStudentId === 'string') &&
+    (draft.saveAttempts === undefined || (
+      Array.isArray(draft.saveAttempts) && draft.saveAttempts.every((attempt) =>
+        attempt && typeof attempt.targetId === 'string' &&
+        typeof attempt.workoutId === 'string' && /^[0-9a-f-]{36}$/.test(attempt.workoutId)
+      )
+    )) &&
     Array.isArray(draft.dias) && draft.dias.every((day) => typeof day === 'string') &&
     Array.isArray(draft.selectedExercises) && draft.selectedExercises.every((exercise) =>
       exercise && exerciseFields.every((field) => typeof exercise[field] === 'string') &&
