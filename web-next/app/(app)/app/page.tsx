@@ -10,6 +10,7 @@ import { formatDate, useBrowserConnection } from '@/lib/firestoreHooks';
 import { workoutStatusOn } from '@/lib/workoutExecution';
 import { useAdminDashboardData } from '@/lib/hooks/useAdminDashboardData';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
+import { onFirestoreConnectionResume } from '@/lib/firestoreHooks';
 import { WORKOUT_SYNC_TIMEOUT_MS } from '@/lib/hooks/useAssignedWorkoutList';
 import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from '@/lib/services/ai';
 import { fetchEvaluationsForStudents, getEvaluationStatusLabel, getEvaluationTypeLabel } from '@/lib/services/evaluations';
@@ -337,10 +338,10 @@ export default function DashboardPage() {
     const reconnect = () => {
       if (unavailable.size) setRecentWorkoutsAttempt((attempt) => attempt + 1);
     };
-    window.addEventListener('online', reconnect);
+    const stopReconnect = onFirestoreConnectionResume(reconnect);
     return () => {
       window.clearTimeout(timeout);
-      window.removeEventListener('online', reconnect);
+      stopReconnect();
       cleanups.forEach((stop) => stop());
     };
   }, [role, user?.uid, recentWorkoutStudents, dashboard.hasLoadedOnce, recentWorkoutsAttempt]);

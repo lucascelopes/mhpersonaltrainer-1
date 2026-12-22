@@ -38,6 +38,19 @@ function subscribeToConnection(onChange: () => void) {
 const isOnline = () => navigator.onLine;
 const assumeOnline = () => true;
 
+/** Mobile browsers can resume their tab without firing an online event. */
+export const onFirestoreConnectionResume = (retry: () => void) => {
+  const resume = () => {
+    if (document.visibilityState === 'visible' && navigator.onLine) retry();
+  };
+  window.addEventListener('online', resume);
+  document.addEventListener('visibilitychange', resume);
+  return () => {
+    window.removeEventListener('online', resume);
+    document.removeEventListener('visibilitychange', resume);
+  };
+};
+
 export const useBrowserConnection = () => useSyncExternalStore(subscribeToConnection, isOnline, assumeOnline);
 
 const buildPath = (segments: FirestorePath) => {
@@ -111,7 +124,7 @@ export const useCollectionData = <T extends DocumentData>(
       needsRetry = true;
       setResult((current) => ({ ...current, loading: false, error: COLLECTION_SYNC_TIMEOUT_ERROR }));
     }, confirmationTimeoutMs);
-    if (confirmationTimeoutMs !== undefined) window.addEventListener('online', reconnect);
+    const stopReconnect = confirmationTimeoutMs === undefined ? undefined : onFirestoreConnectionResume(reconnect);
 
     const unsubscribe = onSnapshot(
       currentQuery,
@@ -165,7 +178,7 @@ export const useCollectionData = <T extends DocumentData>(
     return () => {
       active = false;
       window.clearTimeout(timeout);
-      window.removeEventListener('online', reconnect);
+      stopReconnect?.();
       unsubscribe();
     };
   }, [ownerUid, currentQuery, useDocumentId, feedbackHistory, persistedPath, revision, confirmationTimeoutMs, refresh]);
@@ -242,7 +255,7 @@ export const useDocumentData = <T extends DocumentData>(
       needsRetry = true;
       setResult((current) => ({ ...current, loading: false, error: DOCUMENT_SYNC_TIMEOUT_ERROR }));
     }, confirmationTimeoutMs);
-    if (confirmationTimeoutMs !== undefined) window.addEventListener('online', reconnect);
+    const stopReconnect = confirmationTimeoutMs === undefined ? undefined : onFirestoreConnectionResume(reconnect);
 
     const ref = doc(db, ...(segments as [string, ...string[]]));
     const unsubscribe = onSnapshot(
@@ -291,7 +304,7 @@ export const useDocumentData = <T extends DocumentData>(
     return () => {
       active = false;
       window.clearTimeout(timeout);
-      window.removeEventListener('online', reconnect);
+      stopReconnect?.();
       unsubscribe();
     };
   }, [pathKey, ownerUid, revision, confirmationTimeoutMs, refresh]);
@@ -302,6 +315,7 @@ export const useDocumentData = <T extends DocumentData>(
   return {
     data: isCurrentPath ? result.data : currentCache?.data as T | null ?? null,
     hasSnapshot: isCurrentPath ? result.hasSnapshot : currentCache !== null,
+    timedOut: isCurrentPath && result.error === DOCUMENT_SYNC_TIMEOUT_ERROR,
     serverConfirmed: online && isCurrentPath && result.confirmedRevision === revision,
     pendingWrites: isCurrentPath && Boolean(result.pendingWrites),
     loading: waiting && online,

@@ -68,7 +68,7 @@ export default function StudentDetailPage({ params }: { params: { id: string } }
 function StudentProfile({ studentId }: { studentId: string }) {
   const { user, role } = useAuth();
   const router = useRouter();
-  const { data, loading, error, online, refresh, serverConfirmed } = useDocumentData<StudentDoc>(['users', studentId], STUDENT_PROFILE_SYNC_TIMEOUT_MS);
+  const { data, loading, error, online, refresh, serverConfirmed, timedOut } = useDocumentData<StudentDoc>(['users', studentId], STUDENT_PROFILE_SYNC_TIMEOUT_MS);
   const isPersonal = role === 'personal' || role === 'professor';
   const accessDenied = error && 'code' in error && error.code === 'permission-denied';
   const [personalPhotoFile, setPersonalPhotoFile] = useState<File | null>(null);
@@ -249,7 +249,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
       {loading && <p className="subtle" role="status">Abrindo ficha…</p>}
       {!loading && !data && (
         <section className={`card ${styles.unavailable}`}>
-          <h2>{!online ? 'Você está sem conexão' : accessDenied ? 'Ficha sem acesso' : error ? 'Não foi possível abrir a ficha' : 'Aluno não encontrado'}</h2>
+          <h2>{!online ? 'Você está sem conexão' : accessDenied ? 'Ficha sem acesso' : timedOut ? 'A ficha está demorando para abrir' : error ? 'Não foi possível abrir a ficha' : 'Aluno não encontrado'}</h2>
           <p className="subtle" role={error ? 'alert' : 'status'}>
             {!online
               ? 'A ficha será consultada quando a conexão voltar.'
@@ -257,9 +257,11 @@ function StudentProfile({ studentId }: { studentId: string }) {
                 ? 'Se o aluno aparece pelo código antigo, envie seu convite para que ele confirme o vínculo na própria conta.'
                 : accessDenied
                   ? 'Sua conta não tem acesso a esta ficha.'
-                  : error
-                    ? 'Tente consultar a ficha novamente ou volte para a lista de alunos.'
-                    : 'Abra a lista de alunos para conferir o cadastro.'}
+                  : timedOut
+                    ? 'O Firebase ainda está consultando o cadastro. Você também pode tentar novamente.'
+                    : error
+                      ? 'Tente consultar a ficha novamente ou volte para a lista de alunos.'
+                      : 'Abra a lista de alunos para conferir o cadastro.'}
           </p>
           <div className={styles.recoveryActions}>
             {online && error && !accessDenied && (
