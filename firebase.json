@@ -15,6 +15,7 @@
       "**/node_modules/**"
     ],
     "cleanUrls": true,
+    "trailingSlash": false,
     "redirects": [
       { "regex": "^/me$", "destination": "/", "type": 302 },
       { "regex": "^/funcionalidades$", "destination": "/beneficios", "type": 301 },

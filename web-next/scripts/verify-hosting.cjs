@@ -10,6 +10,12 @@ const redirects = [
   ['/funcionalidades', 301, '/beneficios'],
   ['/planos', 301, '/#planos'],
   ['/sobre', 301, '/equipe'],
+  ['/app/?source=home', 301, '/app?source=home'],
+  ['/students/?source=roster', 301, '/students?source=roster'],
+  ['/workouts/', 301, '/workouts'],
+  ['/admin/', 301, '/admin'],
+  ['/academy/', 301, '/academy'],
+  ['/login/?redirect=%2Fstudents%2Fqa-release', 301, '/login?redirect=%2Fstudents%2Fqa-release'],
 ];
 
 const routes = new Map([
@@ -101,6 +107,13 @@ async function run() {
       `${route}.txt did not serve the Next.js navigation payload as text/plain.`);
     check(hash(Buffer.from(await response.arrayBuffer())) === hash(await readFile(join(root, expectedFile))),
       `${route}.txt served different content from ${expectedFile} in this export.`);
+  }
+
+  for (const route of ['/students/qa-release', '/workout/exercise/qa-release']) {
+    const response = await request(`${route}/?source=shared`);
+    check(response.status === 200 && hash(Buffer.from(await response.arrayBuffer())) ===
+      hash(await readFile(join(root, routes.get(route)))),
+    `${route}/ did not serve the expected dynamic page with a trailing slash.`);
   }
 
   const missing = await request('/qa-hosting-missing');
