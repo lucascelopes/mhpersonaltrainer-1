@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import { getNotificationAction } from '@/lib/notificationAction';
-import { formatDate } from '@/lib/firestoreHooks';
+import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
+import { db } from '@/lib/firebaseClient';
 import { useAuth } from '@/lib/auth';
 import { listenToNotificationsForUser, respondToSecurityLoginAlert } from '@/lib/services/notificationCenter';
 import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
@@ -13,6 +15,7 @@ import type { NotificationItem } from '@/lib/types/notification';
 import styles from './page.module.css';
 
 const cacheScope = 'notifications:history';
+const INBOX_SYNC_TIMEOUT_MS = 8000;
 const weekMs = 7 * 24 * 60 * 60 * 1000;
 const searchable = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -25,11 +28,23 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
   const { user, role, resetPassword, logout } = useAuth();
   const router = useRouter();
   const [rows, setRows] = useState(() => getCachedMemoryList<NotificationItem>(ownerUid, cacheScope));
+  const [confirmedAttempt, setConfirmedAttempt] = useState<number>();
   const [error, setError] = useState(false);
   const [online, setOnline] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [search, setSearch] = useState('');
   const [recentOnly, setRecentOnly] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [markingId, setMarkingId] = useState<string>();
+  const [readError, setReadError] = useState('');
+  const marking = useRef(false);
+  const receipts = useCollectionData<{ id: string }>(
+    ['users', ownerUid, 'notificationReads'],
+    undefined,
+    { confirmationTimeoutMs: INBOX_SYNC_TIMEOUT_MS },
+  );
+  const readIds = new Set(receipts.data.map((item) => item.id));
+  const confirmed = confirmedAttempt === attempt;
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const actionInProgress = useRef(false);
@@ -53,14 +68,19 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
     if (!ownerUid) return;
     let active = true;
     setError(false);
+    const timeout = window.setTimeout(() => setError(true), INBOX_SYNC_TIMEOUT_MS);
     const unsubscribe = listenToNotificationsForUser(ownerUid, (items) => {
       if (!active) return;
+      window.clearTimeout(timeout);
+      setError(false);
+      setConfirmedAttempt(attempt);
       setRows(items);
       rememberMemoryList(ownerUid, cacheScope, items);
     }, {
       freshOnly: false,
       onError: (cause) => {
         if (!active) return;
+        window.clearTimeout(timeout);
         if ('code' in cause && (cause.code === 'permission-denied' || cause.code === 'unauthenticated')) {
           forgetMemoryList(ownerUid, cacheScope);
           setRows(null);
@@ -70,6 +90,7 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
     });
     return () => {
       active = false;
+      window.clearTimeout(timeout);
       unsubscribe();
     };
   }, [ownerUid, attempt]);
@@ -77,9 +98,27 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
   const term = searchable(search.trim());
   const cutoff = Date.now() - weekMs;
   const filtered = (rows || []).filter((row) => {
+    if (unreadOnly && readIds.has(row.id)) return false;
     if (recentOnly && !(row.data && row.data.getTime() >= cutoff)) return false;
     return !term || [row.titulo, row.descricao, row.tipo].some((value) => value && searchable(value).includes(term));
   });
+  const markRead = async (id: string) => {
+    if (!ownerUid || !online || !receipts.serverConfirmed || marking.current) return;
+    marking.current = true;
+    setMarkingId(id);
+    setReadError('');
+    try {
+      await setDoc(doc(db, 'users', ownerUid, 'notificationReads', id), {
+        readAt: serverTimestamp(),
+      });
+    } catch {
+      setReadError('Não foi possível marcar como lida. Tente novamente.');
+    } finally {
+      marking.current = false;
+      setMarkingId(undefined);
+    }
+  };
+
   const handleSecurityDecision = async (row: NotificationItem, decision: 'confirmed' | 'denied') => {
     if (!user?.uid || !online || error || actionInProgress.current) return;
     if (decision === 'denied' && !window.confirm(
@@ -126,6 +165,10 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
               Últimos 7 dias
             </button>
           </div>
+          <button type="button" className="button secondary" aria-pressed={unreadOnly}
+            disabled={!receipts.hasSnapshot} onClick={() => setUnreadOnly((value) => !value)}>
+            Só não lidas
+          </button>
         </div>
 
         {(!online || error) && (
@@ -137,13 +180,21 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
           </div>
         )}
         {actionError && <p role="alert">{actionError}</p>}
-        {!rows && online && !error && <p className="subtle" role="status">Abrindo notificações…</p>}
-        {rows && !filtered.length && online && !error && (
+        {readError && <p role="alert">{readError}</p>}
+        {online && receipts.error && (
           <div className="card" role="status">
-            <h2>{term || recentOnly ? 'Nenhuma notificação neste filtro' : 'Nenhuma notificação'}</h2>
-            {(term || recentOnly) && <button className="button secondary" type="button" onClick={() => {
+            <p>Não foi possível sincronizar as notificações lidas.</p>
+            <button type="button" className="button secondary" onClick={receipts.refresh}>Atualizar leituras</button>
+          </div>
+        )}
+        {!confirmed && !rows && online && !error && <p className="subtle" role="status">Abrindo notificações…</p>}
+        {confirmed && rows && !filtered.length && online && !error && (!unreadOnly || receipts.hasSnapshot) && (
+          <div className="card" role="status">
+            <h2>{term || recentOnly || unreadOnly ? 'Nenhuma notificação neste filtro' : 'Nenhuma notificação'}</h2>
+            {(term || recentOnly || unreadOnly) && <button className="button secondary" type="button" onClick={() => {
               setSearch('');
               setRecentOnly(false);
+              setUnreadOnly(false);
             }}>Limpar filtros</button>}
           </div>
         )}
@@ -151,15 +202,28 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
           <ul className={styles.list} aria-label="Notificações recebidas">
             {filtered.map((row) => {
               const action = getNotificationAction(row, ownerUid, role);
+              const unread = receipts.hasSnapshot && !readIds.has(row.id);
               return (
-                <li key={row.id} className={styles.item}>
+                <li key={row.id} className={unread ? styles.item + " " + styles.unread : styles.item}>
                   <div className={styles.meta}>
                     <span>{row.tipo || 'Sistema'}</span>
                     {row.data && <span>{formatDate(row.data)}</span>}
+                    {unread && <span className={styles.unreadLabel}>Não lida</span>}
                   </div>
                   <h2>{row.titulo || 'Notificação'}</h2>
                   {row.descricao && <p className={styles.description}>{row.descricao}</p>}
-                  {action && <Link className={`button secondary ${styles.action}`} href={action.href}>{action.label}</Link>}
+                  {(action || unread) && (
+                    <div className={styles.rowActions}>
+                      {action && <Link className={`button secondary ${styles.action}`} href={action.href}>{action.label}</Link>}
+                      {unread && (
+                        <button type="button" className={`button secondary ${styles.action}`}
+                          disabled={!online || !receipts.serverConfirmed || markingId !== undefined}
+                          onClick={() => void markRead(row.id)}>
+                          {markingId === row.id ? 'Salvando…' : 'Marcar como lida'}
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {row.securityEvent && (
                     <div className="notifications-security-box">
                       {!row.securityStatus || row.securityStatus === 'pending' ? (

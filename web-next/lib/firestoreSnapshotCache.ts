@@ -25,7 +25,7 @@ export const usesCanonicalCollectionId = (path: string) =>
   path === 'users' || path === 'supporte' || versionedCanonicalId.test(path) || /^users\/[^/]+\/createTreinos$/.test(path);
 const storedPath = (path: string) => versionedCanonicalId.test(path) || paymentLedgerPath.test(path) ? `${path}:v2` : path;
 const canPersistPath = (path: string) => ownSupportHistoryPath.test(path) ||
-  /^users\/[^/]+\/(arquivos:v2|avaliacaoOnline:v2|avaliacaoPostural:v2|avaliacaoPersonalizada:v2|avaliacoesFisicas:v2|createTreinos|pagamentos:v2|feedback:v2)$/.test(path);
+  /^users\/[^/]+\/(arquivos:v2|avaliacaoOnline:v2|avaliacaoPostural:v2|avaliacaoPersonalizada:v2|avaliacoesFisicas:v2|createTreinos|pagamentos:v2|feedback:v2|notificationReads)$/.test(path);
 
 const reviveFirestoreValue = (key: string, value: unknown) => {
   if (value && typeof value === 'object' && 'seconds' in value && 'nanoseconds' in value &&

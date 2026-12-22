@@ -72,8 +72,23 @@
   white-space: pre-wrap;
 }
 
-.action {
+.unread {
+  border-color: var(--portal-accent);
+}
+
+.unreadLabel {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 12px;
+}
+
+.action {
   min-height: 44px;
   max-width: 100%;
   white-space: normal;
