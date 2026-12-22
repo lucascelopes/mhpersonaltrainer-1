@@ -22,7 +22,7 @@ const ownSupportHistoryPath = /^supporte:own:(userId|userRef|uid)$/;
 const documentLibraryPath = /^users\/[^/]+\/arquivos$/;
 const versionedCanonicalId = /^users\/[^/]+\/(arquivos|avaliacaoOnline|avaliacaoPostural|avaliacaoPersonalizada|avaliacoesFisicas|feedback)$/;
 export const usesCanonicalCollectionId = (path: string) =>
-  path === 'users' || path === 'supporte' || versionedCanonicalId.test(path) || /^users\/[^/]+\/createTreinos$/.test(path);
+  path === 'users' || path === 'supporte' || path === 'agendamento_mh_agendamento' || versionedCanonicalId.test(path) || /^users\/[^/]+\/createTreinos$/.test(path);
 const storedPath = (path: string) => versionedCanonicalId.test(path) || paymentLedgerPath.test(path) ? `${path}:v2` : path;
 const canPersistPath = (path: string) => ownSupportHistoryPath.test(path) ||
   /^users\/[^/]+\/(arquivos:v2|avaliacaoOnline:v2|avaliacaoPostural:v2|avaliacaoPersonalizada:v2|avaliacoesFisicas:v2|createTreinos|pagamentos:v2|feedback:v2|notificationReads)$/.test(path);

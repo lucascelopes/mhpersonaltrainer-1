@@ -8,7 +8,7 @@ import PageShell from '@/components/PageShell';
 import { formatDate, useDocumentData, useUserScope } from '@/lib/firestoreHooks';
 import { APPOINTMENTS_COLLECTION, changeAppointmentStatus, mapAppointment, getAppointmentTypeLabel, getAppointmentStatusLabel } from '@/lib/services/scheduling';
 import { getAgendaScope, getCachedAgenda, reconcileCachedAppointment } from '@/lib/agendaCache';
-import { getScheduleDateKey } from '@/lib/scheduleDate';
+import { getScheduleDateKey, SCHEDULE_SYNC_TIMEOUT_MS } from '@/lib/scheduleDate';
 import { useAuth } from '@/lib/auth';
 import type { Appointment } from '@/lib/types/scheduling';
 
@@ -25,8 +25,9 @@ export default function ScheduleDetailPage({ params }: { params: { id: string } 
 function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
   const { user, role } = useAuth();
   const { userId } = useUserScope();
-  const { data, loading, error: syncError, hasSnapshot, pendingWrites, online, refresh } = useDocumentData(
+  const { data, loading, error: syncError, hasSnapshot, serverConfirmed, online, refresh } = useDocumentData(
     [APPOINTMENTS_COLLECTION, user?.uid ? appointmentId : ''],
+    SCHEDULE_SYNC_TIMEOUT_MS,
   );
   const uid = user?.uid || '';
   const scope = getAgendaScope(role, userId);
@@ -43,14 +44,14 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
   const pending = useRef(false);
 
   useEffect(() => {
-    if (!uid || !scope || pendingWrites) return;
-    if (denied || (hasSnapshot && !syncError)) reconcileCachedAppointment(uid, scope, appointmentId, synced);
-  }, [uid, scope, appointmentId, denied, hasSnapshot, pendingWrites, syncError, synced]);
+    if (!uid || !scope) return;
+    if (denied || serverConfirmed) reconcileCachedAppointment(uid, scope, appointmentId, synced);
+  }, [uid, scope, appointmentId, denied, serverConfirmed, synced]);
 
   const waitingForPersonal = appointment?.requestedByStudent && appointment.status === 'agendado';
   const canConfirm = appointment?.status === 'agendado' && (!waitingForPersonal || role === 'admin' || appointment.personalId === user?.uid);
   const canCancel = appointment?.status === 'agendado' || appointment?.status === 'confirmado';
-  const canChange = Boolean(synced && online && !pendingWrites && !syncError);
+  const canChange = Boolean(synced && serverConfirmed && !syncError);
   const status = appointment && (waitingForPersonal ? 'Aguardando confirmação do personal' : getAppointmentStatusLabel(appointment.status));
 
   const saveStatus = async (next: 'confirmado' | 'cancelado') => {
@@ -78,7 +79,7 @@ function ScheduleDetailContent({ appointmentId }: { appointmentId: string }) {
         <div className={`card ${styles.detail}`} role="status">
           <p>{!online ? 'Sem conexão para atualizar o compromisso.' : 'Não foi possível atualizar o compromisso.'}
             {appointment && ' Mostrando o último horário disponível.'}</p>
-          <div><button className="button secondary" type="button" onClick={refresh}>Tentar novamente</button></div>
+          {online && <div><button className="button secondary" type="button" onClick={refresh}>Tentar novamente</button></div>}
         </div>
       )}
       {!loading && !syncError && online && !appointment && <p className="card">Compromisso indisponível.</p>}

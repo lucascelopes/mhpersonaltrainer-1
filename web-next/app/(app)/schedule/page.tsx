@@ -9,7 +9,7 @@ import { fetchEvaluations, getEvaluationTypeLabel } from '@/lib/services/evaluat
 import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
 import { useAuth } from '@/lib/auth';
 import { getAgendaScope, getCachedAgenda, rememberAgenda } from '@/lib/agendaCache';
-import { getScheduleDateKey as getDateKey, parseScheduleDate } from '@/lib/scheduleDate';
+import { getScheduleDateKey as getDateKey, parseScheduleDate, getScheduleDayTiming, scheduleTimeMinutes as getMinutes, scheduleMinuteLabel, SCHEDULE_SYNC_TIMEOUT_MS } from '@/lib/scheduleDate';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { Appointment, AppointmentStatus, AppointmentType } from '@/lib/types/scheduling';
@@ -175,21 +175,12 @@ const getWeekStart = (date: Date) => {
   return start;
 };
 
-const getMinutes = (time: string) => {
-  const match = /^(\d{1,2}):(\d{2})/.exec(time.trim());
-  if (!match) return null;
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  return hour < 24 && minute < 60 ? hour * 60 + minute : null;
-};
-
 const HOUR_HEIGHT = 38;
+type TimedItem = { item: AgendaItem; start: number; end: number; label: string };
 
-const layoutDayEvents = (items: AgendaItem[]) => {
-  type Positioned = { item: AgendaItem; lane: number; lanes: number };
-  const sorted = [...items].sort(
-    (a, b) => (getMinutes(a.horaInicio || '') ?? 0) - (getMinutes(b.horaInicio || '') ?? 0)
-  );
+const layoutDayEvents = (items: TimedItem[]) => {
+  type Positioned = TimedItem & { lane: number; lanes: number };
+  const sorted = [...items].sort((a, b) => a.start - b.start);
   const result: Positioned[] = [];
   let group: Positioned[] = [];
   let laneEnds: number[] = [];
@@ -203,15 +194,14 @@ const layoutDayEvents = (items: AgendaItem[]) => {
     groupEnd = -1;
   };
 
-  sorted.forEach((item) => {
-    const start = getMinutes(item.horaInicio || '') ?? 0;
-    const end = Math.max(start + 30, getMinutes(item.horaFim || '') ?? start + 60);
+  sorted.forEach((event) => {
+    const { start, end } = event;
     if (group.length && start >= groupEnd) flush();
     let lane = laneEnds.findIndex((laneEnd) => laneEnd <= start);
     if (lane < 0) lane = laneEnds.length;
     laneEnds[lane] = end;
     groupEnd = Math.max(groupEnd, end);
-    group.push({ item, lane, lanes: 1 });
+    group.push({ ...event, lane, lanes: 1 });
   });
   if (group.length) flush();
   return result;
@@ -255,9 +245,11 @@ export default function SchedulePage() {
     ? [firestoreHelpers.where('personalId', '==', scopedUserId)] : [], [scopedUserId]);
   const studentAppointments = useCollectionData(
     scopedUserId && !isPersonal ? [APPOINTMENTS_COLLECTION] : [], studentFilter,
+    { confirmationTimeoutMs: SCHEDULE_SYNC_TIMEOUT_MS },
   );
   const personalAppointments = useCollectionData(
     scopedUserId && canManage ? [APPOINTMENTS_COLLECTION] : [], personalFilter,
+    { confirmationTimeoutMs: SCHEDULE_SYNC_TIMEOUT_MS },
   );
   const online = studentAppointments.online;
   const appointmentsLoading = studentAppointments.loading || personalAppointments.loading;
@@ -310,6 +302,14 @@ export default function SchedulePage() {
       error: '',
     }));
 
+    const timeout = window.setTimeout(() => {
+      setExtraSnapshot((current) => current?.scope === scopeKey ? {
+        ...current,
+        loading: false,
+        error: 'Não foi possível atualizar todos os treinos e avaliações.',
+      } : current);
+    }, SCHEDULE_SYNC_TIMEOUT_MS);
+
     const load = async () => {
       const students = isPersonal ? await firestoreService.getAlunosDoPersonal(scopedUserId, { throwOnError: true }) : [];
       if (!active) return;
@@ -359,8 +359,11 @@ export default function SchedulePage() {
         loading: false,
         error: 'Não foi possível consultar os treinos e avaliações da agenda.',
       }));
-    });
-    return () => { active = false; };
+    }).finally(() => window.clearTimeout(timeout));
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
   }, [cachedExtras, isPersonal, scopedUserId, scopeKey, online, attempt]);
 
   useEffect(() => {
@@ -387,26 +390,12 @@ export default function SchedulePage() {
     setSelectedDate(paramDate);
   }, [dateParam]);
 
-  const appointmentCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    agendaItems.forEach((item) => {
-      if (!item?.data) return;
-      const key = getDateKey(item.data);
-      counts[key] = (counts[key] || 0) + 1;
-    });
-    return counts;
-  }, [agendaItems]);
-
-  const filteredAppointments = useMemo(() => {
-    const key = getDateKey(selectedDate);
-    const items = agendaItems.filter((item) => {
-      if (!item?.data) return false;
-      if (getDateKey(item.data) !== key) return false;
-      if (selectedFilter && item.tipo !== selectedFilter) return false;
-      return true;
-    });
-    return sortAgendaItems(items);
-  }, [agendaItems, selectedDate, selectedFilter]);
+  const filteredAppointments = useMemo(() => agendaItems.flatMap((item) => {
+    if (selectedFilter && item.tipo !== selectedFilter) return [];
+    const timing = getScheduleDayTiming(item, selectedDate);
+    return timing ? [{ item, timing }] : [];
+  }).sort((left, right) => (left.timing.from ?? 1440) - (right.timing.from ?? 1440)),
+  [agendaItems, selectedDate, selectedFilter]);
 
   const weekDays = useMemo(() => {
     const start = getWeekStart(selectedDate);
@@ -420,31 +409,31 @@ export default function SchedulePage() {
   const weekStart = weekDays[0];
   const weekEnd = weekDays[6];
 
-  const weekItems = useMemo(() => {
-    const startKey = getDateKey(weekStart);
-    const endKey = getDateKey(weekEnd);
-    return agendaItems.filter((item) => {
-      const key = getDateKey(item.data);
-      return key >= startKey && key <= endKey;
-    });
-  }, [agendaItems, weekStart, weekEnd]);
+  const weekItems = useMemo(() => agendaItems.filter((item) =>
+    weekDays.some((day) => getScheduleDayTiming(item, day)),
+  ), [agendaItems, weekDays]);
+  const columns = useMemo(() => weekDays.map((day) => weekItems.flatMap((item): TimedItem[] => {
+    if (selectedFilter && item.tipo !== selectedFilter) return [];
+    const timing = getScheduleDayTiming(item, day);
+    if (!timing || timing.from === null) return [];
+    const start = timing.from;
+    const end = Math.min(1440, Math.max(start + 30, timing.to ?? start + 60));
+    const label = timing.to === null
+      ? scheduleMinuteLabel(start) : `${scheduleMinuteLabel(start)} – ${scheduleMinuteLabel(timing.to)}`;
+    return [{ item, start, end, label }];
+  })), [weekDays, weekItems, selectedFilter]);
+  const firstHour = columns.reduce((min, column) =>
+    column.reduce((hour, item) => Math.min(hour, Math.floor(item.start / 60)), min), 7);
+  const lastHour = columns.reduce((max, column) =>
+    column.reduce((hour, item) => Math.max(hour, Math.ceil(item.end / 60)), max), 21);
+  const hours = Array.from({ length: lastHour - firstHour }, (_, index) => firstHour + index);
 
-  const timedWeekItems = useMemo(
-    () => weekItems.filter((item) =>
-      getMinutes(item.horaInicio || '') !== null && (!selectedFilter || item.tipo === selectedFilter)
-    ),
-    [weekItems, selectedFilter]
-  );
-  const unscheduledDayItems = filteredAppointments.filter(
-    (item) => getMinutes(item.horaInicio || '') === null
-  );
-  const nextAppointment = filteredAppointments.find((item) => {
-    const minutes = getMinutes(item.horaInicio || '');
-    if (minutes === null) return false;
-    if (!isSameDay(selectedDate, new Date())) return true;
+  const hasItemsWithoutTime = filteredAppointments.some(({ timing }) => timing.from === null);
+  const nextAppointment = filteredAppointments.find(({ item, timing }) => {
+    if ((item.status !== 'agendado' && item.status !== 'confirmado') || timing.startsEarlier || timing.from === null) return false;
     const now = new Date();
-    return minutes >= now.getHours() * 60 + now.getMinutes();
-  });
+    return !isSameDay(selectedDate, now) || timing.from >= now.getHours() * 60 + now.getMinutes();
+  })?.item;
   const weekCount = (type: AppointmentType) => weekItems.filter((item) => item.tipo === type).length;
   const weekRange = `${formatShortDate(weekStart)} – ${formatShortDate(weekEnd)} ${weekEnd.getFullYear()}`;
   const selectedWeekday = selectedDate.toLocaleDateString('pt-BR', { weekday: 'long' });
@@ -463,29 +452,9 @@ export default function SchedulePage() {
     return 'Em ' + hours + ' h' + (remainder ? ' e ' + remainder + ' min' : '');
   })();
 
-  const getDayCount = (date: Date) => {
-    const key = getDateKey(date);
-    return appointmentCounts[key] || 0;
-  };
-
-  const getMonthDays = (date: Date) => {
-    const year = date.getFullYear();
-    const month = date.getMonth();
-    const firstDay = new Date(year, month, 1);
-    const lastDay = new Date(year, month + 1, 0);
-    const days: (Date | null)[] = [];
-
-    const startPadding = firstDay.getDay();
-    for (let i = 0; i < startPadding; i += 1) {
-      days.push(null);
-    }
-
-    for (let day = 1; day <= lastDay.getDate(); day += 1) {
-      days.push(new Date(year, month, day));
-    }
-
-    return days;
-  };
+  const getDayCount = (day: Date) => agendaItems.filter((item) => getScheduleDayTiming(item, day)).length;
+  const monthDays = Array.from({ length: new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0).getDate() },
+    (_, index) => new Date(currentMonth.getFullYear(), currentMonth.getMonth(), index + 1));
 
   const handlePreviousMonth = () => {
     const next = new Date(currentMonth);
@@ -520,7 +489,7 @@ export default function SchedulePage() {
       {Array.from({ length: (new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1).getDay() + 6) % 7 }, (_, index) => (
         <span key={`blank-${index}`} className={styles.monthBlank} />
       ))}
-      {getMonthDays(currentMonth).filter((day): day is Date => day !== null).map((day) => (
+      {monthDays.map((day) => (
         <button
           key={getDateKey(day)}
           type="button"
@@ -587,19 +556,16 @@ export default function SchedulePage() {
                   </div>
                 </div>
                 <div className={styles.weekBody}>
-                  <div className={styles.timeGutter}>{Array.from({ length: 14 }, (_, hour) => <span key={hour}>{String(hour + 7).padStart(2, '0')}:00</span>)}</div>
-                  {weekDays.map((day) => (
+                  <div className={styles.timeGutter}>{hours.map((hour) => <span key={hour}>{scheduleMinuteLabel(hour * 60)}</span>)}</div>
+                  {weekDays.map((day, index) => (
                     <div key={getDateKey(day)} className={[styles.dayColumn, isSameDay(day, selectedDate) ? styles.selectedColumn : ''].join(' ')}>
-                      {Array.from({ length: 14 }, (_, hour) => <span key={hour} className={styles.hourCell} />)}
-                      {layoutDayEvents(timedWeekItems.filter((item) => isSameDay(item.data, day))).map(({ item, lane, lanes }) => {
-                        const start = getMinutes(item.horaInicio || '') ?? 420;
-                        const end = getMinutes(item.horaFim || '') ?? start + 60;
-                        if (start >= 1260 || end <= 420) return null;
-                        const top = Math.max(0, (start - 420) / 60 * HOUR_HEIGHT);
-                        const height = Math.max(30, (Math.min(1260, Math.max(start + 30, end)) - Math.max(420, start)) / 60 * HOUR_HEIGHT - 3);
+                      {hours.map((hour) => <span key={hour} className={styles.hourCell} />)}
+                      {layoutDayEvents(columns[index]).map(({ item, start, end, label, lane, lanes }) => {
+                        const top = (start - firstHour * 60) / 60 * HOUR_HEIGHT;
+                        const height = Math.min((lastHour * 60 - start) / 60 * HOUR_HEIGHT, Math.max(30, (end - start) / 60 * HOUR_HEIGHT - 3));
                         return (
-                          <Link key={item.id} href={item.route || '/schedule/' + item.id} className={[styles.event, getItemTone(item.tipo)].join(' ')} style={{ top, height, left: 'calc(' + (lane / lanes * 100) + '% + 3px)', right: 'calc(' + ((lanes - lane - 1) / lanes * 100) + '% + 3px)' }} title={item.horaInicio + ' ' + getItemContext(item, isStudent)}>
-                            <small>{item.horaInicio}{item.horaFim ? ' – ' + item.horaFim : ''}</small>
+                          <Link key={item.id} href={item.route || '/schedule/' + item.id} className={[styles.event, getItemTone(item.tipo)].join(' ')} style={{ top, height, left: 'calc(' + (lane / lanes * 100) + '% + 3px)', right: 'calc(' + ((lanes - lane - 1) / lanes * 100) + '% + 3px)' }} title={label + ' ' + getItemContext(item, isStudent)}>
+                            <small>{label}</small>
                             <strong>{item.servico || TYPE_LABELS[item.tipo] || item.tipo}</strong>
                             <span>{getItemContext(item, isStudent)}</span>
                           </Link>
@@ -652,12 +618,14 @@ export default function SchedulePage() {
             {scopedUserId && online && !loading && !error && filteredAppointments.length === 0 && <p className={styles.message}>Nenhum compromisso encontrado neste dia.</p>}
             {filteredAppointments.length > 0 && (
               <div className={styles.dayList}>
-                {filteredAppointments.map((item) => (
+                {filteredAppointments.map(({ item, timing }) => (
                   <Link key={item.id} href={item.route || '/schedule/' + item.id} className={styles.dayItem}>
                     <span className={[styles.dayDot, getItemTone(item.tipo)].join(' ')} />
-                    <span className={styles.dayTime}>{item.horaInicio || '—'}</span>
+                    <span className={styles.dayTime}>{timing.startsEarlier ? 'Até ' + scheduleMinuteLabel(timing.to ?? 0) : item.horaInicio || '—'}</span>
                     <span className={styles.dayItemCopy}>
                       <strong>{item.servico || TYPE_LABELS[item.tipo] || item.tipo}</strong>
+                      {timing.endsLater && <small>Continua no dia seguinte</small>}
+                      {timing.startsEarlier && <small>Começou no dia anterior</small>}
                       <small>{item.requestedByStudent && item.status === 'agendado' ? 'Aguardando confirmação'
                         : getItemContext(item, isStudent) === TYPE_LABELS[item.tipo] ? STATUS_LABELS[item.status] : getItemContext(item, isStudent)}</small>
                     </span>
@@ -666,7 +634,7 @@ export default function SchedulePage() {
                 ))}
               </div>
             )}
-            {unscheduledDayItems.length > 0 && <p className={styles.unscheduledNote}>“—” indica item sem horário definido.</p>}
+            {hasItemsWithoutTime && <p className={styles.unscheduledNote}>“—” indica item sem horário definido.</p>}
           </aside>
         </div>
         <section className={styles.weekSummary} aria-label="Resumo da semana">

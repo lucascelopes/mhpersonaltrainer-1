@@ -59,9 +59,9 @@
 .selectedDay { background: #edf5ff; }
 .selectedDay strong, .selectedDay span { color: #086bed; }
 .weekBody { position: relative; }
-.timeGutter { display: grid; grid-template-rows: repeat(14, 38px); }
+.timeGutter { display: grid; grid-auto-rows: 38px; }
 .timeGutter span { padding: 7px 8px 0 0; border-bottom: 1px solid #edf0f3; color: #69809b; font-size: .71rem; text-align: right; }
-.dayColumn { position: relative; display: grid; grid-template-rows: repeat(14, 38px); border-right: 1px solid #e6eaf0; }
+.dayColumn { position: relative; display: grid; grid-auto-rows: 38px; border-right: 1px solid #e6eaf0; }
 .selectedColumn { background: #f2f7ff; }
 .hourCell { border-bottom: 1px solid #edf0f3; }
 .event { position: absolute; z-index: 1; left: 4px; right: 4px; display: flex; flex-direction: column; justify-content: flex-start; gap: 1px; overflow: hidden; padding: 5px 6px; border-left: 2px solid currentColor; border-radius: 5px; color: #075bcc; text-decoration: none; line-height: 1.12; }
