@@ -4095,6 +4095,17 @@
     color: var(--text-secondary);
   }
 
+  .student-hero-action {
+    width: fit-content;
+    margin-top: 4px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--brand-deep);
+    color: white;
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+
   .student-hero-meta {
     display: flex;
     flex-wrap: wrap;
