@@ -1624,17 +1624,6 @@ function StudentsContent() {
     vinculoDireto: aluno.vinculoDireto,
   })) : [], [dashboard.alunos, isPersonal]);
 
-  const studentsSummary = useMemo(() => {
-    const summary = { total: studentCards.length, ativos: 0, inativos: 0, pendentes: 0 };
-    studentCards.forEach((student) => {
-      const status = student.status?.toLowerCase();
-      if (status === 'ativo') summary.ativos += 1;
-      else if (status === 'inativo') summary.inativos += 1;
-      else if (status) summary.pendentes += 1;
-    });
-    return summary;
-  }, [studentCards]);
-
   const inviteStudents = useMemo(() => {
     if (!shouldQueryInvites) return [];
     const map = new Map<string, UserRow>();
@@ -1659,7 +1648,8 @@ function StudentsContent() {
     if (!personalCode) return '';
     return [
       'Vamos treinar juntos no MH Personal Trainer.',
-      `Use meu codigo ${personalCode} para criar sua conta.`,
+      'Se você já tem conta, entre nela pelo convite e confirme o vínculo. Se é seu primeiro acesso, cadastre-se pelo mesmo link.',
+      `Meu código de personal é ${personalCode}.`,
       inviteLink,
     ].join('\n');
   }, [inviteLink, isAdminInstagramMode, personalCode, promoCta, promoSubtitle, promoTitle]);
@@ -2241,13 +2231,8 @@ function StudentsContent() {
           lastActive: student.lastActive,
           vinculoDireto: student.vinculoDireto,
         }))}
-        total={studentsSummary.total}
-        active={studentsSummary.ativos}
-        inactive={studentsSummary.inativos}
-        pending={studentsSummary.pendentes}
         personalCode={personalCode}
         inviteLink={inviteLink}
-        inviteCount={studentsSummary.total}
         loading={dashboard.loading}
         initialQuery={searchParams.get('search')}
         onCopyLink={() => handleCopyInvite(inviteLink, 'Link copiado!')}
