@@ -10,13 +10,15 @@ import { formatDate, useBrowserConnection } from '@/lib/firestoreHooks';
 import { workoutStatusOn } from '@/lib/workoutExecution';
 import { useAdminDashboardData } from '@/lib/hooks/useAdminDashboardData';
 import { useDashboardData } from '@/lib/hooks/useDashboardData';
+import { WORKOUT_SYNC_TIMEOUT_MS } from '@/lib/hooks/useAssignedWorkoutList';
 import { generateStudentEvolutionInsights, type StudentEvolutionInsights } from '@/lib/services/ai';
 import { fetchEvaluationsForStudents, getEvaluationStatusLabel, getEvaluationTypeLabel } from '@/lib/services/evaluations';
 import { formatStudentAccess } from '@/lib/studentActivity';
-import { firestoreService, type PersonalAccount, type Treino } from '@/lib/services/firestoreService';
+import { firestoreService, type Aluno, type PersonalAccount, type Treino } from '@/lib/services/firestoreService';
 import { getPendingPersonalInviteHref } from '@/lib/services/personalInvite';
 import { listenToUserWorkouts } from '@/lib/services/workouts';
-import { subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import type { UserWorkout } from '@/lib/types/workout';
 import type { EvaluationType, PhysicalEvaluation, PersonalizedEvaluation } from '@/lib/types/evaluation';
 import { getCachedDashboard, rememberDashboard, type RecentWorkoutSummary, type UpcomingEvaluationSummary } from '@/lib/dashboardCache';
 
@@ -271,9 +273,18 @@ export default function DashboardPage() {
 
     const uid = user.uid;
     const cached = getCachedDashboard(uid, role)?.recentWorkouts || [];
-    const itemsByStudent = new Map(recentWorkoutStudents.map(({ id }) => [
-      id, cached.filter((workout) => workout.alunoId === id),
-    ]));
+    const summarize = (student: Aluno, items: UserWorkout[]): RecentWorkoutSummary[] => items.map((workout) => ({
+      id: JSON.stringify([student.id, workout.id]),
+      workoutId: workout.id,
+      alunoId: student.id,
+      alunoNome: student.nome,
+      treino: workout.nomeDoTreino || 'Treino',
+      updatedAt: workout.updatedAt || workout.createdAt || workout.data,
+    }));
+    const itemsByStudent = new Map(recentWorkoutStudents.map((student) => {
+      const saved = getCachedUserWorkouts(uid, student.id, false);
+      return [student.id, saved ? summarize(student, saved.items) : cached.filter((workout) => workout.alunoId === student.id)];
+    }));
     const pending = new Set(itemsByStudent.keys());
     const unavailable = new Set<string>();
     const denied = new Set<string>();
@@ -307,14 +318,7 @@ export default function DashboardPage() {
         pending.delete(aluno.id);
         unavailable.delete(aluno.id);
         denied.delete(aluno.id);
-        itemsByStudent.set(aluno.id, items.map((workout) => ({
-          id: JSON.stringify([aluno.id, workout.id]),
-          workoutId: workout.id,
-          alunoId: aluno.id,
-          alunoNome: aluno.nome,
-          treino: workout.nomeDoTreino || 'Treino',
-          updatedAt: workout.updatedAt || workout.createdAt || workout.data,
-        })));
+        itemsByStudent.set(aluno.id, summarize(aluno, items));
         publish();
       });
       const stop = listenToUserWorkouts(uid, aluno.id, false, onFailure);
@@ -324,11 +328,18 @@ export default function DashboardPage() {
       };
     });
 
+    const timeout = window.setTimeout(() => {
+      if (!pending.size) return;
+      for (const id of pending) unavailable.add(id);
+      pending.clear();
+      publish();
+    }, WORKOUT_SYNC_TIMEOUT_MS);
     const reconnect = () => {
       if (unavailable.size) setRecentWorkoutsAttempt((attempt) => attempt + 1);
     };
     window.addEventListener('online', reconnect);
     return () => {
+      window.clearTimeout(timeout);
       window.removeEventListener('online', reconnect);
       cleanups.forEach((stop) => stop());
     };

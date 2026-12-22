@@ -92,7 +92,7 @@ function ArchivedWorkouts() {
             </button>
           </div>
         )}
-        {hasTarget && !loading && !error && !rows.length && (
+        {hasTarget && !offline && !loading && !error && !rows.length && (
           <div className={`card ${styles.empty}`}>
             <h2>Nenhum treino arquivado</h2>
             <Link className="button secondary" href={workoutsHref}>Ver treinos ativos</Link>

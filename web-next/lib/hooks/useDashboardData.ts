@@ -9,6 +9,8 @@ import { clearPersonalStudentsCache, getCachedPersonalStudents, mergeConfirmedRo
 import { clearDashboardCache, getCachedDashboard, rememberDashboard, type DashboardSnapshot } from '@/lib/dashboardCache';
 import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
 
+const ROSTER_SYNC_TIMEOUT_MS = 8000;
+
 const EMPTY_STATS: DashboardStats = {
   totalTreinos: 0,
   treinosConcluidos: 0,
@@ -191,6 +193,11 @@ export function useDashboardData(enabled = true): DashboardData {
     let roster = getCachedPersonalStudents(uid) ?? cached?.alunos ?? [];
     setLoading(!cached && !getCachedPersonalStudents(uid));
     setError(null);
+    const timeout = window.setTimeout(() => {
+      if (!active) return;
+      setError('A lista de alunos está demorando para atualizar.');
+      setLoading(false);
+    }, ROSTER_SYNC_TIMEOUT_MS);
 
     const publish = (students: Aluno[]) => {
       roster = students;
@@ -202,6 +209,7 @@ export function useDashboardData(enabled = true): DashboardData {
     };
     const reportError = (failure: unknown) => {
       if (!active) return;
+      window.clearTimeout(timeout);
       const code = (failure as { code?: string })?.code;
       if (code === 'permission-denied' || code === 'unauthenticated') {
         clearPersonalStudentsCache();
@@ -214,6 +222,7 @@ export function useDashboardData(enabled = true): DashboardData {
 
     void firestoreService.listenToAlunosDoPersonal(uid, (students) => {
       if (!active) return;
+      window.clearTimeout(timeout);
       const summary = publish(students);
       rememberPersonalStudents(uid, students);
       rememberDashboard(uid, role, {
@@ -234,6 +243,7 @@ export function useDashboardData(enabled = true): DashboardData {
     window.addEventListener('online', retryRoster);
     return () => {
       active = false;
+      window.clearTimeout(timeout);
       unsubscribe?.();
       window.removeEventListener('online', retryRoster);
     };

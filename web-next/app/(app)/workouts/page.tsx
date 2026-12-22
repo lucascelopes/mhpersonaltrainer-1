@@ -77,6 +77,11 @@ const IconCheck = () => (
 );
 
 export default function WorkoutsPage() {
+  const session = useAuth();
+  return <WorkoutsContent key={JSON.stringify([session.user?.uid, session.role])} />;
+}
+
+function WorkoutsContent() {
   const { role, user } = useAuth();
   const { userId: globalUserId, setUserId } = useUserScope();
   const searchParams = useSearchParams();
@@ -115,7 +120,7 @@ export default function WorkoutsPage() {
   const pendingStudentLink = selectedStudent?.vinculoDireto === false;
   const personalList = useAssignedWorkoutList(isPersonal ? user?.uid || '' : '', pendingStudentLink ? '' : effectiveStudentId);
   const visibleStudents = selectedStudent?.status === 'inativo' ? [selectedStudent, ...activeStudents] : activeStudents;
-  const loadingStudents = !selectedStudent && (dashboard.loading || !dashboard.hasLoadedOnce);
+  const loadingStudents = !selectedStudent && !dashboard.error && (dashboard.loading || !dashboard.hasLoadedOnce);
   const unavailableSelection = Boolean(paramStudentId && !selectedStudent && !loadingStudents && !dashboard.error);
 
   useEffect(() => {
@@ -350,6 +355,7 @@ export default function WorkoutsPage() {
         workouts={personalList.workouts}
         loadingStudents={loadingStudents}
         studentsError={dashboard.error}
+        onRetryStudents={() => void dashboard.refresh()}
         loadingWorkouts={personalList.loading}
         workoutsOffline={personalList.offline}
         workoutsError={personalList.error === 'access' ? 'Seu acesso aos treinos deste aluno foi alterado.'

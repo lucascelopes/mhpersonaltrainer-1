@@ -18,6 +18,7 @@ type Props = {
   workouts: UserWorkout[];
   loadingStudents: boolean;
   studentsError: string | null;
+  onRetryStudents: () => void;
   loadingWorkouts: boolean;
   workoutsOffline: boolean;
   workoutsError: string;
@@ -71,6 +72,7 @@ export default function PersonalWorkoutsDashboard({
   workouts,
   loadingStudents,
   studentsError,
+  onRetryStudents,
   loadingWorkouts,
   workoutsOffline,
   workoutsError,
@@ -111,6 +113,9 @@ export default function PersonalWorkoutsDashboard({
   const pendingStudentLink = selectedStudent?.vinculoDireto === false;
   const createQuery = selectedStudent?.vinculoDireto === true && selectedStudent.status === 'ativo'
     ? `?studentId=${encodeURIComponent(selectedStudent.id)}` : '';
+  const waiting = loadingStudents || loadingWorkouts;
+  const showWeek = selectedStudent && (workouts.length > 0 || !waiting && !workoutsOffline && !workoutsError);
+  const workoutsUnavailable = Boolean(selectedStudent && (workoutsError || workoutsOffline));
   const workoutUrl = (id: string) => `/workout/${encodeURIComponent(id)}${studentQuery}`;
 
   return (
@@ -129,7 +134,7 @@ export default function PersonalWorkoutsDashboard({
               {selectedStudent?.photoUrl ? <img src={selectedStudent.photoUrl} alt="" /> : <span>{initials(selectedStudent?.nome)}</span>}
             </div>
             <div className="personal-workouts-student-copy">
-              <strong>{selectedStudent?.nome || (loadingStudents ? 'Carregando alunos...' : 'Selecione um aluno')}</strong>
+              <strong>{selectedStudent?.nome || 'Selecione um aluno'}</strong>
               {pendingStudentLink && <span>Vínculo a confirmar</span>}
               {selectedStudent?.status === 'inativo' && <span>Aluno inativo</span>}
               {unavailableSelection && <span role="status">O aluno deste link está indisponível. Selecione outro aluno.</span>}
@@ -139,7 +144,7 @@ export default function PersonalWorkoutsDashboard({
               id="workouts-student-select"
               value={selectedStudentId}
               onChange={(event) => onSelectStudent(event.target.value)}
-              disabled={loadingStudents || !students.length}
+              disabled={!students.length}
             >
               {!selectedStudent && <option value="">{loadingStudents ? 'Buscando alunos…' : students.length ? 'Selecione um aluno' : studentsError ? 'Alunos indisponíveis' : 'Nenhum aluno ativo'}</option>}
               {students.map((student) => <option key={student.id} value={student.id}>{student.nome}{student.vinculoDireto === false ? ' (vínculo a confirmar)' : student.status === 'inativo' ? ' (inativo)' : ''}</option>)}
@@ -176,51 +181,40 @@ export default function PersonalWorkoutsDashboard({
                 <button type="button" className="button secondary" onClick={onRetryWorkouts}>Tentar novamente</button>
               </div>
             )}
-            <div className={`personal-workouts-week-grid${selectedStudent && !loadingWorkouts && (!workoutsError || workouts.length) ? '' : ' is-empty'}`}>
-              {loadingStudents ? (
-                <div className="personal-workouts-week-empty" role="status">
-                  <strong>Carregando alunos</strong>
-                  <span>O plano semanal aparecerá assim que a lista estiver pronta.</span>
-                </div>
-              ) : studentsError && !selectedStudent ? (
-                <div className="personal-workouts-week-empty" role="alert">
-                  <strong>Não foi possível carregar os alunos</strong>
-                  <span>Atualize a página para tentar novamente.</span>
-                </div>
-              ) : selectedStudent && loadingWorkouts && workoutsOffline ? null
-              : selectedStudent && loadingWorkouts ? (
-                <div className="personal-workouts-week-empty" role="status">
-                  <strong>Carregando plano semanal</strong>
-                  <span>Buscando os treinos de {firstName}.</span>
-                </div>
-              ) : selectedStudent && workoutsError && !workouts.length ? null
-              : selectedStudent ? week.map(({ label, date, assigned }) => (
-                <article key={label} className={`personal-workouts-day${assigned.length ? '' : ' is-rest'}${date.toDateString() === new Date().toDateString() ? ' is-today' : ''}`} aria-label={`${label}, ${displayDate(date)}`}>
-                  <small>{label}<em>{displayDate(date)}</em></small>
-                  {assigned.length ? assigned.map((workout) => {
-                    const status = workoutStatusOn(workout, date);
-                    return (
-                      <Link key={workout.id} href={workoutUrl(workout.id)}>
-                        <strong>{workout.nomeDoTreino || 'Treino'}</strong>
-                        <span>{workoutExercises(workout)} exercícios</span>
-                        <footer className={status ? undefined : "is-unrecorded"}>
-                          <span>{workoutDuration(workout)}</span>
-                          {status === 'completed' && <b>Concluído</b>}
-                          {status === 'partial' && <b className="is-partial">Execução parcial</b>}
-                        </footer>
-                      </Link>
-                    );
-                  }) : (
-                    <div><strong>Sem treino</strong></div>
-                  )}
-                </article>
-              )) : (
-                <div className="personal-workouts-week-empty" role="status">
-                  <strong>Nenhum aluno selecionado</strong>
-                  <span>O plano semanal aparecerá aqui depois da seleção.</span>
-                </div>
-              )}
-            </div>
+            {studentsError && !selectedStudent && (
+              <div className="personal-workouts-week-empty">
+                <p role="status">{studentsError}</p>
+                <button type="button" className="button secondary" onClick={onRetryStudents}>Atualizar alunos</button>
+              </div>
+            )}
+            {waiting && !workoutsUnavailable && (
+              <p className="subtle" role="status">{loadingStudents ? 'Buscando alunos…' : 'Buscando treinos do aluno…'}</p>
+            )}
+            {showWeek && (
+              <div className="personal-workouts-week-grid">
+                {week.map(({ label, date, assigned }) => (
+                  <article key={label} className={`personal-workouts-day${assigned.length ? '' : ' is-rest'}${date.toDateString() === new Date().toDateString() ? ' is-today' : ''}`} aria-label={`${label}, ${displayDate(date)}`}>
+                    <small>{label}<em>{displayDate(date)}</em></small>
+                    {assigned.length ? assigned.map((workout) => {
+                      const status = workoutStatusOn(workout, date);
+                      return (
+                        <Link key={workout.id} href={workoutUrl(workout.id)}>
+                          <strong>{workout.nomeDoTreino || 'Treino'}</strong>
+                          <span>{workoutExercises(workout)} exercícios</span>
+                          <footer className={status ? undefined : "is-unrecorded"}>
+                            <span>{workoutDuration(workout)}</span>
+                            {status === 'completed' && <b>Concluído</b>}
+                            {status === 'partial' && <b className="is-partial">Execução parcial</b>}
+                          </footer>
+                        </Link>
+                      );
+                    }) : (
+                      <div><strong>Sem treino</strong></div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
           </div>}
         </div>
       </section>
@@ -236,15 +230,7 @@ export default function PersonalWorkoutsDashboard({
             {selectedStudent && <Link href={`/students/${encodeURIComponent(selectedStudent.id)}`}>Ver ficha</Link>}
           </div>
         </div>
-        {loadingStudents ? (
-          <p className="personal-workouts-empty" role="status">Carregando alunos...</p>
-        ) : studentsError && !selectedStudent ? (
-          <p className="personal-workouts-empty" role="alert">Não foi possível carregar os alunos. Atualize a página para tentar novamente.</p>
-        ) : loadingWorkouts ? (
-          <p className="personal-workouts-empty" role="status">Carregando os treinos do aluno...</p>
-        ) : selectedStudent && workoutsError && !workouts.length ? (
-          <p className="personal-workouts-empty">Os treinos recentes estão indisponíveis.</p>
-        ) : workouts.length ? (
+        {workouts.length ? (
           <>
             <div className="personal-workouts-recent-list" id={listId}>
               {(showAll ? orderedWorkouts : orderedWorkouts.slice(0, 4)).map((workout) => {
@@ -267,7 +253,7 @@ export default function PersonalWorkoutsDashboard({
               </button>
             )}
           </>
-        ) : (
+        ) : !waiting && !workoutsUnavailable && (selectedStudent || !studentsError) && (
           <p className="personal-workouts-empty">{selectedStudent ? 'Nenhum treino disponível ainda. Crie a primeira rotina para este aluno.' : 'Selecione um aluno para consultar os treinos recentes.'}</p>
         )}
       </section>
@@ -292,17 +278,15 @@ export default function PersonalWorkoutsDashboard({
           <p>Última execução de cada treino nesta semana e feedback do aluno.</p>
         </div>
         <div className="personal-workouts-bars" aria-label="Atividade semanal">
-          {loadingStudents || loadingWorkouts ? (
-            <p className="personal-workouts-bars-empty" role="status">Buscando atividade…</p>
-          ) : maxCompletedByDay ? (
+          {maxCompletedByDay ? (
             completedByDay.map((count, index) => (
               <i key={weekday[index]} style={{ height: `${count ? Math.max(14, (count / maxCompletedByDay) * 86) : 0}%` }}>
                 <span>{weekday[index]}{count ? ` · ${count}` : ''}</span>
               </i>
             ))
-          ) : (
+          ) : !waiting && !workoutsUnavailable && (selectedStudent || !studentsError) && (
             <p className="personal-workouts-bars-empty">
-              {workoutsError ? 'Atividade indisponível.' : selectedStudent ? 'Sem execuções registradas nesta semana.' : 'Selecione um aluno.'}
+              {selectedStudent ? 'Sem execuções registradas nesta semana.' : 'Selecione um aluno.'}
             </p>
           )}
         </div>
