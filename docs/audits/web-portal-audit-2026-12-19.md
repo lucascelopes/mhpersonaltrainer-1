@@ -480,6 +480,8 @@ O formulário de Agenda passou a guardar um rascunho nesta aba, associado à con
 
 No pacote com reserva por transação, a Agenda associa a tentativa ao rascunho e a registra junto com o compromisso. Se a resposta falhar depois da gravação, o mesmo envio recupera o compromisso original. O teste em Chromium a 390 px fez a função gravar no Firebase local e devolveu uma falha temporária em vez da confirmação. Depois de recarregar, o personal retomou o formulário e abriu o mesmo compromisso. O teste também cobriu duas tentativas simultâneas com a mesma identificação, a recusa de um agendamento diferente no mesmo horário, a recusa de dados alterados para o mesmo identificador, a exclusão e um cliente anterior sem identificador de tentativa. Essa correção depende da publicação de bookWebAppointment e do pacote completo.
 
+Na avaliação física, o editor mostra quantas medidas do protocolo foram preenchidas, lista os campos incompletos e leva o foco ao primeiro campo a corrigir. Um aluno que consta apenas pelo código recebe a indicação de confirmar o vínculo antes de abrir o editor. Em Chromium a 390 px com Firebase local, o personal conferiu esse estado, a validação dos campos básicos, as sete dobras faltantes e o aviso de protocolo incompatível. Depois de preencher as medidas fictícias, salvou a avaliação. Aluno e administrador abriram o mesmo percentual estimado, sem rolagem horizontal.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local

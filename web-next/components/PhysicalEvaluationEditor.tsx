@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '@/lib/auth';
 import { calculateBodyCompositionFromSkinfolds, createPhysicalTestEvaluation, getSkinfoldProtocolDobras, getSkinfoldProtocolLabel, SKINFOLD_PROTOCOL_OPTIONS } from '@/lib/services/evaluations';
 import { physicalCompositionMetrics, skinfoldLabels } from '@/lib/physicalEvaluationDisplay';
@@ -27,6 +27,8 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
   const [ethnicity, setEthnicity] = useState<SkinfoldEtnia | ''>('');
   const [result, setResult] = useState<BodyComposition | null>(null);
   const [error, setError] = useState('');
+  const [invalidFields, setInvalidFields] = useState<string[]>([]);
+  const errorId = useId();
   const [savedId, setSavedId] = useState('');
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
@@ -36,10 +38,23 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
   const foldSum = decimal(values.triceps || '') + decimal(values.subescapular || '');
   const needsMaturation = protocol === 'guedes_2_criancas' && sex === 'masculino' && foldSum <= 35;
 
+  const hasPositiveMeasure = (value: number) => Number.isFinite(value) && value > 0;
+  const requiredMeasurements: { key: keyof SkinFolds | 'waist' | 'wrist'; label: string; value: number }[] =
+    foldKeys.map((key) => ({ key, label: skinfoldLabels[key], value: decimal(values[key] || '') }));
+  if (needsWaist) requiredMeasurements.push({ key: 'waist', label: 'Cintura', value: decimal(waist) });
+  if (needsWrist) requiredMeasurements.push({ key: 'wrist', label: 'Punho', value: decimal(wrist) });
+  const incompleteMeasures = requiredMeasurements.filter(({ value }) => !hasPositiveMeasure(value));
+  const field = (name: string) => ({
+    name,
+    'aria-invalid': invalidFields.includes(name) || undefined,
+    'aria-describedby': invalidFields.includes(name) ? errorId : undefined,
+  });
+
   function update(change: () => void) {
     change();
     setResult(null);
     setError('');
+    setInvalidFields([]);
   }
 
   function calculate(event: FormEvent<HTMLFormElement>) {
@@ -47,37 +62,38 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
     if (saving || savedId) return;
     setResult(null);
     setError('');
+    setInvalidFields([]);
     const peso = decimal(weight);
     const altura = decimal(height);
     const idade = decimal(age);
-    if (!sex || !Number.isFinite(peso) || peso <= 0 || !Number.isFinite(altura) || altura <= 0 || !Number.isInteger(idade) || idade <= 0) {
-      setError('Informe peso, altura, idade em anos completos e sexo.');
-      return;
-    }
-    if (needsWrist && sex !== 'masculino') {
+    const problems = [
+      ...(!hasPositiveMeasure(peso) ? [{ key: 'weight', label: 'Peso' }] : []),
+      ...(!hasPositiveMeasure(altura) ? [{ key: 'height', label: 'Altura' }] : []),
+      ...(!Number.isInteger(idade) || idade <= 0 ? [{ key: 'age', label: 'Idade' }] : []),
+      ...(!sex ? [{ key: 'sex', label: 'Sexo' }] : []),
+    ];
+    if (problems.length === 0 && needsWrist && sex !== 'masculino') {
       setError('O cálculo deste protocolo está disponível para sexo masculino. Selecione outro protocolo para continuar.');
+      setInvalidFields(['protocol']);
+      (event.currentTarget.elements.namedItem('protocol') as HTMLSelectElement | null)?.focus();
       return;
     }
-    const folds: SkinFolds = {};
-    const circumference: Circumferences = {};
-    for (const key of foldKeys) {
-      const value = decimal(values[key] || '');
-      if (!(Number.isFinite(value) && value > 0)) {
-        setError('Informe as dobras exigidas pelo protocolo, em milímetros.');
-        return;
-      }
-      folds[key] = value;
+    problems.push(...incompleteMeasures);
+    if (needsMaturation && !maturation) problems.push({ key: 'maturation', label: 'Maturação' });
+    if (needsMaturation && !ethnicity) problems.push({ key: 'ethnicity', label: 'Categoria do protocolo' });
+    if (problems.length) {
+      setError(`Preencha ou corrija ${problems.map(({ label }) => label).join(', ')}.`);
+      setInvalidFields(problems.map(({ key }) => key));
+      const first = event.currentTarget.elements.namedItem(problems[0].key);
+      if (first instanceof HTMLElement) first.focus();
+      return;
     }
+    if (!sex) return;
+    const folds: SkinFolds = {};
+    for (const key of foldKeys) folds[key] = decimal(values[key] || '');
+    const circumference: Circumferences = {};
     if (needsWaist) circumference.cintura = decimal(waist);
     if (needsWrist) circumference.punhoDireito = decimal(wrist);
-    if (Object.values(circumference).some((value) => !Number.isFinite(value) || value <= 0)) {
-      setError('Informe as circunferências exigidas pelo protocolo, em centímetros.');
-      return;
-    }
-    if (needsMaturation && (!maturation || !ethnicity)) {
-      setError('Selecione a maturação e a categoria usada pelo protocolo.');
-      return;
-    }
     const measured = calculateBodyCompositionFromSkinfolds(peso, altura, idade, sex, folds, {
       protocolo: protocol,
       ...(needsWaist ? { circunferencias: circumference } : {}),
@@ -115,37 +131,43 @@ export default function PhysicalEvaluationEditor({ owner }: { owner: string }) {
   }
 
   return (
-    <form className={`card ${styles.form}`} onSubmit={calculate}>
+    <form className={`card ${styles.form}`} onSubmit={calculate} noValidate>
       <h2>Calcular composição corporal</h2>
       <fieldset disabled={saving || Boolean(savedId)} className={styles.fields} aria-label="Dados da avaliação">
-        <label>Peso (kg)<input required inputMode="decimal" value={weight} onChange={(event) => update(() => setWeight(event.target.value))} /></label>
-        <label>Altura (cm)<input required inputMode="decimal" value={height} onChange={(event) => update(() => setHeight(event.target.value))} /></label>
-        <label>Idade (anos)<input required inputMode="numeric" value={age} onChange={(event) => update(() => setAge(event.target.value))} /></label>
-        <label>Sexo<select required value={sex} onChange={(event) => update(() => setSex(event.target.value as typeof sex))}>
+        <label>Peso (kg)<input required inputMode="decimal" {...field('weight')} value={weight} onChange={(event) => update(() => setWeight(event.target.value))} /></label>
+        <label>Altura (cm)<input required inputMode="decimal" {...field('height')} value={height} onChange={(event) => update(() => setHeight(event.target.value))} /></label>
+        <label>Idade (anos)<input required inputMode="numeric" {...field('age')} value={age} onChange={(event) => update(() => setAge(event.target.value))} /></label>
+        <label>Sexo<select required {...field('sex')} value={sex} onChange={(event) => update(() => setSex(event.target.value as typeof sex))}>
           <option value="">Selecione</option><option value="masculino">Masculino</option><option value="feminino">Feminino</option>
         </select></label>
-        <label className={styles.full}>Protocolo<select value={protocol} onChange={(event) => update(() => setProtocol(event.target.value as SkinfoldProtocolId))}>
+        <label className={styles.full}>Protocolo<select {...field('protocol')} value={protocol} onChange={(event) => update(() => setProtocol(event.target.value as SkinfoldProtocolId))}>
           {SKINFOLD_PROTOCOL_OPTIONS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
         </select></label>
+        {requiredMeasurements.length > 0 && (
+          <p className={`${styles.full} ${styles.requirements}`}>
+            <strong>{foldKeys.length ? 'Dobras do protocolo' : 'Circunferências do protocolo'}</strong>
+            <span>{requiredMeasurements.length - incompleteMeasures.length} de {requiredMeasurements.length} medidas preenchidas</span>
+          </p>
+        )}
         {foldKeys.map((key) => (
           <label key={key}>{skinfoldLabels[key]} (mm)
-            <input required inputMode="decimal" value={values[key] || ''} onChange={(event) =>
+            <input required inputMode="decimal" {...field(key)} value={values[key] || ''} onChange={(event) =>
               update(() => setValues((current) => ({ ...current, [key]: event.target.value })))}
             />
           </label>
         ))}
-        {needsWaist && <label>Cintura (cm)<input required inputMode="decimal" value={waist} onChange={(event) => update(() => setWaist(event.target.value))} /></label>}
-        {needsWrist && <label>Punho (cm)<input required inputMode="decimal" value={wrist} onChange={(event) => update(() => setWrist(event.target.value))} /></label>}
+        {needsWaist && <label>Cintura (cm)<input required inputMode="decimal" {...field('waist')} value={waist} onChange={(event) => update(() => setWaist(event.target.value))} /></label>}
+        {needsWrist && <label>Punho (cm)<input required inputMode="decimal" {...field('wrist')} value={wrist} onChange={(event) => update(() => setWrist(event.target.value))} /></label>}
         {needsMaturation && <>
-          <label>Maturação<select required value={maturation} onChange={(event) => update(() => setMaturation(event.target.value as typeof maturation))}>
+          <label>Maturação<select required {...field('maturation')} value={maturation} onChange={(event) => update(() => setMaturation(event.target.value as typeof maturation))}>
             <option value="">Selecione</option><option value="prepuber">Pré-púbere</option><option value="puber">Púbere</option><option value="pospuber">Pós-púbere</option>
           </select></label>
-          <label>Categoria do protocolo<select required value={ethnicity} onChange={(event) => update(() => setEthnicity(event.target.value as typeof ethnicity))}>
+          <label>Categoria do protocolo<select required {...field('ethnicity')} value={ethnicity} onChange={(event) => update(() => setEthnicity(event.target.value as typeof ethnicity))}>
             <option value="">Selecione</option><option value="branco">Branca</option><option value="negro">Negra</option><option value="outro">Outra</option>
           </select></label>
         </>}
       </fieldset>
-      {error && <p role="alert">{error}</p>}
+      {error && <p id={errorId} role="alert">{error}</p>}
       {!savedId && <button className="button secondary" type="submit" disabled={saving}>Calcular</button>}
       {result && (
         <section className={styles.result} aria-label="Resultado do cálculo">

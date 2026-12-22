@@ -30,7 +30,9 @@ function PhysicalEvaluationContent() {
   const params = useSearchParams();
   const [selected, setTarget] = useState<string | null>(null);
   const target = selected ?? params.get('studentId') ?? '';
-  const owner = isPersonal ? roster.students.find((student) => student.id === target)?.id || '' : userId;
+  const student = roster.students.find((student) => student.id === target);
+  const pendingLink = isPersonal && student?.vinculoDireto === false;
+  const owner = isPersonal ? pendingLink ? '' : student?.id || '' : userId;
   const validOwner = Boolean(owner && !owner.includes('/'));
   const { data, loading, error } = useCollectionData<{ id: string; [key: string]: unknown }>(
     validOwner ? ['users', owner, 'avaliacoesFisicas'] : [],
@@ -44,11 +46,18 @@ function PhysicalEvaluationContent() {
       <div className={styles.layout}>
         {isPersonal && (
           <section className={`card ${styles.selector}`} aria-label="Aluno da avaliação">
-            <label>Aluno<select value={owner} onChange={(event) => setTarget(event.target.value)}>
+            <label>Aluno<select value={student?.id || ''} onChange={(event) => setTarget(event.target.value)}>
               <option value="">Selecione um aluno</option>
-              {roster.students.map((student) => <option key={student.id} value={student.id}>{student.nome}</option>)}
+              {roster.students.map((student) => <option key={student.id} value={student.id}>{student.nome}{student.vinculoDireto === false ? ' (vínculo a confirmar)' : ''}</option>)}
             </select></label>
             {roster.loading && !roster.students.length && <p role="status">Buscando alunos…</p>}
+            {pendingLink && (
+              <p role="status">
+                O aluno precisa confirmar o vínculo para receber avaliações.{' '}
+                <Link href="/students#convite">Abrir convite em Alunos</Link>
+              </p>
+            )}
+            {target && !student && !roster.loading && !roster.error && <p role="status">O aluno deste link está indisponível na sua lista.</p>}
             {roster.error && <p role="alert">{roster.error} <button className="button secondary" type="button" onClick={roster.retry}>Atualizar lista</button></p>}
           </section>
         )}
