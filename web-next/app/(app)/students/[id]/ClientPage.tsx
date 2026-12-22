@@ -9,6 +9,7 @@ import PageShell from '@/components/PageShell';
 import AiInsightsPanel from '@/components/AiInsightsPanel';
 import { useAuth } from '@/lib/auth';
 import { formatDate, useDocumentData } from '@/lib/firestoreHooks';
+import { readDirectoryDate } from '@/lib/adminOverview';
 import { doc, updateDoc, serverTimestamp, deleteField } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from '@/lib/firebaseClient';
@@ -35,6 +36,7 @@ interface StudentDoc {
   state?: string;
   objetivoNoApp?: string;
   alunoDesde?: any;
+  personalVinculadoEm?: unknown;
   created_time?: any;
   createdTime?: any;
   last_active_time?: any;
@@ -87,7 +89,9 @@ function StudentProfile({ studentId }: { studentId: string }) {
   const name = data?.display_name?.trim() || data?.displayName?.trim() || data?.email?.split('@')[0] || 'Aluno';
   const suspended = data?.acessoSuspenso;
   const status = suspended === true || suspended === 'true' || suspended === 1 ? 'inativo' : 'ativo';
-  const createdAt = data?.alunoDesde ?? data?.created_time ?? data?.createdTime;
+  const linkedAt = readDirectoryDate(data?.personalVinculadoEm);
+  const enrolledAt = data?.alunoDesde;
+  const createdAt = data?.created_time ?? data?.createdTime;
   const lastActive = data?.last_active_time ?? data?.lastActiveTime;
   const personalPhotoUrl = data?.personal_photo_url || data?.personalPhotoUrl;
   const originalPhoto = data?.photo_url || data?.photoUrl;
@@ -95,7 +99,7 @@ function StudentProfile({ studentId }: { studentId: string }) {
   const photoPreviewSrc = personalPhotoPreview || profilePhoto;
   const location = [data?.cidade || data?.cidadeAtual || data?.city, data?.estado || data?.uf || data?.state].filter(Boolean).join(' / ');
   const studentQuery = `studentId=${encodeURIComponent(studentId)}`;
-  const statusLabel = status === 'ativo' ? 'Ativo' : 'Inativo';
+  const statusLabel = status === 'ativo' ? 'Acesso ativo' : 'Acesso suspenso';
 
   const handleOpenChat = async () => {
     if (!user?.uid || !data) return;
@@ -337,7 +341,10 @@ function StudentProfile({ studentId }: { studentId: string }) {
               <div><dt>Telefone</dt><dd>{data.phone_number || data.phoneNumber || '—'}</dd></div>
               <div><dt>Cidade</dt><dd>{location || '—'}</dd></div>
               <div><dt>Objetivo</dt><dd>{data.objetivoNoApp || '—'}</dd></div>
-              <div><dt>Aluno desde</dt><dd>{formatDate(createdAt)}</dd></div>
+              <div>
+                <dt>{linkedAt ? 'Vinculado desde' : enrolledAt ? 'Aluno desde' : 'Cadastro'}</dt>
+                <dd>{formatDate(linkedAt || enrolledAt || createdAt)}</dd>
+              </div>
               <div><dt>Último acesso</dt><dd>{formatDate(lastActive)}</dd></div>
             </dl>
           </section>
@@ -377,11 +384,11 @@ function StudentProfile({ studentId }: { studentId: string }) {
                     </Link>
                   )}
                   <Link
-                    href="/ai/assistant"
+                    href={`/schedule/create?${studentQuery}`}
                     className="student-profile-action"
                   >
-                    Assistente IA
-                    <span>Abra uma conversa sobre treino ou avaliação.</span>
+                    Agendar horário
+                    <span>Crie um compromisso para este aluno.</span>
                   </Link>
                 </div>
               </div>
