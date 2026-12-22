@@ -236,7 +236,9 @@ test('retires an old invitation code once the professional has a different prima
 }, async () => {
   const app = initializeApp({ projectId: 'demo-mhportal-qa' });
   const db = getFirestore(app);
+  const auth = getAuth(app);
   const suffix = randomUUID().split('-')[0];
+  const staleSignupEmail = `qa-invite-review-${suffix}@example.test`;
   const oldCode = Number.parseInt(suffix, 16) + 1;
   const currentCode = oldCode + 1;
   const owner = db.doc('users/qa-invite-retired-' + suffix);
@@ -254,7 +256,8 @@ test('retires an old invitation code once the professional has a different prima
       legacy.set({ uid: owner.id, codigoPersonal: oldCode }),
       student.set({ accountType: 'aluno', codigoPersonal: oldCode, personalAccountId: owner.id, personalAccount: owner }),
     ]);
-    assert.equal((await preview(oldCode)).displayName, 'Personal QA');
+    const reviewedInvite = await preview(oldCode);
+    assert.equal(reviewedInvite.displayName, 'Personal QA');
     assert.equal((await preview(oldCode, studentContext)).alreadyLinked, true);
     const original = await invites.findPersonal(db, invites.parseCode(oldCode));
     await owner.update({ codigoPersonal: currentCode });
@@ -267,11 +270,23 @@ test('retires an old invitation code once the professional has a different prima
       second.set({ display_name: 'Outro personal QA' }),
       secondLegacy.set({ uid: second.id, codigoPersonal: oldCode }),
     ]);
-    assert.equal((await preview(oldCode)).displayName, 'Outro personal QA');
+    const latestInvite = await preview(oldCode);
+    assert.equal(latestInvite.displayName, 'Outro personal QA');
+    assert.notEqual(latestInvite.inviteVersion, reviewedInvite.inviteVersion);
     assert.equal((await prepare(second)).code, oldCode);
+    const rejectsStaleInvite = (error) => error.code === 'failed-precondition' && error.details?.reason === 'invite-changed';
+    await assert.rejects(invites.claimPersonalInvite.run({
+      code: oldCode, inviteVersion: reviewedInvite.inviteVersion,
+    }, studentContext), rejectsStaleInvite);
+    await assert.rejects(invites.registerStudentWithInvite.run({
+      code: oldCode, inviteVersion: reviewedInvite.inviteVersion,
+      name: 'Aluno de teste', email: staleSignupEmail, password: randomUUID(),
+    }, {}), rejectsStaleInvite);
+    await assert.rejects(auth.getUserByEmail(staleSignupEmail), (error) => error.code === 'auth/user-not-found');
+    assert.equal((await student.get()).data().personalAccountId, owner.id);
     assert.equal((await preview(oldCode, studentContext)).alreadyLinked, false);
     assert.equal('alreadyLinked' in await preview(oldCode), false);
-    assert.equal((await invites.claimPersonalInvite.run({ code: oldCode }, studentContext)).linked, true);
+    assert.equal((await invites.claimPersonalInvite.run({ code: oldCode, inviteVersion: latestInvite.inviteVersion }, studentContext)).linked, true);
     assert.equal((await student.get()).data().personalAccountId, second.id);
     assert.equal((await preview(oldCode, studentContext)).alreadyLinked, true);
 
@@ -283,6 +298,14 @@ test('retires an old invitation code once the professional has a different prima
       error.code === 'failed-precondition' && error.details?.reason === 'invite-code-conflict');
     assert.equal((await second.get()).data().codigoPersonal, currentCode);
   } finally {
+    const unexpectedAccount = await auth.getUserByEmail(staleSignupEmail).catch((error) => {
+      if (error.code !== 'auth/user-not-found') throw error;
+      return null;
+    });
+    if (unexpectedAccount) {
+      await db.collection('users').doc(unexpectedAccount.uid).delete();
+      await auth.deleteUser(unexpectedAccount.uid);
+    }
     await Promise.all([owner, legacy, second, secondLegacy, student].map((ref) => ref.delete()));
     await deleteApp(app);
   }
