@@ -247,6 +247,8 @@ Critério para encerrar a auditoria: cada rota deve ter resultado visual por pap
 
 A recuperação de senha conserva o login de origem e a página que o usuário estava tentando abrir. No Chromium, com contas fictícias, aluno, personal e administrador solicitaram a recuperação, trocaram a senha pelo emulador de Auth, voltaram ao login e abriram a página original, com parâmetros e fragmento. A validação conferiu o aviso de e-mail inválido, a opção de reenviar, o link de volta para academia e a ausência de rolagem lateral em 390 e 1280 px. A entrega de e-mail real segue pendente. O emulador de Hosting também conferiu a rota de recuperação com os parâmetros de retorno.
 
+Na criação de compromissos, a conferência de sobreposição aceita horários legados como `9:00` e exige uma leitura online. Em 390 px, aluno, personal e administrador receberam o aviso de conflito para um compromisso confirmado das 9h às 10h e conseguiram salvar em intervalos livres com as contas fictícias. O personal também salvou a partir das 10h, horário adjacente ocupado apenas por um registro cancelado, depois de uma tentativa sem conexão que manteve as observações. Um teste com o SDK confirmou o erro ao consultar sem conexão mesmo após consultar o dia e a recuperação ao reconectar. Ainda não há reserva transacional de horários simultâneos.
+
 Os testes abaixo foram executados no navegador contra o Firebase Emulator Suite, com contas e dados fictícios. A aplicação usou as regras de Firestore e Storage do repositório.
 
 | Perfil | Fluxo verificado | Resultado |

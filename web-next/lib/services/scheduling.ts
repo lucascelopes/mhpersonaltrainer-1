@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDocs,
+  getDocsFromServer,
   getDoc,
   addDoc,
   updateDoc,
@@ -23,6 +24,25 @@ import {
 } from '../types/scheduling';
 
 export const APPOINTMENTS_COLLECTION = 'agendamento_mh_agendamento';
+const inactiveStatuses = new Set(['cancelado', 'reagendado', 'nao_compareceu']);
+
+function timeInMinutes(value: unknown): number {
+  if (typeof value !== 'string') return NaN;
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim());
+  return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+}
+
+export function hasAppointmentConflict(appointments: Appointment[], start: string, end: string): boolean {
+  const startMinutes = timeInMinutes(start);
+  const endMinutes = timeInMinutes(end);
+  if (!(startMinutes < endMinutes)) return false;
+  return appointments.some(({ status, horaInicio, horaFim }) => {
+    if (inactiveStatuses.has(status)) return false;
+    const bookedStart = timeInMinutes(horaInicio);
+    const bookedEnd = timeInMinutes(horaFim);
+    return bookedStart < bookedEnd && startMinutes < bookedEnd && bookedStart < endMinutes;
+  });
+}
 
 interface FetchResult<T> {
   data?: T;
@@ -246,87 +266,35 @@ export async function fetchAppointmentsByDate(
   date: Date,
   isPersonal: boolean = false
 ): Promise<FetchResult<Appointment[]>> {
+  const startOfDay = new Date(date);
+  startOfDay.setHours(0, 0, 0, 0);
+  const nextDay = new Date(startOfDay);
+  nextDay.setDate(nextDay.getDate() + 1);
+  const appointmentsRef = collection(db, APPOINTMENTS_COLLECTION);
+  const participant = where(isPersonal ? 'personalId' : 'alunoId', '==', userId);
   try {
-    const startOfDay = new Date(date);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(date);
-    endOfDay.setHours(23, 59, 59, 999);
-
-    const appointmentsRef = collection(db, APPOINTMENTS_COLLECTION);
-    const fieldToQuery = isPersonal ? 'personalId' : 'alunoId';
-    const q = query(
+    const snapshot = await getDocsFromServer(query(
       appointmentsRef,
-      where(fieldToQuery, '==', userId),
+      participant,
       where('data', '>=', Timestamp.fromDate(startOfDay)),
-      where('data', '<=', Timestamp.fromDate(endOfDay)),
+      where('data', '<', Timestamp.fromDate(nextDay)),
       orderBy('data', 'asc')
-    );
-
-    const snapshot = await getDocs(q);
-    const appointments: Appointment[] = snapshot.docs.map((doc) => {
-      const data = doc.data();
-      return {
-        id: doc.id,
-        alunoId: data.alunoId,
-        personalId: data.personalId,
-        alunoNome: data.alunoNome,
-        personalNome: data.personalNome,
-        data: convertFirebaseTimestamp(data.data),
-        horaInicio: data.horaInicio,
-        horaFim: data.horaFim,
-        tipo: data.tipo as AppointmentType,
-        status: data.status as AppointmentStatus,
-        requestedByStudent: data.requestedByStudent === true,
-        servico: data.servico,
-        valor: data.valor,
-        observacoes: data.observacoes,
-        local: data.local,
-        createdAt: convertFirebaseTimestamp(data.createdAt),
-        updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
-      };
-    });
-
-    return { data: appointments };
+    ));
+    return { data: snapshot.docs.map((item) => mapAppointment(item.id, item.data())) };
   } catch (error: any) {
+    if (error.code !== 'failed-precondition') {
+      return { error: 'Não foi possível consultar os horários agora.' };
+    }
     try {
-      const startOfDay = new Date(date);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(date);
-      endOfDay.setHours(23, 59, 59, 999);
-
-      const appointmentsRef = collection(db, APPOINTMENTS_COLLECTION);
-      const fieldToQuery = isPersonal ? 'personalId' : 'alunoId';
-      const q = query(appointmentsRef, where(fieldToQuery, '==', userId));
-      const snapshot = await getDocs(q);
-      const appointments: Appointment[] = snapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          id: doc.id,
-          alunoId: data.alunoId,
-          personalId: data.personalId,
-          alunoNome: data.alunoNome,
-          personalNome: data.personalNome,
-          data: convertFirebaseTimestamp(data.data),
-          horaInicio: data.horaInicio,
-          horaFim: data.horaFim,
-          tipo: data.tipo as AppointmentType,
-          status: data.status as AppointmentStatus,
-          requestedByStudent: data.requestedByStudent === true,
-          servico: data.servico,
-          valor: data.valor,
-          observacoes: data.observacoes,
-          local: data.local,
-          createdAt: convertFirebaseTimestamp(data.createdAt),
-          updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
-        };
-      });
-
-      const filtered = appointments.filter((apt) => apt.data >= startOfDay && apt.data <= endOfDay);
-      filtered.sort((a, b) => a.data.getTime() - b.data.getTime());
-      return { data: filtered };
-    } catch (fallbackError: any) {
-      console.error('Error fetching appointments by date:', fallbackError);
-      return { error: fallbackError.message || error.message || 'Erro ao buscar agendamentos por data' };
+      const snapshot = await getDocsFromServer(query(appointmentsRef, participant));
+      const appointments = snapshot.docs
+        .filter((item) => item.data().data != null)
+        .map((item) => mapAppointment(item.id, item.data()))
+        .filter((item) => item.data >= startOfDay && item.data < nextDay)
+        .sort((a, b) => a.data.getTime() - b.data.getTime());
+      return { data: appointments };
+    } catch {
+      return { error: 'Não foi possível consultar os horários agora.' };
     }
   }
 }

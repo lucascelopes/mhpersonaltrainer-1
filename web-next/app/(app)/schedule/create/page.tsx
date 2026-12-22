@@ -10,21 +10,16 @@ import { db } from '@/lib/firebaseClient';
 import { useCollectionData, useUserScope } from '@/lib/firestoreHooks';
 import { clearAgendaCache } from '@/lib/agendaCache';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
-import { createAppointment, fetchAppointmentsByDate, getAppointmentTypeLabel } from '@/lib/services/scheduling';
+import { createAppointment, fetchAppointmentsByDate, hasAppointmentConflict, getAppointmentTypeLabel } from '@/lib/services/scheduling';
 import { firestoreService } from '@/lib/services/firestoreService';
 import { parseScheduleDate } from '@/lib/scheduleDate';
-import type { Appointment, AppointmentType } from '@/lib/types/scheduling';
+import type { AppointmentType } from '@/lib/types/scheduling';
 import styles from './page.module.css';
 
 const types: AppointmentType[] = ['treino', 'avaliacao', 'consulta', 'acompanhamento', 'online', 'presencial'];
-const inactiveStatuses = ['cancelado', 'reagendado', 'nao_compareceu'];
 const isEnabled = (value: unknown) => value === true || value === 'true' || value === 1;
 const validTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 const isUid = (value: string) => Boolean(value && !value.includes('/'));
-const hasConflict = (appointments: Appointment[], start: string, end: string) => appointments.some((item) =>
-  !inactiveStatuses.includes(item.status) && validTime(item.horaInicio || '') && validTime(item.horaFim || '')
-  && start < item.horaFim && item.horaInicio < end,
-);
 
 type DirectoryProfile = {
   id: string;
@@ -171,6 +166,10 @@ export default function ScheduleCreatePage() {
       setError('Selecione um aluno e um personal válidos.');
       return;
     }
+    if (!navigator.onLine) {
+      setError('Reconecte-se para conferir os horários e salvar. Os dados do formulário foram mantidos.');
+      return;
+    }
 
     pending.current = true;
     setSaving(true);
@@ -209,7 +208,7 @@ export default function ScheduleCreatePage() {
         setError('Não foi possível conferir os horários. Tente novamente.');
         return;
       }
-      if (checks.some((check) => hasConflict(check.data || [], start, end))) {
+      if (checks.some((check) => hasAppointmentConflict(check.data || [], start, end))) {
         setError('Já existe um compromisso nesse intervalo. Escolha outro horário.');
         return;
       }
