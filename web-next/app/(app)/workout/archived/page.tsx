@@ -1,24 +1,15 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { useUserScope, formatDate } from '@/lib/firestoreHooks';
-import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
-import { getCachedUserWorkouts, subscribeUserWorkouts } from '@/lib/userWorkoutsCache';
+import { useAssignedWorkoutList } from '@/lib/hooks/useAssignedWorkoutList';
 import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
 import { useAuth } from '@/lib/auth';
-import type { UserWorkout } from '@/lib/types/workout';
 import styles from './page.module.css';
-
-type ArchiveState = {
-  scope: string;
-  rows: UserWorkout[];
-  loading: boolean;
-  error: boolean;
-};
 
 export default function ArchivedWorkoutsPage() {
   return (
@@ -40,41 +31,8 @@ function ArchivedWorkouts() {
     ? roster.students.find((item) => item.id === requestedStudent || item.uid === requestedStudent)
     : roster.students[0];
   const userId = isPersonal ? student?.id || '' : isAdmin ? selectedUserId : role === 'aluno' ? viewerId : '';
-  const scope = viewerId && userId ? JSON.stringify([viewerId, userId]) : '';
-  const [state, setState] = useState<ArchiveState | null>(null);
-  const [retry, setRetry] = useState(0);
-  const cached = scope ? getCachedUserWorkouts(viewerId, userId, true) : null;
-  const current = state?.scope === scope ? state : null;
-  const rows = current?.rows ?? cached?.items ?? [];
-  const loading = Boolean(scope) && (current?.loading ?? !cached);
-  const error = current?.error ?? false;
-
-  useEffect(() => {
-    if (!scope) return;
-    let active = true;
-    const previous = getCachedUserWorkouts(viewerId, userId, true);
-    setState({ scope, rows: previous?.items || [], loading: !previous, error: false });
-    const unsubscribe = subscribeUserWorkouts(viewerId, userId, true, (items, accessDenied) => {
-      if (active) setState({ scope, rows: items, loading: false, error: Boolean(accessDenied) });
-    });
-    const fail = (accessDenied?: boolean) => {
-      if (!active) return;
-      const items = accessDenied ? null : getCachedUserWorkouts(viewerId, userId, true)?.items;
-      setState({ scope, rows: items || [], loading: false, error: true });
-    };
-    void refreshUserWorkoutsNow(userId, true).then((result) => {
-      if (!active) return;
-      if (result.data) setState({ scope, rows: result.data, loading: false, error: false });
-      else fail(result.accessDenied);
-    }, () => fail());
-    const reconnect = () => setRetry((value) => value + 1);
-    window.addEventListener('online', reconnect);
-    return () => {
-      active = false;
-      unsubscribe();
-      window.removeEventListener('online', reconnect);
-    };
-  }, [scope, viewerId, userId, retry]);
+  const hasTarget = Boolean(viewerId && userId);
+  const { workouts: rows, loading, error, offline, retry } = useAssignedWorkoutList(viewerId, userId, true);
 
   const studentQuery = userId && role !== 'aluno' ? `?studentId=${encodeURIComponent(userId)}` : '';
   const workoutsHref = `/workouts${isPersonal ? studentQuery : ''}`;
@@ -104,18 +62,23 @@ function ArchivedWorkouts() {
           )}
         </section>
       )}
-      {isAdmin && !scope && <p className="card subtle">Selecione um cadastro para consultar os treinos arquivados.</p>}
+      {isAdmin && !hasTarget && <p className="card subtle">Selecione um cadastro para consultar os treinos arquivados.</p>}
       <div className={styles.content}>
-        {loading && !rows.length && <p className="subtle" role="status">Buscando treinos arquivados…</p>}
-        {error && (
+        {offline && (
+          <p className="subtle" role="status">
+            {rows.length ? 'Sem conexão. Mostrando os treinos disponíveis nesta aba.' : 'Conecte-se para atualizar os treinos arquivados.'}
+          </p>
+        )}
+        {loading && !offline && <p className="subtle" role="status">Buscando treinos arquivados…</p>}
+        {error && !offline && (
           <div role="status">
-            <p className="subtle">Não foi possível atualizar os treinos arquivados.</p>
-            <button type="button" className="button secondary" onClick={() => setRetry((value) => value + 1)}>
+            <p className="subtle">{error === 'access' ? 'Seu acesso aos treinos arquivados foi alterado.' : 'Não foi possível atualizar os treinos arquivados.'}</p>
+            <button type="button" className="button secondary" onClick={retry}>
               Tentar novamente
             </button>
           </div>
         )}
-        {scope && !loading && !error && !rows.length && (
+        {hasTarget && !loading && !error && !rows.length && (
           <div className={`card ${styles.empty}`}>
             <h2>Nenhum treino arquivado</h2>
             <Link className="button secondary" href={workoutsHref}>Ver treinos ativos</Link>

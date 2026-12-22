@@ -18,6 +18,7 @@ type Props = {
   loadingStudents: boolean;
   studentsError: string | null;
   loadingWorkouts: boolean;
+  workoutsOffline: boolean;
   workoutsError: string;
   onRetryWorkouts: () => void;
   feedbacks: FeedbackItem[];
@@ -71,6 +72,7 @@ export default function PersonalWorkoutsDashboard({
   loadingStudents,
   studentsError,
   loadingWorkouts,
+  workoutsOffline,
   workoutsError,
   onRetryWorkouts,
   feedbacks,
@@ -154,7 +156,12 @@ export default function PersonalWorkoutsDashboard({
                 <p>{selectedStudent ? `Plano ativo de ${firstName}` : 'Organize os treinos programados ao longo da semana.'}</p>
               </div>
             </div>
-            {selectedStudent && workoutsError && (
+            {selectedStudent && workoutsOffline && (
+              <p className="subtle" role="status">
+                {workouts.length ? 'Sem conexão. Mostrando a última lista disponível.' : 'Conecte-se para atualizar os treinos deste aluno.'}
+              </p>
+            )}
+            {selectedStudent && workoutsError && !workoutsOffline && (
               <div className="personal-workouts-week-empty" role="status">
                 <strong>{workoutsError}</strong>
                 {workouts.length > 0 && <span>Mostrando a última lista disponível.</span>}
@@ -172,7 +179,8 @@ export default function PersonalWorkoutsDashboard({
                   <strong>Não foi possível carregar os alunos</strong>
                   <span>Atualize a página para tentar novamente.</span>
                 </div>
-              ) : selectedStudent && loadingWorkouts ? (
+              ) : selectedStudent && loadingWorkouts && workoutsOffline ? null
+              : selectedStudent && loadingWorkouts ? (
                 <div className="personal-workouts-week-empty" role="status">
                   <strong>Carregando plano semanal</strong>
                   <span>Buscando os treinos de {firstName}.</span>

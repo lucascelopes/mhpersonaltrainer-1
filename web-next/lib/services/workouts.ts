@@ -686,7 +686,7 @@ export function listenToUserWorkouts(
   ownerUid: string,
   targetUid: string,
   archived: boolean,
-  onError: () => void,
+  onError: (accessDenied: boolean) => void,
 ) {
   return onSnapshot(
     collection(db, 'users', targetUid, 'createTreinos'),
@@ -699,8 +699,9 @@ export function listenToUserWorkouts(
     },
     (error) => {
       if (auth.currentUser?.uid !== ownerUid) return;
-      if (isWorkoutAccessDenied(error.code)) invalidateWorkoutLists(targetUid, true);
-      onError();
+      const accessDenied = isWorkoutAccessDenied(error.code);
+      if (accessDenied) invalidateWorkoutLists(targetUid, true);
+      onError(accessDenied);
     },
   );
 }
