@@ -472,6 +472,8 @@ Treinos, Treinos arquivados, Cárdio e Criar treino orientam o personal a compar
 
 A tela de indisponibilidade do perfil passou a repetir a consulta ao Firebase na própria página. No Chromium a 390 px, a interrupção do Firestore local durante a abertura preservou a rota e ocultou o painel até a verificação. O personal recuperou a sessão pelo botão e o administrador voltou automaticamente ao reconectar, ambos no mesmo documento do navegador. Quando a conta fictícia do aluno foi suspensa durante a interrupção, a reconexão mostrou somente o aviso de suspensão. Depois da reativação no Firebase local, o aluno voltou a Meus treinos na mesma página.
 
+Alunos cujo cadastro contém um código de personal sem vínculo confirmado podem consultar esse convite pelo Início ou por Vínculo com personal. Em Chromium a 390 px, a conta fictícia abriu o convite sem digitar o código e viu o nome do personal antes de confirmar. O teste também adicionou um treino ativo durante a sessão e conferiu que o atalho continuava disponível no cartão do personal. O vínculo só foi gravado no Firebase local depois da confirmação pelo aluno. O treino permaneceu no Início e o personal abriu a ficha pelo cadastro.
+
 O ambiente cobre autenticação por e-mail, Firestore e Storage. As Functions de lista e alteração de status foram validadas na etapa de reativação. OAuth, Stripe, gatilhos de produção e comunicação externa seguem sem validação.
 
 ### Como iniciar o ambiente local

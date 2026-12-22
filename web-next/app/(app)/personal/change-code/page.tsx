@@ -4,10 +4,12 @@ import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 import PersonalInviteCodeForm from '@/components/PersonalInviteCodeForm';
 import { useAuth } from '@/lib/auth';
+import { getPendingPersonalInviteHref } from '@/lib/services/personalInvite';
 
 export default function PersonalChangeCodePage() {
   const { role, user } = useAuth();
   const isPersonal = role === 'personal' || role === 'professor';
+  const pendingInviteHref = getPendingPersonalInviteHref(user);
 
   return (
     <PageShell title={isPersonal ? 'Código de convite' : 'Vínculo com personal'}
@@ -22,7 +24,11 @@ export default function PersonalChangeCodePage() {
         ) : role === 'aluno' ? (
           <>
             {user?.codigoPersonal && <p className="subtle">Código no seu cadastro: {user.codigoPersonal}.</p>}
-            <p>Consulte o convite para conferir o nome do personal antes de confirmar o vínculo.</p>
+            {pendingInviteHref ? (
+              <p><Link className="button secondary" href={pendingInviteHref}>Conferir código salvo</Link></p>
+            ) : null}
+            <p>{pendingInviteHref ? 'Se recebeu outro código, consulte o convite correspondente.'
+              : 'Consulte o convite para conferir o nome do personal antes de confirmar o vínculo.'}</p>
             <PersonalInviteCodeForm buttonClassName="button" />
           </>
         ) : <p>O vínculo por convite está disponível para contas de aluno.</p>}
