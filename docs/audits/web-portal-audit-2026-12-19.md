@@ -1,5 +1,12 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Verificação do portal e do Stripe em 24/12/2026
+
+- No navegador com contas fictícias e emuladores locais, o personal abriu a ficha pela lista e viu o treino recente a 390 px. O aluno abriu o treino atribuído a 390 px e a administração abriu a ficha a 1280 px.
+- No domínio oficial, 11 rotas e 61 arquivos JavaScript e CSS corresponderam à exportação conferida.
+- Os 12 testes das funções passaram. O Stripe foi simulado nos cinco testes de checkout e webhook, incluindo elegibilidade, retomada de sessão e confirmação de pagamento de fatura após evento assinado.
+- Os arquivos publicados de Assinatura e Planos referenciam a função createWebSubscriptionCheckout. O inventário de produção não inclui essa função. O webhook stripeWebhook aparece no Firebase, mas a conexão do Stripe solicitou nova autenticação, o que impediu conferir o cadastro e o histórico de entregas no Stripe. Nenhuma cobrança real foi feita.
+
 ## Publicação mais recente do portal oficial em 22/12/2026
 
 O [domínio oficial](https://mhpersonaltrainer.com.br) e o [canal de prévia](https://profissions-2746d--mh-revisao-web-3mgp8r01.web.app) foram verificados na versão `d03c306bb9e86cd0`, gerada a partir de `824df1c5ccb9106a207c66d811d21a43143827ee`. O Next.js gerou 110 páginas, e os dois endereços serviram 11 respostas HTML e 61 arquivos JavaScript e CSS idênticos à exportação. O pacote inclui a recuperação da ficha e dos treinos ao voltar para a aba. A criação de compromissos usa o fluxo compatível com o Firebase publicado. A confirmação com as contas dos prints continua pendente.
