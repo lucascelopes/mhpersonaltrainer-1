@@ -25,7 +25,8 @@ test('keeps legacy students in the invite, roster, reactivation and enrollment f
   const invited = ref('invited');
   const third = ref('third');
   const waiting = ref('waiting');
-  const refs = [personal, student, invited, third, waiting];
+  const suspendedPersonal = ref('suspended-personal');
+  const refs = [personal, student, invited, third, waiting, suspendedPersonal];
   const context = (profile) => ({ auth: { uid: profile.id } });
   const legacyStudent = {
     accountType: ' Aluno ',
@@ -37,7 +38,16 @@ test('keeps legacy students in the invite, roster, reactivation and enrollment f
 
   try {
     await Promise.all([
-      personal.set({ accountType: 'personal', display_name: 'Personal de teste', codigoPersonal: code, servicos: ['Acompanhamento'] }),
+      personal.set({
+        accountType: 'personal',
+        display_name: 'Personal de teste',
+        codigoPersonal: code,
+        servicos: [{ nome: 'Acompanhamento', campoPrivado: 'valor de teste' }],
+        email: 'qa-personal@example.test',
+        phone_number: '0000000000',
+        stripeAccountId: 'acct_qa_personal',
+      }),
+      suspendedPersonal.set({ accountType: 'personal', acessoSuspenso: true }),
       student.set({ ...legacyStudent, personalAccountId: personal.id, codigoPersonal: code, acessoSuspenso: true }),
       invited.set({ ...legacyStudent, display_name: 'Aluno convidado' }),
       third.set({ professorAccount: true, objetivoNoApp: 'Alongamento', codigoPersonal: code }),
@@ -80,10 +90,25 @@ test('keeps legacy students in the invite, roster, reactivation and enrollment f
     assert.equal(savedAppointment.alunoId, third.id);
     assert.equal(savedAppointment.personalId, personal.id);
 
+    await assert.rejects(
+      invites.listAgendaFitProfessionals.run({}, {}),
+      (error) => error.code === 'unauthenticated',
+    );
     const publicDirectory = await invites.listAgendaFitProfessionals.run({}, context(student));
-    const listing = publicDirectory.find(({ id }) => id === personal.id);
-    assert.equal(listing?.displayName, 'Personal de teste');
-    assert.ok(!Object.hasOwn(listing, 'peso') && !Object.hasOwn(listing, 'objetivoNoApp'));
+    const listings = new Map(publicDirectory.map((listing) => [listing.id, listing]));
+    assert.deepEqual(listings.get(personal.id), {
+      id: personal.id,
+      uid: personal.id,
+      displayName: 'Personal de teste',
+      photoUrl: '',
+      bio: '',
+      especializacao: '',
+      cidade: '',
+      estado: '',
+      servicos: [{ servicos: 'Acompanhamento' }],
+    });
+    assert.equal(listings.has(suspendedPersonal.id), false);
+    assert.equal(listings.has(student.id), false);
 
     const registrationEmail = 'qa-invite-' + suffix + '@example.test';
     await invites.registerStudentWithInvite.run({
