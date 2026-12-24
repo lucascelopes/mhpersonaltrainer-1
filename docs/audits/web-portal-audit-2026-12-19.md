@@ -3,6 +3,7 @@
 ## Verificação do portal e do Stripe em 24/12/2026
 
 - No navegador com contas fictícias e emuladores locais, o personal abriu a ficha pela lista e viu o treino recente a 390 px. O aluno abriu o treino atribuído a 390 px e a administração abriu a ficha a 1280 px.
+- No Chromium a 390 px, a ficha já aberta e os treinos recentes do personal permaneceram visíveis durante uma queda simulada de conexão. Com a rede restaurada e as duas abas reativadas, a ficha exibiu o novo nome e o Início exibiu o treino acrescentado no Firestore local. O teste usou contas fictícias e não confirmou a conta dos prints em produção.
 - No domínio oficial, 11 rotas e 61 arquivos JavaScript e CSS corresponderam à exportação conferida.
 - Os 12 testes das funções passaram. O Stripe foi simulado nos cinco testes de checkout e webhook, incluindo elegibilidade, retomada de sessão e confirmação de pagamento de fatura após evento assinado.
 - Os arquivos publicados de Assinatura e Planos referenciam a função createWebSubscriptionCheckout. O inventário de produção não inclui essa função. O webhook stripeWebhook aparece no Firebase, mas a conexão do Stripe solicitou nova autenticação, o que impediu conferir o cadastro e o histórico de entregas no Stripe. Nenhuma cobrança real foi feita.
