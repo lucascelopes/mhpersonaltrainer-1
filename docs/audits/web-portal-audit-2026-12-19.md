@@ -1,5 +1,19 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Situação atual em 24/12/2026
+
+| Frente | Confirmado | Falta verificar ou ativar |
+| --- | --- | --- |
+| Portal publicado | O domínio oficial serviu os mesmos arquivos da revisão em 11 rotas e 61 arquivos JavaScript e CSS. | A revisão continua no PR #2. |
+| Aluno | Na conta real do Edge, abriram o Início, Meus treinos, Avaliações, Agenda e Financeiro. | O envio de uma reserva e a operação em aparelho físico ficaram fora do teste. |
+| Personal | Com conta fictícia a 390 px, abriram a ficha e os treinos recentes. Os dados continuaram visíveis sem rede e atualizaram após a reconexão. | Repetir com a conta dos prints no portal oficial. |
+| Administração | Com conta fictícia no navegador a 1280 px, abriu a ficha de um aluno de teste. | Repetir com sessão administrativa no domínio oficial. |
+| Agenda | O formulário publicado abriu na sessão de aluno. No emulador, duas reservas para o mesmo horário geraram um só compromisso e a repetição devolveu o mesmo registro. | Publicar a função de reserva transacional e os dois índices da Agenda. |
+| MH Agenda Fit | A vitrine publicou a mensagem de erro de carregamento. A função testada localmente exige sessão e retorna somente os campos de vitrine. | Publicar a função de listagem e verificar a vitrine autenticada. |
+| Stripe | Passaram os testes simulados de checkout, confirmação de assinatura e cancelamento. A função usada pelo checkout do portal está ausente em produção. | Reconectar o Stripe, conferir preços e webhook, disponibilizar a função e repetir o fluxo em sandbox. |
+| Assistente | A função respondeu no emulador com provedor simulado. | A função web está ausente em produção. |
+| Android e iOS | A correção da versão exibida passou na checagem de tipos. | Verificar em aparelhos e distribuir uma versão nativa aprovada. |
+
 ## Verificação do portal e do Stripe em 24/12/2026
 
 - No navegador com contas fictícias e emuladores locais, o personal abriu a ficha pela lista e viu o treino recente a 390 px. O aluno abriu o treino atribuído a 390 px e a administração abriu a ficha a 1280 px.
@@ -8,7 +22,7 @@
 - Com a sessão real de aluno no Edge, o histórico de Avaliações exibiu os estados Não realizada, Concluída e Pendente. Uma avaliação personalizada marcada como Não realizada no histórico manteve o mesmo estado na ficha. A consulta foi somente de leitura.
 - Com a sessão real de aluno, a Agenda abriu sem erro e exibiu o formulário Solicitar horário com o seletor de data. Nenhum compromisso foi enviado. Na vitrine do MH Agenda Fit, a lista de profissionais exibiu “Não foi possível atualizar a lista de profissionais”. O cliente chama listAgendaFitProfessionals, que está ausente do inventário de funções de produção.
 - No Edge, uma sessão real já autenticada como aluno abriu o Início, exibiu treinos atribuídos em Meus treinos e consultou o Financeiro no domínio oficial. A sessão estava no desktop. A leitura não acionou cobrança nem alterou dados. A ficha com a conta de personal dos prints e a sessão real de administrador seguem pendentes.
-- Os 12 testes das funções passaram. O Stripe foi simulado nos cinco testes de checkout e webhook, incluindo elegibilidade, retomada de sessão e confirmação de pagamento de fatura após evento assinado.
+- Os 14 testes das funções passaram no Firebase local. Os seis testes com Stripe simulado cobriram elegibilidade, retomada de sessão, confirmação de fatura e assinatura após evento assinado e cancelamento da assinatura.
 - Os arquivos publicados de Assinatura e Planos referenciam a função createWebSubscriptionCheckout. O inventário de produção não inclui essa função. O webhook stripeWebhook aparece no Firebase, mas a conexão do Stripe solicitou nova autenticação, o que impediu conferir o cadastro e o histórico de entregas no Stripe. Nenhuma cobrança real foi feita.
 
 ## Publicação mais recente do portal oficial em 22/12/2026
