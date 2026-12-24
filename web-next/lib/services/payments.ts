@@ -9,6 +9,10 @@ const STRIPE_FUNCTIONS_BASE_URL =
   process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === 'demo-mhportal-qa'
     ? 'http://127.0.0.1:5001/demo-mhportal-qa/southamerica-east1'
     : process.env.NEXT_PUBLIC_STRIPE_FUNCTIONS_URL || process.env.EXPO_PUBLIC_STRIPE_FUNCTIONS_URL || '';
+const SUBSCRIPTION_FUNCTIONS_BASE_URL = STRIPE_FUNCTIONS_BASE_URL ||
+  (!API_BASE_URL && process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === 'profissions-2746d'
+    ? 'https://southamerica-east1-profissions-2746d.cloudfunctions.net'
+    : '');
 const STRIPE_SUBSCRIPTION_ENDPOINT =
   process.env.NEXT_PUBLIC_STRIPE_SUBSCRIPTION_ENDPOINT ||
   process.env.EXPO_PUBLIC_STRIPE_SUBSCRIPTION_ENDPOINT ||
@@ -38,8 +42,8 @@ const STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT =
   process.env.EXPO_PUBLIC_STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT ||
   'cancelSubscription';
 
-function buildStripeFunctionUrl(endpoint: string): string {
-  const base = STRIPE_FUNCTIONS_BASE_URL.replace(/\/+$/, '');
+function buildStripeFunctionUrl(endpoint: string, baseUrl = STRIPE_FUNCTIONS_BASE_URL): string {
+  const base = baseUrl.replace(/\/+$/, '');
   const path = endpoint.replace(/^\/+/, '');
   return `${base}/${path}`;
 }
@@ -239,14 +243,14 @@ export async function cancelSubscription(
   subscriptionId: string
 ): Promise<{ success: boolean; error: string | null; currentPeriodEnd?: number | string }> {
   try {
-    if (!STRIPE_FUNCTIONS_BASE_URL && !API_BASE_URL) {
+    if (!SUBSCRIPTION_FUNCTIONS_BASE_URL && !API_BASE_URL) {
       throw new Error('API URL not configured');
     }
-    if (!STRIPE_FUNCTIONS_BASE_URL && API_BASE_URL.includes('api.stripe.com')) {
+    if (!SUBSCRIPTION_FUNCTIONS_BASE_URL && API_BASE_URL.includes('api.stripe.com')) {
       throw new Error('Stripe functions URL not configured');
     }
-    const endpoint = STRIPE_FUNCTIONS_BASE_URL
-      ? buildStripeFunctionUrl(STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT)
+    const endpoint = SUBSCRIPTION_FUNCTIONS_BASE_URL
+      ? buildStripeFunctionUrl(STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT, SUBSCRIPTION_FUNCTIONS_BASE_URL)
       : `${API_BASE_URL}/api/payments/cancel-subscription`;
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -271,8 +275,8 @@ export async function cancelSubscription(
 
 export async function openBillingPortal(): Promise<string> {
   const token = await getFirebaseAuth().currentUser?.getIdToken();
-  if (!token || !STRIPE_FUNCTIONS_BASE_URL) throw new Error('Entre na conta para gerenciar a cobrança.');
-  const response = await fetch(buildStripeFunctionUrl(STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT), {
+  if (!token || !SUBSCRIPTION_FUNCTIONS_BASE_URL) throw new Error('Entre na conta para gerenciar a cobrança.');
+  const response = await fetch(buildStripeFunctionUrl(STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT, SUBSCRIPTION_FUNCTIONS_BASE_URL), {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ action: 'portal' }),
   });
@@ -289,17 +293,17 @@ export async function getSubscriptionStatus(
   userId: string
 ): Promise<{ data: any | null; error: string | null; retryable?: boolean }> {
   try {
-    if (!STRIPE_FUNCTIONS_BASE_URL && !API_BASE_URL) {
+    if (!SUBSCRIPTION_FUNCTIONS_BASE_URL && !API_BASE_URL) {
       throw new Error('A consulta de cobrança está indisponível.');
     }
-    if (!STRIPE_FUNCTIONS_BASE_URL && API_BASE_URL.includes('api.stripe.com')) {
+    if (!SUBSCRIPTION_FUNCTIONS_BASE_URL && API_BASE_URL.includes('api.stripe.com')) {
       throw new Error('A consulta de cobrança está indisponível.');
     }
 
-    if (STRIPE_FUNCTIONS_BASE_URL) {
+    if (SUBSCRIPTION_FUNCTIONS_BASE_URL) {
       const token = await getFirebaseAuth().currentUser?.getIdToken();
       if (!token) throw new Error('Entre na conta para consultar a assinatura.');
-      const response = await fetch(buildStripeFunctionUrl(STRIPE_SUBSCRIPTION_STATUS_ENDPOINT), {
+      const response = await fetch(buildStripeFunctionUrl(STRIPE_SUBSCRIPTION_STATUS_ENDPOINT, SUBSCRIPTION_FUNCTIONS_BASE_URL), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ userId }),
