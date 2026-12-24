@@ -1,8 +1,14 @@
+import type { UserRole } from '@/lib/types/user';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || process.env.EXPO_PUBLIC_API_URL || '';
 const STRIPE_PUBLISHABLE_KEY =
   process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '';
 const STRIPE_FUNCTIONS_BASE_URL =
-  process.env.NEXT_PUBLIC_STRIPE_FUNCTIONS_URL || process.env.EXPO_PUBLIC_STRIPE_FUNCTIONS_URL || '';
+  process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true' &&
+  process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === 'demo-mhportal-qa'
+    ? 'http://127.0.0.1:5001/demo-mhportal-qa/southamerica-east1'
+    : process.env.NEXT_PUBLIC_STRIPE_FUNCTIONS_URL || process.env.EXPO_PUBLIC_STRIPE_FUNCTIONS_URL || '';
 const STRIPE_SUBSCRIPTION_ENDPOINT =
   process.env.NEXT_PUBLIC_STRIPE_SUBSCRIPTION_ENDPOINT ||
   process.env.EXPO_PUBLIC_STRIPE_SUBSCRIPTION_ENDPOINT ||
@@ -31,22 +37,6 @@ const STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT =
   process.env.NEXT_PUBLIC_STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT ||
   process.env.EXPO_PUBLIC_STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT ||
   'cancelSubscription';
-const STRIPE_PAYMENT_LINK_MENSAL =
-  process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_MENSAL ||
-  process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_MENSAL ||
-  '';
-const STRIPE_PAYMENT_LINK_BIMESTRAL =
-  process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_BIMESTRAL ||
-  process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_BIMESTRAL ||
-  '';
-const STRIPE_PAYMENT_LINK_SEMESTRAL =
-  process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_SEMESTRAL ||
-  process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_SEMESTRAL ||
-  '';
-const STRIPE_PAYMENT_LINK_ANUAL =
-  process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK_ANUAL ||
-  process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_ANUAL ||
-  '';
 
 function buildStripeFunctionUrl(endpoint: string): string {
   const base = STRIPE_FUNCTIONS_BASE_URL.replace(/\/+$/, '');
@@ -247,7 +237,7 @@ export async function createSetupIntent(
 
 export async function cancelSubscription(
   subscriptionId: string
-): Promise<{ success: boolean; error: string | null }> {
+): Promise<{ success: boolean; error: string | null; currentPeriodEnd?: number | string }> {
   try {
     if (!STRIPE_FUNCTIONS_BASE_URL && !API_BASE_URL) {
       throw new Error('API URL not configured');
@@ -264,38 +254,46 @@ export async function cancelSubscription(
       body: JSON.stringify({ subscriptionId }),
     });
 
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.success !== true || data.cancelAtPeriodEnd !== true) {
       throw new Error(data.error || 'Não foi possível cancelar a assinatura.');
     }
 
-    return { success: true, error: null };
+    const period = data.currentPeriodEnd;
+    return {
+      success: true, error: null,
+      currentPeriodEnd: typeof period === 'number' || typeof period === 'string' ? period : undefined,
+    };
   } catch (error: any) {
     return { success: false, error: error.message };
   }
 }
 
-export async function openBillingPortal(subscriptionId: string): Promise<string> {
+export async function openBillingPortal(): Promise<string> {
   const token = await getFirebaseAuth().currentUser?.getIdToken();
   if (!token || !STRIPE_FUNCTIONS_BASE_URL) throw new Error('Entre na conta para gerenciar a cobrança.');
   const response = await fetch(buildStripeFunctionUrl(STRIPE_CANCEL_SUBSCRIPTION_ENDPOINT), {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ subscriptionId, action: 'portal' }),
+    body: JSON.stringify({ action: 'portal' }),
   });
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.url) throw new Error(data.error || 'Não foi possível abrir o portal.');
-  return data.url;
+  const url = new URL(data.url);
+  if (url.protocol !== 'https:' || url.hostname !== 'billing.stripe.com') {
+    throw new Error('O endereço de gerenciamento de cobrança está indisponível.');
+  }
+  return url.href;
 }
 
 export async function getSubscriptionStatus(
   userId: string
-): Promise<{ data: any | null; error: string | null }> {
+): Promise<{ data: any | null; error: string | null; retryable?: boolean }> {
   try {
     if (!STRIPE_FUNCTIONS_BASE_URL && !API_BASE_URL) {
-      throw new Error('API URL not configured');
+      throw new Error('A consulta de cobrança está indisponível.');
     }
     if (!STRIPE_FUNCTIONS_BASE_URL && API_BASE_URL.includes('api.stripe.com')) {
-      throw new Error('Stripe functions URL not configured');
+      throw new Error('A consulta de cobrança está indisponível.');
     }
 
     if (STRIPE_FUNCTIONS_BASE_URL) {
@@ -306,19 +304,29 @@ export async function getSubscriptionStatus(
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ userId }),
       });
-      if (!response.ok) throw new Error('Failed to get subscription status');
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return {
+        data: null, error: data.error || 'Não foi possível consultar a assinatura.',
+        retryable: response.status >= 500 || response.status === 429,
+      };
       return { data, error: null };
     }
 
     const response = await fetch(`${API_BASE_URL}/api/payments/subscription/${userId}`);
 
-    if (!response.ok) throw new Error('Failed to get subscription status');
+    if (!response.ok) return {
+      data: null, error: 'Não foi possível consultar a assinatura.',
+      retryable: response.status >= 500 || response.status === 429,
+    };
 
     const data = await response.json();
     return { data, error: null };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    const unreachable = error instanceof TypeError;
+    return {
+      data: null, error: unreachable ? 'Não foi possível conectar ao serviço de cobrança.' : error.message,
+      retryable: unreachable,
+    };
   }
 }
 
@@ -471,7 +479,6 @@ export const subscriptionPlans = [
     price: 30,
     interval: '/mes',
     priceId: 'price_1RjKmIP3w93hGHYvwnQ25m13',
-    paymentLink: STRIPE_PAYMENT_LINK_MENSAL,
     highlight: true,
     features: [
       'Acesso completo ao app',
@@ -488,7 +495,6 @@ export const subscriptionPlans = [
     price: 54,
     interval: '/bimestre',
     priceId: 'price_1RQ5T8P3w93hGHYvCfnTTdnp',
-    paymentLink: STRIPE_PAYMENT_LINK_BIMESTRAL,
     features: [
       'Acesso completo ao app',
       'Historico de treinos',
@@ -504,7 +510,6 @@ export const subscriptionPlans = [
     price: 150,
     interval: '/6 meses',
     priceId: 'price_1RQ5T8P3w93hGHYve8VegKff',
-    paymentLink: STRIPE_PAYMENT_LINK_SEMESTRAL,
     features: [
       'Acesso completo ao app',
       'Historico de treinos',
@@ -520,7 +525,6 @@ export const subscriptionPlans = [
     price: 300,
     interval: '/ano',
     priceId: 'price_1RQ5T8P3w93hGHYvld6PCdaY',
-    paymentLink: STRIPE_PAYMENT_LINK_ANUAL,
     features: [
       'Acesso completo ao app',
       'Historico de treinos',
@@ -531,6 +535,55 @@ export const subscriptionPlans = [
     ],
   },
 ];
+
+type SubscriptionOffer = Pick<
+  (typeof subscriptionPlans)[number],
+  'id' | 'name' | 'price' | 'interval' | 'features' | 'highlight'
+>;
+
+const studentOffer: SubscriptionOffer = {
+  id: 'aluno-mensal',
+  name: 'Assistente Premium',
+  price: 24.99,
+  interval: '/mês',
+  features: [
+    'Assistente de IA mesmo sem personal',
+    'Ajuda com treinos, ajustes e dúvidas',
+    'Uso ilimitado dos recursos de IA',
+  ],
+};
+
+export function getSubscriptionOffers(role: UserRole | null): SubscriptionOffer[] {
+  if (role === 'aluno') return [studentOffer];
+  if (role === 'personal' || role === 'professor') return subscriptionPlans;
+  return [];
+}
+
+let checkoutFunctions: ReturnType<typeof getFunctions> | undefined;
+
+export async function openSubscriptionCheckout(plan: string): Promise<string> {
+  const auth = getFirebaseAuth();
+  if (!auth.currentUser) throw new Error('Entre na conta para assinar.');
+  if (!checkoutFunctions) {
+    checkoutFunctions = getFunctions(auth.app, 'southamerica-east1');
+    if (process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true' &&
+        process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === 'demo-mhportal-qa') {
+      connectFunctionsEmulator(checkoutFunctions, '127.0.0.1', 5001);
+    }
+  }
+  const callable = httpsCallable<{ plan: string }, { url: string }>(checkoutFunctions, 'createWebSubscriptionCheckout');
+  try {
+    const { data } = await callable({ plan });
+    const url = new URL(data.url);
+    if (url.protocol === 'https:' && url.hostname === 'checkout.stripe.com') return url.href;
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && [
+      'functions/failed-precondition', 'functions/permission-denied', 'functions/unauthenticated',
+      'functions/invalid-argument',
+    ].includes(String(error.code))) throw error;
+  }
+  throw new Error('Não foi possível abrir o pagamento. Tente novamente ou fale com o suporte financeiro.');
+}
 
 export function formatCurrency(value: number, currency: string = 'BRL'): string {
   return new Intl.NumberFormat('pt-BR', {

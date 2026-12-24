@@ -1,15 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import UserScopePicker from '@/components/data/UserScopePicker';
-import { useUserScope } from '@/lib/firestoreHooks';
-import { fetchAppointments } from '@/lib/services/scheduling';
-import { fetchUserWorkouts } from '@/lib/services/workouts';
-import { fetchEvaluations, fetchEvaluationsForStudents, getEvaluationTypeLabel } from '@/lib/services/evaluations';
+import { firestoreHelpers, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
+import { APPOINTMENTS_COLLECTION, mapAppointment } from '@/lib/services/scheduling';
+import { refreshUserWorkoutsNow } from '@/lib/services/workouts';
+import { fetchEvaluations, getEvaluationTypeLabel } from '@/lib/services/evaluations';
 import { firestoreService, type Aluno } from '@/lib/services/firestoreService';
 import { useAuth } from '@/lib/auth';
-import { clearAgendaCache, getCachedAgenda, rememberAgenda } from '@/lib/agendaCache';
-import { getCachedPersonalStudents } from '@/lib/personalStudentsCache';
+import { getAgendaScope, getCachedAgenda, rememberAgenda } from '@/lib/agendaCache';
+import { getScheduleDateKey as getDateKey, parseScheduleDate, getScheduleDayTiming, scheduleTimeMinutes as getMinutes, scheduleMinuteLabel, SCHEDULE_SYNC_TIMEOUT_MS } from '@/lib/scheduleDate';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { Appointment, AppointmentStatus, AppointmentType } from '@/lib/types/scheduling';
@@ -52,6 +52,18 @@ type AgendaItem = Appointment & {
   source: AgendaSource;
   route?: string;
 };
+
+type AgendaExtras = {
+  scope: string;
+  items: AgendaItem[];
+  pendingLinks: number;
+  loading: boolean;
+  error: string;
+};
+
+const isAccessError = (error: unknown) =>
+  error != null && typeof error === 'object' && 'code' in error &&
+  (error.code === 'permission-denied' || error.code === 'unauthenticated');
 
 const mapEvaluationStatus = (status: string): AppointmentStatus => {
   const normalized = String(status || '').toLowerCase();
@@ -145,19 +157,6 @@ const sortAgendaItems = (items: AgendaItem[]) =>
     return (a.horaInicio || '').localeCompare(b.horaInicio || '');
   });
 
-const parseDateParam = (value?: string | null) => {
-  if (!value) return null;
-  const [year, month, day] = value.split('-').map((part) => Number(part));
-  if (!year || !month || !day) return null;
-  const parsed = new Date(year, month - 1, day);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
-
-const getDateKey = (date: Date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-    date.getDate()
-  ).padStart(2, '0')}`;
-
 const isSameDay = (a: Date, b: Date) =>
   a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
 
@@ -176,21 +175,12 @@ const getWeekStart = (date: Date) => {
   return start;
 };
 
-const getMinutes = (time: string) => {
-  const match = /^(\d{1,2}):(\d{2})/.exec(time.trim());
-  if (!match) return null;
-  const hour = Number(match[1]);
-  const minute = Number(match[2]);
-  return hour < 24 && minute < 60 ? hour * 60 + minute : null;
-};
-
 const HOUR_HEIGHT = 38;
+type TimedItem = { item: AgendaItem; start: number; end: number; label: string };
 
-const layoutDayEvents = (items: AgendaItem[]) => {
-  type Positioned = { item: AgendaItem; lane: number; lanes: number };
-  const sorted = [...items].sort(
-    (a, b) => (getMinutes(a.horaInicio || '') ?? 0) - (getMinutes(b.horaInicio || '') ?? 0)
-  );
+const layoutDayEvents = (items: TimedItem[]) => {
+  type Positioned = TimedItem & { lane: number; lanes: number };
+  const sorted = [...items].sort((a, b) => a.start - b.start);
   const result: Positioned[] = [];
   let group: Positioned[] = [];
   let laneEnds: number[] = [];
@@ -204,15 +194,14 @@ const layoutDayEvents = (items: AgendaItem[]) => {
     groupEnd = -1;
   };
 
-  sorted.forEach((item) => {
-    const start = getMinutes(item.horaInicio || '') ?? 0;
-    const end = Math.max(start + 30, getMinutes(item.horaFim || '') ?? start + 60);
+  sorted.forEach((event) => {
+    const { start, end } = event;
     if (group.length && start >= groupEnd) flush();
     let lane = laneEnds.findIndex((laneEnd) => laneEnd <= start);
     if (lane < 0) lane = laneEnds.length;
     laneEnds[lane] = end;
     groupEnd = Math.max(groupEnd, end);
-    group.push({ item, lane, lanes: 1 });
+    group.push({ ...event, lane, lanes: 1 });
   });
   if (group.length) flush();
   return result;
@@ -238,124 +227,156 @@ export default function SchedulePage() {
   const { userId } = useUserScope();
   const { user, role } = useAuth();
   const isStudent = role === 'aluno';
+  const isPersonal = role === 'personal' || role === 'professor';
+  const isAdmin = role === 'admin';
+  const canManage = isPersonal || isAdmin;
+  const personalCode = String(user?.codigoPersonal ?? '').trim();
+  const hasLinkedPersonal = Boolean(user?.personalAccountId || (personalCode && personalCode !== '0'));
   const searchParams = useSearchParams();
   const dateParam = searchParams.get('date');
-  const [agendaItems, setAgendaItems] = useState<AgendaItem[]>(() => user?.uid && role ? getCachedAgenda<AgendaItem>(user.uid, role) || [] : []);
+  const uid = user?.uid || '';
+  const scopedUserId = isPersonal ? uid : userId;
+  const agendaScope = getAgendaScope(role, scopedUserId);
+  const scopeKey = `${uid}:${agendaScope || ''}`;
+  const cached = useMemo(() => uid && agendaScope ? getCachedAgenda<AgendaItem>(uid, agendaScope) : null, [uid, agendaScope]);
+  const studentFilter = useMemo(() => scopedUserId
+    ? [firestoreHelpers.where('alunoId', '==', scopedUserId)] : [], [scopedUserId]);
+  const personalFilter = useMemo(() => scopedUserId
+    ? [firestoreHelpers.where('personalId', '==', scopedUserId)] : [], [scopedUserId]);
+  const studentAppointments = useCollectionData(
+    scopedUserId && !isPersonal ? [APPOINTMENTS_COLLECTION] : [], studentFilter,
+    { confirmationTimeoutMs: SCHEDULE_SYNC_TIMEOUT_MS },
+  );
+  const personalAppointments = useCollectionData(
+    scopedUserId && canManage ? [APPOINTMENTS_COLLECTION] : [], personalFilter,
+    { confirmationTimeoutMs: SCHEDULE_SYNC_TIMEOUT_MS },
+  );
+  const online = studentAppointments.online;
+  const appointmentsLoading = studentAppointments.loading || personalAppointments.loading;
+  const appointmentsError = studentAppointments.error || personalAppointments.error;
+  const appointmentsDenied = isAccessError(studentAppointments.error) || isAccessError(personalAppointments.error);
+  const appointmentsKnown = (isPersonal || studentAppointments.hasSnapshot) &&
+    (!canManage || personalAppointments.hasSnapshot);
+  const hasPendingAppointmentWrites = studentAppointments.pendingWrites || personalAppointments.pendingWrites;
+  const appointmentRows = useMemo(() => Array.from(new Map(
+    [...studentAppointments.data, ...personalAppointments.data].map((row) => [row.id, row]),
+  ).values()), [studentAppointments.data, personalAppointments.data]);
+  const cachedExtras = useMemo(() => (cached || []).filter((item) => item.source !== 'appointment'), [cached]);
+  const [extraSnapshot, setExtraSnapshot] = useState<AgendaExtras | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const extras = extraSnapshot?.scope === scopeKey ? extraSnapshot : null;
+  const extraItems = extras?.items ?? cachedExtras;
+  const pendingLinks = extras?.pendingLinks ?? 0;
+  const baseItems = useMemo<AgendaItem[]>(() => {
+    if (appointmentsDenied) return [];
+    if (!appointmentsKnown && cached) return cached.filter((item) => item.source === 'appointment');
+    return appointmentRows.map((row) => ({
+      ...mapAppointment(row.id, row),
+      source: 'appointment',
+      route: `/schedule/${encodeURIComponent(row.id)}`,
+    }));
+  }, [appointmentsDenied, appointmentsKnown, appointmentRows, cached]);
+  const agendaItems = useMemo(() => sortAgendaItems([...baseItems, ...extraItems]), [baseItems, extraItems]);
   const [selectedFilter, setSelectedFilter] = useState<AppointmentType | null>(null);
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const weekHeaderScrollRef = useRef<HTMLDivElement>(null);
+  const [selectedDate, setSelectedDate] = useState<Date>(() => parseScheduleDate(searchParams.get('date') || '') || new Date());
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>('week');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [loading, setLoading] = useState(() => !(user?.uid && role && getCachedAgenda<AgendaItem>(user.uid, role)));
-  const [hydrating, setHydrating] = useState(false);
-  const [error, setError] = useState('');
+  const loading = Boolean(scopedUserId && online && (appointmentsLoading || !extras || extras.loading));
+  const error = appointmentsDenied ? 'Sua conta não tem acesso a estes agendamentos.'
+    : appointmentsError ? 'Não foi possível atualizar os agendamentos.' : extras?.error;
+  const retry = () => {
+    studentAppointments.refresh();
+    personalAppointments.refresh();
+    setAttempt((value) => value + 1);
+  };
 
   useEffect(() => {
+    if (!scopedUserId || !online) return;
     let active = true;
+    setExtraSnapshot((current) => ({
+      scope: scopeKey,
+      items: current?.scope === scopeKey ? current.items : cachedExtras,
+      pendingLinks: current?.scope === scopeKey ? current.pendingLinks : 0,
+      loading: true,
+      error: '',
+    }));
+
+    const timeout = window.setTimeout(() => {
+      setExtraSnapshot((current) => current?.scope === scopeKey ? {
+        ...current,
+        loading: false,
+        error: 'Não foi possível atualizar todos os treinos e avaliações.',
+      } : current);
+    }, SCHEDULE_SYNC_TIMEOUT_MS);
+
     const load = async () => {
-      const errors: string[] = [];
-      const isPersonal = role === 'personal' || role === 'professor' || role === 'admin';
-      const scopedUserId = isPersonal ? user?.uid : userId;
-      if (!scopedUserId) {
-        setAgendaItems([]);
-        setLoading(false);
-        setHydrating(false);
-        return;
-      }
-      const cached = user?.uid && role ? getCachedAgenda<AgendaItem>(user.uid, role) : null;
-      setAgendaItems(cached || []);
-      setLoading(!cached);
-      setHydrating(true);
-      setError('');
-      const baseResult = await fetchAppointments(scopedUserId, isPersonal);
-      if (baseResult.error) errors.push(baseResult.error);
-      const baseItems: AgendaItem[] = (baseResult.data || []).map((appointment) => ({
-        ...appointment,
-        source: 'appointment',
-        route: `/schedule/${appointment.id}`,
-      }));
-
+      const students = isPersonal ? await firestoreService.getAlunosDoPersonal(scopedUserId, { throwOnError: true }) : [];
       if (!active) return;
-      if (!cached) {
-        setAgendaItems(baseItems);
-        setLoading(false);
-      }
-
-      let workoutItems: AgendaItem[] = [];
-      let evaluationItems: AgendaItem[] = [];
-
-      if (isPersonal) {
-        let students: Aluno[];
-        try {
-          students = await firestoreService.getAlunosDoPersonal(scopedUserId, { throwOnError: true });
-        } catch (error) {
-          if ((error as { code?: string })?.code === 'permission-denied') {
-            clearAgendaCache();
-            if (!active) return;
-            setAgendaItems([]);
-            setLoading(false);
-            setHydrating(false);
-            setError('Acesso à agenda negado.');
-            return;
-          }
-          errors.push(error instanceof Error ? error.message : 'Não foi possível atualizar os alunos.');
-          students = getCachedPersonalStudents(scopedUserId) || [];
-        }
-        const studentMap = new Map<string, Aluno>();
-        students.forEach((student) => studentMap.set(student.id, student));
-        const studentIds = students.map((student) => student.id);
-        const workoutResults = await Promise.all(
-          students.map(async (student) => ({
-            student,
-            result: await fetchUserWorkouts(student.id, false),
-          }))
-        );
-        workoutItems = workoutResults
-          .flatMap(({ student, result }) => {
-            if (result.error) errors.push(result.error);
-            return (result.data || [])
-              .map((workout) => buildWorkoutAppointment(workout, student, scopedUserId))
-              .filter(Boolean);
-          })
-          .filter(Boolean) as AgendaItem[];
-
-        const evaluationsResult = await fetchEvaluationsForStudents(studentIds);
-        if (evaluationsResult.error) errors.push(evaluationsResult.error);
-        evaluationItems = (evaluationsResult.data || []).map((evaluation) =>
-          buildEvaluationAppointment(
-            evaluation,
-            studentMap.get(evaluation.userId) || null,
-            scopedUserId
-          )
-        );
-      } else {
-        const [workoutsResult, evaluationsResult] = await Promise.all([
-          fetchUserWorkouts(scopedUserId, false),
-          fetchEvaluations(scopedUserId),
+      const linkedStudents = students.filter((student) => student.vinculoDireto !== false);
+      const candidates = isPersonal
+        ? linkedStudents.map((student) => ({ id: student.id, student }))
+        : [{ id: scopedUserId, student: null }];
+      const results = await Promise.all(candidates.map(async ({ id, student }) => {
+        const [workouts, evaluations] = await Promise.all([
+          refreshUserWorkoutsNow(id),
+          fetchEvaluations(id, undefined, { fromServer: true }),
         ]);
-        if (workoutsResult.error) errors.push(workoutsResult.error);
-        if (evaluationsResult.error) errors.push(evaluationsResult.error);
-        workoutItems = (workoutsResult.data || [])
-          .map((workout) => buildWorkoutAppointment(workout, null, scopedUserId))
-          .filter(Boolean) as AgendaItem[];
-        evaluationItems = (evaluationsResult.data || []).map((evaluation) =>
-          buildEvaluationAppointment(evaluation, null, scopedUserId)
-        );
-      }
-
+        return { id, student, workouts, evaluations };
+      }));
       if (!active) return;
-      const merged = sortAgendaItems([...baseItems, ...workoutItems, ...evaluationItems]);
-      if (!cached || !errors.length) setAgendaItems(merged);
-      if (user?.uid && role && !errors.length) rememberAgenda(user.uid, role, merged);
-      setError(errors.join(' | '));
-      setHydrating(false);
+
+      setExtraSnapshot((current) => {
+        const previous = current?.scope === scopeKey ? current.items : cachedExtras;
+        const items = results.flatMap(({ id, student, workouts, evaluations }) => {
+          const prior = previous.filter((item) => item.alunoId === id);
+          const workoutItems = workouts.data
+            ? workouts.data.flatMap((workout) => buildWorkoutAppointment(workout, student, scopedUserId) ?? [])
+            : workouts.accessDenied ? [] : prior.filter((item) => item.source === 'workout');
+          const evaluationItems = evaluations.data
+            ? evaluations.data.map((evaluation) => buildEvaluationAppointment(evaluation, student, scopedUserId))
+            : isAccessError(evaluations) ? [] : prior.filter((item) => item.source === 'evaluation');
+          return [...workoutItems, ...evaluationItems];
+        });
+        const hasError = results.some(({ workouts, evaluations }) => workouts.error || evaluations.error);
+        return {
+          scope: scopeKey,
+          items,
+          pendingLinks: students.length - linkedStudents.length,
+          loading: false,
+          error: hasError ? 'Não foi possível atualizar todos os treinos e avaliações.' : '',
+        };
+      });
     };
-    load();
+
+    void load().catch((failure) => {
+      if (!active) return;
+      const denied = isAccessError(failure);
+      setExtraSnapshot((current) => ({
+        scope: scopeKey,
+        items: denied ? [] : current?.scope === scopeKey ? current.items : cachedExtras,
+        pendingLinks: current?.scope === scopeKey ? current.pendingLinks : 0,
+        loading: false,
+        error: 'Não foi possível consultar os treinos e avaliações da agenda.',
+      }));
+    }).finally(() => window.clearTimeout(timeout));
     return () => {
       active = false;
+      window.clearTimeout(timeout);
     };
-  }, [role, user?.uid, userId]);
+  }, [cachedExtras, isPersonal, scopedUserId, scopeKey, online, attempt]);
+
+  useEffect(() => {
+    if (!uid || !agendaScope || !online || hasPendingAppointmentWrites) return;
+    if (appointmentsDenied) {
+      const supplement = extras?.items ?? cachedExtras;
+      rememberAgenda(uid, agendaScope, supplement);
+      return;
+    }
+    if (!appointmentsKnown || appointmentsError) return;
+    rememberAgenda(uid, agendaScope, [...baseItems, ...extraItems]);
+  }, [uid, agendaScope, online, hasPendingAppointmentWrites, appointmentsDenied, appointmentsKnown,
+    appointmentsError, baseItems, extraItems, extras, cachedExtras]);
 
   useEffect(() => {
     if (viewMode === 'month') {
@@ -364,31 +385,17 @@ export default function SchedulePage() {
   }, [selectedDate, viewMode]);
 
   useEffect(() => {
-    const paramDate = parseDateParam(dateParam);
+    const paramDate = parseScheduleDate(dateParam || '');
     if (!paramDate) return;
     setSelectedDate(paramDate);
   }, [dateParam]);
 
-  const appointmentCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    agendaItems.forEach((item) => {
-      if (!item?.data) return;
-      const key = getDateKey(item.data);
-      counts[key] = (counts[key] || 0) + 1;
-    });
-    return counts;
-  }, [agendaItems]);
-
-  const filteredAppointments = useMemo(() => {
-    const key = getDateKey(selectedDate);
-    const items = agendaItems.filter((item) => {
-      if (!item?.data) return false;
-      if (getDateKey(item.data) !== key) return false;
-      if (selectedFilter && item.tipo !== selectedFilter) return false;
-      return true;
-    });
-    return sortAgendaItems(items);
-  }, [agendaItems, selectedDate, selectedFilter]);
+  const filteredAppointments = useMemo(() => agendaItems.flatMap((item) => {
+    if (selectedFilter && item.tipo !== selectedFilter) return [];
+    const timing = getScheduleDayTiming(item, selectedDate);
+    return timing ? [{ item, timing }] : [];
+  }).sort((left, right) => (left.timing.from ?? 1440) - (right.timing.from ?? 1440)),
+  [agendaItems, selectedDate, selectedFilter]);
 
   const weekDays = useMemo(() => {
     const start = getWeekStart(selectedDate);
@@ -402,44 +409,31 @@ export default function SchedulePage() {
   const weekStart = weekDays[0];
   const weekEnd = weekDays[6];
 
-  useEffect(() => {
-    if (viewMode !== 'week') return;
-    const container = weekHeaderScrollRef.current;
-    const selected = container?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
-    if (!container || !selected) return;
-    const containerRect = container.getBoundingClientRect();
-    const selectedRect = selected.getBoundingClientRect();
-    if (selectedRect.left < containerRect.left) {
-      container.scrollLeft += selectedRect.left - containerRect.left;
-    } else if (selectedRect.right > containerRect.right) {
-      container.scrollLeft += selectedRect.right - containerRect.right;
-    }
-  }, [selectedDate, viewMode]);
-  const weekItems = useMemo(() => {
-    const startKey = getDateKey(weekStart);
-    const endKey = getDateKey(weekEnd);
-    return agendaItems.filter((item) => {
-      const key = getDateKey(item.data);
-      return key >= startKey && key <= endKey;
-    });
-  }, [agendaItems, weekStart, weekEnd]);
+  const weekItems = useMemo(() => agendaItems.filter((item) =>
+    weekDays.some((day) => getScheduleDayTiming(item, day)),
+  ), [agendaItems, weekDays]);
+  const columns = useMemo(() => weekDays.map((day) => weekItems.flatMap((item): TimedItem[] => {
+    if (selectedFilter && item.tipo !== selectedFilter) return [];
+    const timing = getScheduleDayTiming(item, day);
+    if (!timing || timing.from === null) return [];
+    const start = timing.from;
+    const end = Math.min(1440, Math.max(start + 30, timing.to ?? start + 60));
+    const label = timing.to === null
+      ? scheduleMinuteLabel(start) : `${scheduleMinuteLabel(start)} – ${scheduleMinuteLabel(timing.to)}`;
+    return [{ item, start, end, label }];
+  })), [weekDays, weekItems, selectedFilter]);
+  const firstHour = columns.reduce((min, column) =>
+    column.reduce((hour, item) => Math.min(hour, Math.floor(item.start / 60)), min), 7);
+  const lastHour = columns.reduce((max, column) =>
+    column.reduce((hour, item) => Math.max(hour, Math.ceil(item.end / 60)), max), 21);
+  const hours = Array.from({ length: lastHour - firstHour }, (_, index) => firstHour + index);
 
-  const timedWeekItems = useMemo(
-    () => weekItems.filter((item) =>
-      getMinutes(item.horaInicio || '') !== null && (!selectedFilter || item.tipo === selectedFilter)
-    ),
-    [weekItems, selectedFilter]
-  );
-  const unscheduledDayItems = filteredAppointments.filter(
-    (item) => getMinutes(item.horaInicio || '') === null
-  );
-  const nextAppointment = filteredAppointments.find((item) => {
-    const minutes = getMinutes(item.horaInicio || '');
-    if (minutes === null) return false;
-    if (!isSameDay(selectedDate, new Date())) return true;
+  const hasItemsWithoutTime = filteredAppointments.some(({ timing }) => timing.from === null);
+  const nextAppointment = filteredAppointments.find(({ item, timing }) => {
+    if ((item.status !== 'agendado' && item.status !== 'confirmado') || timing.startsEarlier || timing.from === null) return false;
     const now = new Date();
-    return minutes >= now.getHours() * 60 + now.getMinutes();
-  });
+    return !isSameDay(selectedDate, now) || timing.from >= now.getHours() * 60 + now.getMinutes();
+  })?.item;
   const weekCount = (type: AppointmentType) => weekItems.filter((item) => item.tipo === type).length;
   const weekRange = `${formatShortDate(weekStart)} – ${formatShortDate(weekEnd)} ${weekEnd.getFullYear()}`;
   const selectedWeekday = selectedDate.toLocaleDateString('pt-BR', { weekday: 'long' });
@@ -458,29 +452,9 @@ export default function SchedulePage() {
     return 'Em ' + hours + ' h' + (remainder ? ' e ' + remainder + ' min' : '');
   })();
 
-  const getDayCount = (date: Date) => {
-    const key = getDateKey(date);
-    return appointmentCounts[key] || 0;
-  };
-
-  const getMonthDays = (date: Date) => {
-    const year = date.getFullYear();
-    const month = date.getMonth();
-    const firstDay = new Date(year, month, 1);
-    const lastDay = new Date(year, month + 1, 0);
-    const days: (Date | null)[] = [];
-
-    const startPadding = firstDay.getDay();
-    for (let i = 0; i < startPadding; i += 1) {
-      days.push(null);
-    }
-
-    for (let day = 1; day <= lastDay.getDate(); day += 1) {
-      days.push(new Date(year, month, day));
-    }
-
-    return days;
-  };
+  const getDayCount = (day: Date) => agendaItems.filter((item) => getScheduleDayTiming(item, day)).length;
+  const monthDays = Array.from({ length: new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0).getDate() },
+    (_, index) => new Date(currentMonth.getFullYear(), currentMonth.getMonth(), index + 1));
 
   const handlePreviousMonth = () => {
     const next = new Date(currentMonth);
@@ -515,7 +489,7 @@ export default function SchedulePage() {
       {Array.from({ length: (new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1).getDay() + 6) % 7 }, (_, index) => (
         <span key={`blank-${index}`} className={styles.monthBlank} />
       ))}
-      {getMonthDays(currentMonth).filter((day): day is Date => day !== null).map((day) => (
+      {monthDays.map((day) => (
         <button
           key={getDateKey(day)}
           type="button"
@@ -534,36 +508,34 @@ export default function SchedulePage() {
     <section aria-label={isStudent ? 'Minha agenda' : 'Agenda'}>
       <div className={styles.page}>
         <div className={styles.scope}><UserScopePicker /></div>
+        {isAdmin && !scopedUserId && <p className={styles.message}>Selecione um aluno ou personal para consultar a agenda.</p>}
         <header className={styles.overview}>
           <div className={styles.intro}>
-            <h2>{isStudent ? 'Minha agenda' : 'Agenda'}</h2>
-            <p>{isStudent ? 'Acompanhe seus treinos, avaliações e horários combinados com seu personal.' : 'Organize seus compromissos, otimize seu tempo e continue fazendo a diferença na vida dos seus alunos.'}</p>
-          </div>
-          <div className={styles.headStats} aria-label="Resumo da semana">
-            <div><strong>{weekItems.length}</strong><span>COMPROMISSOS</span><small>nesta semana</small></div>
-            <div><strong>{weekCount('treino')}</strong><span>TREINOS</span><small>{isStudent ? 'na sua rotina' : 'com alunos'}</small></div>
-            <div><strong>{weekCount('avaliacao')}</strong><span>AVALIAÇÕES</span><small>nesta semana</small></div>
+            <h1>{isStudent ? 'Minha agenda' : 'Agenda'}</h1>
           </div>
           <div className={styles.headActions}>
             <button className={styles.periodButton} type="button" onClick={() => setViewMode(viewMode === 'week' ? 'month' : 'week')} aria-label={viewMode === 'week' ? 'Ver mês' : 'Ver semana'}>
               <CalendarBlank size={22} />
               <span><strong>{viewMode === 'week' ? 'Semana' : 'Mês'}</strong><small>{viewMode === 'week' ? weekRange : formatMonthYear(currentMonth)}</small></span>
             </button>
-            {!isStudent && <Link href="/schedule/create" className={styles.createButton}>Novo compromisso <Plus size={19} weight="bold" /></Link>}
+            {(canManage || (isStudent && hasLinkedPersonal)) && (
+              <Link href={`/schedule/create?date=${getDateKey(selectedDate)}`} className={styles.createButton}>
+                {isStudent ? 'Solicitar horário' : 'Novo compromisso'} <Plus size={19} weight="bold" aria-hidden="true" />
+              </Link>
+            )}
           </div>
         </header>
         <div className={styles.mainGrid}>
           <section className={styles.calendarCard} aria-label="Calendário de compromissos">
             <div className={styles.calendarToolbar}>
               <div className={styles.calendarTitle}>
-                <button type="button" className={styles.iconButton} onClick={viewMode === 'month' ? handlePreviousMonth : handlePreviousWeek} aria-label={viewMode === 'month' ? 'Mês anterior' : 'Semana anterior'}><CaretLeft size={19} /></button>
                 <strong>{viewMode === 'month' ? formatMonthYear(currentMonth) : formatShortDate(weekStart) + ' – ' + formatShortDate(weekEnd) + ' ' + weekEnd.getFullYear()}</strong>
               </div>
               <div className={styles.calendarActions}>
                 <button type="button" className={styles.filterButton} onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen} aria-controls="agenda-filters"><FunnelSimple size={16} /> <span>{selectedFilter ? TYPE_LABELS[selectedFilter] : 'Filtrar'}</span></button>
                 <button type="button" className={styles.todayButton} onClick={() => { setSelectedDate(new Date()); setCurrentMonth(new Date()); }}>Hoje</button>
-                <button type="button" className={styles.iconButton} onClick={viewMode === 'month' ? handlePreviousMonth : handlePreviousWeek} aria-label="Anterior"><CaretLeft size={17} /></button>
-                <button type="button" className={styles.iconButton} onClick={viewMode === 'month' ? handleNextMonth : handleNextWeek} aria-label="Próximo"><CaretRight size={17} /></button>
+                <button type="button" className={styles.iconButton} onClick={viewMode === 'month' ? handlePreviousMonth : handlePreviousWeek} aria-label={viewMode === 'month' ? 'Mês anterior' : 'Semana anterior'}><CaretLeft size={17} /></button>
+                <button type="button" className={styles.iconButton} onClick={viewMode === 'month' ? handleNextMonth : handleNextWeek} aria-label={viewMode === 'month' ? 'Próximo mês' : 'Próxima semana'}><CaretRight size={17} /></button>
               </div>
             </div>
             {filtersOpen && <div id="agenda-filters" className={styles.filters} aria-label="Filtrar compromissos">
@@ -573,31 +545,28 @@ export default function SchedulePage() {
             </div>}
             {viewMode === 'month' ? renderMonth() : (
               <div className={styles.weekScroll}>
-                <div className={styles.weekHeaderScroll} ref={weekHeaderScrollRef}>
+                <div className={styles.weekHeaderScroll}>
                   <div className={styles.weekHeader}>
                     <span aria-hidden="true" />
                     {weekDays.map((day) => (
-                      <button key={getDateKey(day)} type="button" className={[styles.dayHeader, isSameDay(day, selectedDate) ? styles.selectedDay : ''].join(' ')} onClick={() => setSelectedDate(day)} aria-pressed={isSameDay(day, selectedDate)}>
+                      <button key={getDateKey(day)} type="button" className={[styles.dayHeader, isSameDay(day, selectedDate) ? styles.selectedDay : ''].join(' ')} onClick={() => setSelectedDate(day)} aria-label={formatSelectedDate(day)} aria-pressed={isSameDay(day, selectedDate)}>
                         <strong>{DAY_LABELS[day.getDay()]}</strong><span>{day.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</span>
                       </button>
                     ))}
                   </div>
                 </div>
                 <div className={styles.weekBody}>
-                  <div className={styles.timeGutter}>{Array.from({ length: 14 }, (_, hour) => <span key={hour}>{String(hour + 7).padStart(2, '0')}:00</span>)}</div>
-                  {weekDays.map((day) => (
+                  <div className={styles.timeGutter}>{hours.map((hour) => <span key={hour}>{scheduleMinuteLabel(hour * 60)}</span>)}</div>
+                  {weekDays.map((day, index) => (
                     <div key={getDateKey(day)} className={[styles.dayColumn, isSameDay(day, selectedDate) ? styles.selectedColumn : ''].join(' ')}>
-                      {Array.from({ length: 14 }, (_, hour) => <span key={hour} className={styles.hourCell} />)}
-                      {layoutDayEvents(timedWeekItems.filter((item) => isSameDay(item.data, day))).map(({ item, lane, lanes }) => {
-                        const start = getMinutes(item.horaInicio || '') ?? 420;
-                        const end = getMinutes(item.horaFim || '') ?? start + 60;
-                        if (start >= 1260 || end <= 420) return null;
-                        const top = Math.max(0, (start - 420) / 60 * HOUR_HEIGHT);
-                        const height = Math.max(30, (Math.min(1260, Math.max(start + 30, end)) - Math.max(420, start)) / 60 * HOUR_HEIGHT - 3);
+                      {hours.map((hour) => <span key={hour} className={styles.hourCell} />)}
+                      {layoutDayEvents(columns[index]).map(({ item, start, end, label, lane, lanes }) => {
+                        const top = (start - firstHour * 60) / 60 * HOUR_HEIGHT;
+                        const height = Math.min((lastHour * 60 - start) / 60 * HOUR_HEIGHT, Math.max(30, (end - start) / 60 * HOUR_HEIGHT - 3));
                         return (
-                          <Link key={item.id} href={item.route || '/schedule/' + item.id} className={[styles.event, getItemTone(item.tipo)].join(' ')} style={{ top, height, left: 'calc(' + (lane / lanes * 100) + '% + 3px)', right: 'calc(' + ((lanes - lane - 1) / lanes * 100) + '% + 3px)' }} title={item.horaInicio + ' ' + getItemContext(item, isStudent)}>
-                            <small>{item.horaInicio}{item.horaFim ? ' – ' + item.horaFim : ''}</small>
-                            <strong>{TYPE_LABELS[item.tipo] || item.tipo}</strong>
+                          <Link key={item.id} href={item.route || '/schedule/' + item.id} className={[styles.event, getItemTone(item.tipo)].join(' ')} style={{ top, height, left: 'calc(' + (lane / lanes * 100) + '% + 3px)', right: 'calc(' + ((lanes - lane - 1) / lanes * 100) + '% + 3px)' }} title={label + ' ' + getItemContext(item, isStudent)}>
+                            <small>{label}</small>
+                            <strong>{item.servico || TYPE_LABELS[item.tipo] || item.tipo}</strong>
                             <span>{getItemContext(item, isStudent)}</span>
                           </Link>
                         );
@@ -618,26 +587,54 @@ export default function SchedulePage() {
                 {nextRelativeLabel && <em className={styles.nextRelative}>{nextRelativeLabel}</em>}
                 <small>{TYPE_LABELS[nextAppointment.tipo]}</small>
               </Link>
-            ) : <div className={styles.nextEmpty}><Clock size={20} /><span>Nenhum próximo horário marcado neste dia.</span></div>}
-            <div className={styles.agendaHeading}><h4>Agenda do dia</h4><span>{filteredAppointments.length} compromisso{filteredAppointments.length === 1 ? '' : 's'}</span></div>
-            {loading && <p className={styles.message}>Carregando agenda...</p>}
-            {!loading && hydrating && <p className={styles.message}>Atualizando compromissos...</p>}
-            {error && <p className={styles.error} role="alert">{error}</p>}
-            {!loading && !hydrating && filteredAppointments.length === 0 && <p className={styles.message}>{isStudent ? 'Sem compromissos para esta data. Seus próximos treinos e avaliações aparecerão aqui.' : 'Nenhum compromisso nesta data. Escolha outro dia ou crie um novo compromisso.'}</p>}
-            {!loading && filteredAppointments.length > 0 && (
+            ) : !loading && online && !error && scopedUserId ? <div className={styles.nextEmpty}><Clock size={20} /><span>Nenhum próximo horário marcado neste dia.</span></div> : null}
+            <div className={styles.agendaHeading}>
+              <h4>Agenda do dia</h4>
+              {(filteredAppointments.length > 0 || (scopedUserId && online && !loading && !error)) && (
+                <span>{filteredAppointments.length} compromisso{filteredAppointments.length === 1 ? '' : 's'}</span>
+              )}
+            </div>
+            {scopedUserId && !online && (
+              <p className={styles.message} role="status">
+                {agendaItems.length ? 'Sem conexão. Exibindo a última agenda disponível.' : 'Reconecte-se para consultar a agenda.'}
+              </p>
+            )}
+            {loading && !cached && filteredAppointments.length === 0 && !error && (
+              <p className={styles.message} role="status">Consultando a agenda…</p>
+            )}
+            {scopedUserId && online && error && (
+              <div className={styles.syncNotice}>
+                <p className={styles.error} role="alert">{error}</p>
+                {!appointmentsDenied && <button type="button" className="button secondary sm" onClick={retry}>Atualizar agenda</button>}
+              </div>
+            )}
+            {pendingLinks > 0 && (
+              <p className={styles.message}>
+                {pendingLinks === 1
+                  ? 'Um cadastro com vínculo antigo precisa confirmar o vínculo para aparecer nesta agenda.'
+                  : `${pendingLinks} cadastros com vínculos antigos precisam confirmar o vínculo para aparecer nesta agenda.`}
+              </p>
+            )}
+            {scopedUserId && online && !loading && !error && filteredAppointments.length === 0 && <p className={styles.message}>Nenhum compromisso encontrado neste dia.</p>}
+            {filteredAppointments.length > 0 && (
               <div className={styles.dayList}>
-                {filteredAppointments.map((item) => (
+                {filteredAppointments.map(({ item, timing }) => (
                   <Link key={item.id} href={item.route || '/schedule/' + item.id} className={styles.dayItem}>
                     <span className={[styles.dayDot, getItemTone(item.tipo)].join(' ')} />
-                    <span className={styles.dayTime}>{item.horaInicio || '—'}</span>
-                    <span className={styles.dayItemCopy}><strong>{TYPE_LABELS[item.tipo] || item.tipo}</strong><small>{getItemContext(item, isStudent) || STATUS_LABELS[item.status]}</small></span>
+                    <span className={styles.dayTime}>{timing.startsEarlier ? 'Até ' + scheduleMinuteLabel(timing.to ?? 0) : item.horaInicio || '—'}</span>
+                    <span className={styles.dayItemCopy}>
+                      <strong>{item.servico || TYPE_LABELS[item.tipo] || item.tipo}</strong>
+                      {timing.endsLater && <small>Continua no dia seguinte</small>}
+                      {timing.startsEarlier && <small>Começou no dia anterior</small>}
+                      <small>{item.requestedByStudent && item.status === 'agendado' ? 'Aguardando confirmação'
+                        : getItemContext(item, isStudent) === TYPE_LABELS[item.tipo] ? STATUS_LABELS[item.status] : getItemContext(item, isStudent)}</small>
+                    </span>
                     <CaretRight size={17} />
                   </Link>
                 ))}
               </div>
             )}
-            {unscheduledDayItems.length > 0 && <p className={styles.unscheduledNote}>“—” indica item sem horário definido.</p>}
-            <div className={styles.panelHint}><TrendUp size={21} /><div><strong>Lembrete do dia</strong><p>{filteredAppointments.length ? (isStudent ? 'Confira o horário e deixe tudo pronto para o próximo encontro.' : 'Confira os horários e prepare os próximos atendimentos dos seus alunos.') : (isStudent ? 'Quando seu personal marcar um horário, ele aparecerá aqui.' : 'Selecione outro dia da semana para conferir os próximos atendimentos.')}</p></div></div>
+            {hasItemsWithoutTime && <p className={styles.unscheduledNote}>“—” indica item sem horário definido.</p>}
           </aside>
         </div>
         <section className={styles.weekSummary} aria-label="Resumo da semana">

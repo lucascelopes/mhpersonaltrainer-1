@@ -1,5 +1,420 @@
 {
-  "indexes": [],
-  "fieldOverrides": []
+  "indexes": [
+    {
+      "collectionGroup": "academyCheckins",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "academyCode", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "academyCheckins",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "academyId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "agendamento_mh_agendamento",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "alunoId", "order": "ASCENDING" },
+        { "fieldPath": "data", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "agendamento_mh_agendamento",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "personalId", "order": "ASCENDING" },
+        { "fieldPath": "data", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "codigoDoPersonal", "order": "ASCENDING" },
+        { "fieldPath": "arquivos", "order": "ASCENDING" },
+        { "fieldPath": "terminaEmDaRotina", "order": "ASCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "codigoDoPersonal", "order": "ASCENDING" },
+        { "fieldPath": "arquivos", "order": "ASCENDING" },
+        { "fieldPath": "terminarEmDaRotina", "order": "ASCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "codigoDoPersonal", "order": "ASCENDING" },
+        { "fieldPath": "terminaEmDaRotina", "order": "ASCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "codigoDoPersonal", "order": "ASCENDING" },
+        { "fieldPath": "terminaEmDaRotina", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "uid", "order": "ASCENDING" },
+        { "fieldPath": "terminaEmDaRotina", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "arquivos", "order": "ASCENDING" },
+        { "fieldPath": "diaDoTreino", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "arquivos", "order": "ASCENDING" },
+        { "fieldPath": "nomeDoTreino", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "arquivos", "order": "ASCENDING" },
+        { "fieldPath": "terminaEmDaRotina", "order": "ASCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "codigoDoPersonal", "order": "ASCENDING" },
+        { "fieldPath": "terminaEmDaRotina", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "terminou", "order": "ASCENDING" },
+        { "fieldPath": "nomeDoTreino", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "terminou", "order": "ASCENDING" },
+        { "fieldPath": "terminaEmDaRotina", "order": "ASCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "feedback",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "codigoDoPersonal", "order": "ASCENDING" },
+        { "fieldPath": "horaDeTermino", "order": "ASCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "feedback",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "codigoDoPersonal", "order": "ASCENDING" },
+        { "fieldPath": "terminaEmDaRotina", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "notificacao",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "para", "order": "ASCENDING" },
+        { "fieldPath": "data", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "notificacao",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "para", "order": "ASCENDING" },
+        { "fieldPath": "paraTodos", "order": "ASCENDING" },
+        { "fieldPath": "data", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "notificacao",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "paraTodos", "order": "ASCENDING" },
+        { "fieldPath": "data", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "seriesRepeticoes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "treino", "order": "ASCENDING" },
+        { "fieldPath": "uidTreinos", "order": "ASCENDING" },
+        { "fieldPath": "treinos", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "seriesRepeticoes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "uidTreinos", "order": "ASCENDING" },
+        { "fieldPath": "protocolo", "order": "ASCENDING" },
+        { "fieldPath": "treinos", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "seriesRepeticoes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "uidTreinos", "order": "ASCENDING" },
+        { "fieldPath": "treinos", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "seriesRepeticoes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "uidTreinos", "order": "ASCENDING" },
+        { "fieldPath": "treinos", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "ordem", "order": "ASCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "seriesRepeticoes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "uidTreinos", "order": "ASCENDING" },
+        { "fieldPath": "treinos", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "ordem", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "treinors",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "colecao", "order": "ASCENDING" },
+        { "fieldPath": "treinosNoLIst", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "treinors",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "treinosNoLIst", "order": "ASCENDING" },
+        { "fieldPath": "Adicionados", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "codigoPersonal", "order": "ASCENDING" },
+        { "fieldPath": "codigodospersonaisagendado", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "codigoPersonal", "order": "ASCENDING" },
+        { "fieldPath": "created_time", "order": "ASCENDING" },
+        { "fieldPath": "__name__", "order": "ASCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
+      "collectionGroup": "users",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "codigoPersonal", "order": "ASCENDING" },
+        { "fieldPath": "display_name", "order": "DESCENDING" },
+        { "fieldPath": "__name__", "order": "DESCENDING" }
+      ],
+      "density": "SPARSE_ALL"
+    }
+  ],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "avaliacoesFisicas",
+      "fieldPath": "feita",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "arrayConfig": "CONTAINS", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "avaliacoesFisicas",
+      "fieldPath": "uid",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "DESCENDING", "queryScope": "COLLECTION" },
+        { "arrayConfig": "CONTAINS", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "fieldPath": "codigoDoPersonal",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "createTreinos",
+      "fieldPath": "terminaEmDaRotina",
+      "ttl": false,
+      "indexes": [
+        { "order": "DESCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "fcm_tokens",
+      "fieldPath": "fcm_token",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "feedback",
+      "fieldPath": "codigoDoPersonal",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "pagamentos",
+      "fieldPath": "academyCode",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "pagamentos",
+      "fieldPath": "academyId",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "pagamentos",
+      "fieldPath": "personalCode",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "personalAccount",
+      "fieldPath": "codigoPersonal",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "personalAccount",
+      "fieldPath": "uid",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "treinosCriados",
+      "fieldPath": "colecao",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    },
+    {
+      "collectionGroup": "treinosDoProfessor",
+      "fieldPath": "colecao",
+      "ttl": false,
+      "indexes": [
+        { "order": "ASCENDING", "queryScope": "COLLECTION" },
+        { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }
+      ]
+    }
+  ]
 }
-

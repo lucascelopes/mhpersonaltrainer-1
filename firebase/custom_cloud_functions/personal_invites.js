@@ -1,23 +1,51 @@
+const { createHash } = require('node:crypto');
 const functions = require('firebase-functions/v1');
 const { getAuth } = require('firebase-admin/auth');
 const { FieldValue, getFirestore } = require('firebase-admin/firestore');
+const { classifyPersonalProfile, personalProfileFields } = require('./profile_role');
 
 const REGION = 'southamerica-east1';
 const FREE_STUDENT_LIMIT = 4;
 const ACTIVE_STATUSES = new Set(['active', 'trialing', 'past_due']);
 const enabled = (value) => value === true || value === 'true' || value === 1;
+const isAcademy = (data) => enabled(data.academyAccount) ||
+  ['academy', 'academia'].includes(String(data.accountType ?? '').trim().toLowerCase());
+const canOwnInvite = (data) => !enabled(data.admin) && !isAcademy(data) && classifyPersonalProfile(data) !== 'aluno';
+const isRosterStudent = (data) => !enabled(data.admin) && !isAcademy(data) && classifyPersonalProfile(data) !== 'personal';
+
+
+function matchesRosterLink(data, personalId) {
+  return (!data.personalAccountId || data.personalAccountId === personalId) &&
+    (!data.personalAccount?.id || data.personalAccount.id === personalId) &&
+    (!data.personalAccount?.path || data.personalAccount.path === `users/${personalId}`);
+}
 
 function invalid(message) {
   return new functions.https.HttpsError('invalid-argument', message);
 }
 
-function parseCode(value) {
+function normalizeStoredInviteCode(value) {
   const raw = String(value ?? '').trim();
-  if (!/^\d{1,10}$/.test(raw)) throw invalid('Código do convite inválido.');
   const numeric = Number(raw);
-  if (!Number.isSafeInteger(numeric) || numeric <= 0) throw invalid('Código do convite inválido.');
+  return /^\d{1,10}$/.test(raw) && Number.isSafeInteger(numeric) && numeric > 0 ? numeric : null;
+}
+
+function parseCode(value) {
+  const numeric = normalizeStoredInviteCode(value);
+  if (numeric === null) throw invalid('Código do convite inválido.');
   const normalized = String(numeric);
   return { numeric, normalized, variants: [numeric, normalized] };
+}
+
+function inviteCodeConflict() {
+  return new functions.https.HttpsError(
+    'failed-precondition', 'Código associado a mais de um personal.', { reason: 'invite-code-conflict' },
+  );
+}
+
+function hasCurrentInviteCode(owner, code) {
+  const currentCode = normalizeStoredInviteCode(owner.codigoPersonal);
+  return currentCode === null || currentCode === code.numeric;
 }
 
 function cleanText(value, fallback, maxLength = 80) {
@@ -37,50 +65,101 @@ async function findPersonal(db, code) {
   const direct = await usersRef.where('codigoPersonal', 'in', code.variants).get();
   const matches = direct.docs.filter((snap) => {
     const data = snap.data() || {};
-    return isPersonalRole(data) && !enabled(data.admin) && !hasOwnStudentLink(data);
+    return canOwnInvite(data) && classifyPersonalProfile(data) === 'personal';
   });
   if (matches.length > 1) {
-    throw new functions.https.HttpsError('failed-precondition', 'Código associado a mais de um personal.');
+    throw inviteCodeConflict();
   }
   if (matches.length === 1) {
     const snap = matches[0];
     return { userRef: snap.ref, sourceRef: snap.ref, data: snap.data() || {} };
   }
 
-  const legacy = await db.collection('professorAccount').where('codigoPersonal', 'in', code.variants).get();
-  const ids = new Set(legacy.docs.map((snap) => snap.data()?.uid || snap.id));
-  if (ids.size > 1) {
-    throw new functions.https.HttpsError('failed-precondition', 'Código associado a mais de um personal.');
-  }
-  for (const source of legacy.docs) {
-    const uid = source.data()?.uid || source.id;
-    const userRef = usersRef.doc(uid);
-    const userSnap = await userRef.get();
-    if (userSnap.exists && !enabled(userSnap.data()?.admin) && !hasOwnStudentLink(userSnap.data() || {})) {
-      return { userRef, sourceRef: source.ref, data: userSnap.data() || {} };
+  const eligible = await findLegacyInviteOwners(db, code, (ref) => ref.get());
+  if (eligible.length > 1) throw inviteCodeConflict();
+  return eligible[0] ?? null;
+}
+
+async function findLegacyInviteOwners(db, code, read) {
+  const legacy = await read(db.collection('professorAccount').where('codigoPersonal', 'in', code.variants));
+  const sources = new Map(legacy.docs.map((source) => [source.data()?.uid || source.id, source.ref]));
+  const owners = await Promise.all([...sources].map(async ([uid, sourceRef]) => {
+    const userRef = db.collection('users').doc(uid);
+    const snapshot = await read(userRef);
+    const data = snapshot.data();
+    return data && canOwnInvite(data) && hasCurrentInviteCode(data, code) ? { userRef, sourceRef, data } : null;
+  }));
+  return owners.filter(Boolean);
+}
+
+async function linkedStudentCount(read, db, code, personalId, excludeStudentId) {
+  const users = db.collection('users');
+  const owner = users.doc(personalId);
+  const snapshots = await Promise.all([
+    read(users.where('codigoPersonal', 'in', code.variants)),
+    read(users.where('personalAccountId', '==', personalId)),
+    read(users.where('personalAccount', '==', owner)),
+    read(users.where('personalAccount.id', '==', personalId)),
+    read(users.where('personalAccount.path', '==', owner.path)),
+  ]);
+  const students = new Set();
+  for (const { docs } of snapshots) {
+    for (const snap of docs) {
+      if (snap.id === personalId || snap.id === excludeStudentId) continue;
+      const data = snap.data() || {};
+      if (isRosterStudent(data) && matchesRosterLink(data, personalId)) students.add(snap.id);
     }
   }
-  return null;
+  return students.size;
 }
 
-async function linkedStudentCount(read, db, code, personalId) {
-  const query = db.collection('users').where('codigoPersonal', 'in', code.variants);
-  const snapshot = await read(query);
-  return snapshot.docs.filter((snap) => {
-    if (snap.id === personalId) return false;
-    const data = snap.data() || {};
-    return !enabled(data.admin) && !enabled(data.academyAccount) && !enabled(data.professorAccount);
-  }).length;
-}
-
-async function previewPersonalInvite(data) {
-  const code = parseCode(data?.code);
-  const personal = await findPersonal(getFirestore(), code);
+function requireInviteAvailable(personal) {
   if (!personal) throw new functions.https.HttpsError('not-found', 'Personal não encontrado.');
+  if (enabled(personal.data.acessoSuspenso)) {
+    throw new functions.https.HttpsError(
+      'failed-precondition', 'Este personal está com o acesso suspenso e o convite está indisponível.',
+      { reason: 'personal-suspended' },
+    );
+  }
+}
+
+function inviteChanged() {
+  return new functions.https.HttpsError(
+    'failed-precondition',
+    'O convite mudou. Confira o personal antes de continuar.',
+    { reason: 'invite-changed' },
+  );
+}
+
+function inviteVersion(personal, code) {
+  return createHash('sha256').update(JSON.stringify([personal.userRef.path, code.normalized])).digest('hex');
+}
+
+function verifyReviewedInvite(expectedVersion, personal, code) {
+  if (expectedVersion !== undefined && (!personal || expectedVersion !== inviteVersion(personal, code))) {
+    throw inviteChanged();
+  }
+}
+
+function hasConfirmedInvite(student, personalRef, code) {
+  return code.variants.includes(student.codigoPersonal) &&
+    student.personalAccountId === personalRef.id &&
+    (!student.personalAccount || student.personalAccount.path === personalRef.path);
+}
+
+async function previewPersonalInvite(data, context) {
+  const code = parseCode(data?.code);
+  const db = getFirestore();
+  const personal = await findPersonal(db, code);
+  requireInviteAvailable(personal);
+  const uid = context.auth?.uid;
+  const student = uid ? (await db.collection('users').doc(uid).get()).data() : null;
   return {
     displayName: cleanText(personal.data.display_name || personal.data.displayName, 'Personal'),
     specialization: cleanText(personal.data.especializacao, 'Personal trainer', 60),
     code: code.normalized,
+    inviteVersion: inviteVersion(personal, code),
+    ...(student && isRosterStudent(student) ? { alreadyLinked: hasConfirmedInvite(student, personal.userRef, code) } : {}),
   };
 }
 
@@ -99,8 +178,8 @@ async function registerStudentWithInvite(data) {
 
   const db = getFirestore();
   const personal = await findPersonal(db, code);
-  if (!personal) throw new functions.https.HttpsError('not-found', 'Personal não encontrado.');
-  const personalName = cleanText(personal.data.display_name || personal.data.displayName, 'Personal');
+  verifyReviewedInvite(data?.inviteVersion, personal, code);
+  requireInviteAvailable(personal);
   if (!isPremium(personal.data)) {
     const current = await linkedStudentCount((query) => query.get(), db, code, personal.userRef.id);
     if (current >= FREE_STUDENT_LIMIT) {
@@ -125,7 +204,7 @@ async function registerStudentWithInvite(data) {
     await db.runTransaction(async (transaction) => {
       const personalData = await verifyInviteOwner(transaction, personal, code);
       if (!personalData) {
-        throw new functions.https.HttpsError('failed-precondition', 'Este convite não está mais disponível.');
+        throw inviteChanged();
       }
       if (!isPremium(personalData)) {
         const current = await linkedStudentCount((query) => transaction.get(query), db, code, personal.userRef.id);
@@ -139,6 +218,7 @@ async function registerStudentWithInvite(data) {
         display_name: name,
         created_time: FieldValue.serverTimestamp(),
         last_active_time: FieldValue.serverTimestamp(),
+        accountType: 'aluno',
         professorAccount: false,
         academyAccount: false,
         admin: false,
@@ -147,14 +227,18 @@ async function registerStudentWithInvite(data) {
         acessoSuspenso: false,
         codigoPersonal: code.numeric,
         personalAccountId: personal.userRef.id,
-        nameDoSeuPersonal: personalName,
+        personalAccount: personal.userRef,
+        alunoDesde: FieldValue.serverTimestamp(),
+        personalVinculadoEm: FieldValue.serverTimestamp(),
+        nameDoSeuPersonal: cleanText(personalData.display_name || personalData.displayName, 'Personal'),
       });
       transaction.update(personal.userRef, { inviteRosterVersion: FieldValue.increment(1) });
     });
     return { created: true };
   } catch (error) {
     const linked = await db.collection('users').doc(account.uid).get().catch(() => null);
-    if (linked?.exists && linked.data()?.email === email && linked.data()?.codigoPersonal === code.numeric) {
+    if (linked?.exists && linked.data()?.email === email && linked.data()?.codigoPersonal === code.numeric &&
+        linked.data()?.personalAccountId === personal.userRef.id) {
       return { created: true };
     }
     try {
@@ -172,33 +256,49 @@ async function claimPersonalInvite(data, context) {
   const code = parseCode(data?.code);
   const db = getFirestore();
   const personal = await findPersonal(db, code);
-  if (!personal) throw new functions.https.HttpsError('not-found', 'Personal não encontrado.');
+  verifyReviewedInvite(data?.inviteVersion, personal, code);
+  requireInviteAvailable(personal);
   const studentRef = db.collection('users').doc(uid);
 
   await db.runTransaction(async (transaction) => {
     const personalData = await verifyInviteOwner(transaction, personal, code);
     const studentSnap = await transaction.get(studentRef);
     if (!personalData) {
-      throw new functions.https.HttpsError('failed-precondition', 'Este convite não está mais disponível.');
+      throw inviteChanged();
     }
     if (!studentSnap.exists) throw new functions.https.HttpsError('failed-precondition', 'Cadastro do aluno não encontrado.');
     const student = studentSnap.data() || {};
-    if (enabled(student.admin) || enabled(student.academyAccount) || enabled(student.professorAccount)) {
+    if (!isRosterStudent(student)) {
       throw new functions.https.HttpsError('permission-denied', 'Este convite é exclusivo para alunos.');
     }
-    if (code.variants.includes(student.codigoPersonal) && student.personalAccountId === personal.userRef.id && !enabled(student.acessoSuspenso)) return;
-    if (!isPremium(personalData)) {
-      const current = await linkedStudentCount((query) => transaction.get(query), db, code, personal.userRef.id);
+    if (enabled(student.acessoSuspenso)) {
+      throw new functions.https.HttpsError('failed-precondition', 'Seu acesso está suspenso. Fale com o suporte para verificar sua conta.');
+    }
+    const codeMatches = code.variants.includes(student.codigoPersonal);
+    const reference = student.personalAccount;
+    if (hasConfirmedInvite(student, personal.userRef, code)) return;
+
+    const previousPersonalPath = student.personalAccountId ? `users/${student.personalAccountId}`
+      : reference?.path || (reference?.id ? `users/${reference.id}` : null);
+    const samePersonal = matchesRosterLink(student, personal.userRef.id) &&
+      (previousPersonalPath ? previousPersonalPath === personal.userRef.path : codeMatches);
+    if (!samePersonal && !isPremium(personalData)) {
+      const current = await linkedStudentCount((query) => transaction.get(query), db, code, personal.userRef.id, uid);
       if (current >= FREE_STUDENT_LIMIT) {
         throw new functions.https.HttpsError('resource-exhausted', 'Este personal atingiu o limite de alunos do plano gratuito.');
       }
     }
-    transaction.update(studentRef, {
+    const updates = {
       codigoPersonal: code.numeric,
       personalAccountId: personal.userRef.id,
+      personalAccount: personal.userRef,
       nameDoSeuPersonal: cleanText(personalData.display_name || personalData.displayName, 'Personal'),
-      acessoSuspenso: false,
-    });
+    };
+    if (!samePersonal) {
+      updates.personalVinculadoEm = FieldValue.serverTimestamp();
+      if (!student.alunoDesde) updates.alunoDesde = FieldValue.serverTimestamp();
+    }
+    transaction.update(studentRef, updates);
     transaction.update(personal.userRef, { inviteRosterVersion: FieldValue.increment(1) });
   });
   return { linked: true };
@@ -216,28 +316,32 @@ async function listPersonalStudents(_data, context) {
     throw new functions.https.HttpsError('permission-denied', 'Esta conta não pode consultar alunos.');
   }
   const code = parseCode(personalIdentity.code);
-  const snapshots = await Promise.all(code.variants.map(value =>
-    db.collection('users').where('codigoPersonal', '==', value).limit(200).get()
-  ));
-  const students = new Map();
-  for (const snapshot of snapshots) for (const item of snapshot.docs) {
-    const data = item.data() || {};
-    if (item.id === uid || enabled(data.admin) || enabled(data.academyAccount) || enabled(data.professorAccount)) continue;
-    if (data.personalAccountId && data.personalAccountId !== uid) continue;
-    if ((data.personalAccount?.id && data.personalAccount.id !== uid) ||
-        (data.personalAccount?.path && data.personalAccount.path !== db.collection('users').doc(uid).path)) continue;
-    students.set(item.id, {
-      id: item.id,
-      uid: item.id,
-      nome: cleanText(data.display_name || data.displayName, 'Aluno'),
-      email: cleanText(data.email, '', 254),
-      photoUrl: typeof data.photo_url === 'string' ? data.photo_url : null,
-      status: enabled(data.acessoSuspenso) ? 'inativo' : 'ativo',
-      treinosConcluidos: Number(data.treinosConcluidos) || 0,
-      personalId: data.personalAccountId || null,
-    });
-  }
-  return [...students.values()];
+  const groups = await Promise.all(code.variants.map(async (value) => {
+    const students = [];
+    const pageSize = 200;
+    const base = db.collection('users').where('codigoPersonal', '==', value).limit(pageSize);
+    let page = await base.get();
+    while (true) {
+      for (const item of page.docs) {
+        const data = item.data() || {};
+        if (item.id === uid || !isRosterStudent(data) || !matchesRosterLink(data, uid)) continue;
+        students.push({
+          id: item.id,
+          uid: item.id,
+          nome: cleanText(data.display_name || data.displayName, 'Aluno'),
+          email: cleanText(data.email, '', 254),
+          photoUrl: typeof data.photo_url === 'string' ? data.photo_url : null,
+          status: enabled(data.acessoSuspenso) ? 'inativo' : 'ativo',
+          treinosConcluidos: Number(data.treinosConcluidos) || 0,
+          personalId: data.personalAccountId || data.personalAccount?.id || null,
+        });
+      }
+      if (page.size < pageSize) break;
+      page = await base.startAfter(page.docs[page.size - 1]).get();
+    }
+    return students;
+  }));
+  return [...new Map(groups.flat().map((student) => [student.id, student])).values()];
 }
 
 async function setPersonalStudentStatus(data, context) {
@@ -262,21 +366,18 @@ async function setPersonalStudentStatus(data, context) {
     if (!personalIdentity) {
       throw new functions.https.HttpsError('permission-denied', 'Esta conta não pode alterar alunos.');
     }
-    if (!studentSnap.exists || studentId === uid || enabled(student.admin) || enabled(student.academyAccount) || enabled(student.professorAccount)) {
+    if (!studentSnap.exists || studentId === uid || !isRosterStudent(student)) {
       throw new functions.https.HttpsError('not-found', 'Aluno não encontrado.');
     }
     const directLink = student.personalAccountId === uid || student.personalAccount?.id === uid ||
       student.personalAccount?.path === ownerRef.path;
-    const foreignLink = (student.personalAccountId && student.personalAccountId !== uid) ||
-      (student.personalAccount?.id && student.personalAccount.id !== uid) ||
-      (student.personalAccount?.path && student.personalAccount.path !== ownerRef.path);
     const codeValue = personalIdentity.code;
-    const linkedByCode = Boolean(codeValue) && !foreignLink &&
-      parseCode(codeValue).variants.includes(student.codigoPersonal);
-    if (!directLink && !linkedByCode) {
+    const linkedByCode = Boolean(codeValue) && parseCode(codeValue).variants.includes(student.codigoPersonal);
+    if (!matchesRosterLink(student, uid) || (!directLink && !linkedByCode)) {
       throw new functions.https.HttpsError('permission-denied', 'Este aluno não está vinculado a esta conta.');
     }
     transaction.update(studentRef, { acessoSuspenso: !data.active });
+    transaction.update(ownerRef, { inviteRosterVersion: FieldValue.increment(1) });
   });
   return { updated: true, active: data.active };
 }
@@ -286,54 +387,85 @@ async function ensurePersonalIdentity(_data, context) {
   if (!uid) throw new functions.https.HttpsError('unauthenticated', 'Entre na conta profissional.');
   const db = getFirestore();
   const ownerRef = db.collection('users').doc(uid);
-  const ownerSnap = await ownerRef.get();
-  const owner = ownerSnap.data() || {};
-  const identity = ownerSnap.exists ? await resolvePersonalOwner(db, uid, owner) : null;
-  if (!identity) throw new functions.https.HttpsError('permission-denied', 'Conta profissional não encontrada.');
-  const code = parseCode(identity.code);
-  await db.runTransaction(async (transaction) => {
-    const currentSnap = await transaction.get(ownerRef);
-    const current = currentSnap.data() || {};
-    if (!currentSnap.exists || enabled(current.admin) || hasOwnStudentLink(current)) {
-      throw new functions.https.HttpsError('permission-denied', 'Esta conta não pode ser convertida em profissional.');
+  const code = await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(ownerRef);
+    const owner = snapshot.data() || {};
+    const identity = snapshot.exists
+      ? await readPersonalIdentity(db, uid, owner, (ref) => transaction.get(ref))
+      : null;
+    if (!identity) {
+      throw new functions.https.HttpsError('permission-denied', 'Perfil de personal não encontrado.', { reason: 'personal-profile-missing' });
     }
-    const existingCode = current.codigoPersonal ?? current.codigoPersonalRef;
-    if (existingCode && !code.variants.includes(existingCode)) {
-      throw new functions.https.HttpsError('failed-precondition', 'O código profissional está inconsistente.');
+    if (enabled(owner.acessoSuspenso)) {
+      throw new functions.https.HttpsError('failed-precondition', 'Sua conta de personal está suspensa.', { reason: 'personal-suspended' });
     }
-    transaction.update(ownerRef, {
-      professorAccount: true,
-      codigoPersonal: code.numeric,
-    });
+    if (identity.code) {
+      const existing = parseCode(identity.code);
+      const [reservation, matches] = await Promise.all([
+        transaction.get(db.collection('personalCodes').doc(existing.normalized)),
+        transaction.get(db.collection('users').where('codigoPersonal', 'in', existing.variants)),
+      ]);
+      if ((reservation.exists && reservation.data()?.uid !== uid) ||
+          matches.docs.some((match) => match.id !== uid && canOwnInvite(match.data()) && classifyPersonalProfile(match.data()) === 'personal')) {
+        throw inviteCodeConflict();
+      }
+      if (normalizeStoredInviteCode(owner.codigoPersonal) !== existing.numeric) {
+        const legacyOwners = await findLegacyInviteOwners(db, existing, (ref) => transaction.get(ref));
+        if (legacyOwners.some(({ userRef }) => userRef.id !== uid)) throw inviteCodeConflict();
+      }
+      if (!enabled(owner.professorAccount) || !existing.variants.includes(owner.codigoPersonal)) {
+        transaction.update(ownerRef, { professorAccount: true, codigoPersonal: existing.numeric });
+      }
+      return existing.numeric;
+    }
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const candidate = parseCode(Math.floor(100000 + Math.random() * 900000));
+      const reservation = db.collection('personalCodes').doc(candidate.normalized);
+      const [reserved, users, legacy] = await Promise.all([
+        transaction.get(reservation),
+        transaction.get(db.collection('users').where('codigoPersonal', 'in', candidate.variants).limit(1)),
+        transaction.get(db.collection('professorAccount').where('codigoPersonal', 'in', candidate.variants).limit(1)),
+      ]);
+      if (reserved.exists || !users.empty || !legacy.empty) continue;
+      transaction.create(reservation, {
+        uid, owner: ownerRef, code: candidate.normalized, createdAt: FieldValue.serverTimestamp(),
+      });
+      transaction.update(ownerRef, { professorAccount: true, codigoPersonal: candidate.numeric });
+      return candidate.numeric;
+    }
+    throw new functions.https.HttpsError('unavailable', 'Não foi possível preparar um código. Tente novamente.');
   });
-  return { isPersonal: true, code: code.numeric };
+  return { isPersonal: true, code };
 }
 
-function hasOwnStudentLink(data) {
-  return Boolean(data.personalAccountId || data.personalAccount || data.nameDoSeuPersonal || data.accountType === 'aluno');
-}
-
-async function resolvePersonalOwner(db, uid, owner) {
-  if (enabled(owner.admin) || hasOwnStudentLink(owner)) return null;
+async function readPersonalIdentity(db, uid, owner, read) {
+  if (!canOwnInvite(owner)) return null;
   const [legacy, nested] = await Promise.all([
-    db.collection('professorAccount').where('uid', '==', uid).limit(1).get(),
-    db.collection('users').doc(uid).collection('personalAccount').limit(1).get(),
+    read(db.collection('professorAccount').where('uid', '==', uid).limit(1)),
+    read(db.collection('users').doc(uid).collection('personalAccount').limit(1)),
   ]);
   const legacyData = legacy.docs[0]?.data() || {};
   const nestedData = nested.docs[0]?.data() || {};
-  const isPersonal = isPersonalRole(owner) || legacy.docs.length > 0;
+  const isPersonal = classifyPersonalProfile(owner) === 'personal' || legacy.docs.length > 0;
   if (!isPersonal) return null;
-  const code = owner.codigoPersonal ?? owner.codigoPersonalRef ?? legacyData.codigoPersonal ?? nestedData.codigoPersonal;
-  return code ? { code } : null;
+  const code = [owner.codigoPersonal, owner.codigoPersonalRef, legacyData.codigoPersonal, nestedData.codigoPersonal]
+    .find((value) => normalizeStoredInviteCode(value) !== null);
+  return { code };
+}
+
+async function resolvePersonalOwner(db, uid, owner) {
+  const identity = await readPersonalIdentity(db, uid, owner, (ref) => ref.get());
+  return identity?.code ? identity : null;
 }
 
 async function verifyInviteOwner(transaction, personal, code) {
   const ownerSnap = await transaction.get(personal.userRef);
   if (!ownerSnap.exists) return null;
   const owner = ownerSnap.data() || {};
-  if (enabled(owner.admin) || hasOwnStudentLink(owner)) return null;
+  if (!canOwnInvite(owner) || enabled(owner.acessoSuspenso) || !hasCurrentInviteCode(owner, code)) return null;
   if (personal.sourceRef.path === personal.userRef.path) {
-    return isPersonalRole(owner) && code.variants.includes(owner.codigoPersonal) ? owner : null;
+    return classifyPersonalProfile(owner) === 'personal' && code.variants.includes(owner.codigoPersonal) ? owner : null;
   }
   const source = await transaction.get(personal.sourceRef);
   const sourceData = source.data() || {};
@@ -341,14 +473,54 @@ async function verifyInviteOwner(transaction, personal, code) {
     code.variants.includes(sourceData.codigoPersonal) ? owner : null;
 }
 
-function isPersonalRole(data) {
-  return enabled(data?.professorAccount) || String(data?.accountType || '').trim().toLowerCase() === 'personal';
+async function listAgendaFitProfessionals(_data, context) {
+  if (!context.auth) throw new functions.https.HttpsError('unauthenticated', 'Entre para consultar a vitrine.');
+  const users = getFirestore().collection('users');
+  const fields = new Set([
+    'display_name', 'displayName', 'photo_url', 'cidade', 'city',
+    'cidadeAtual', 'estado', 'uf', 'state', 'admin', 'academyAccount', 'acessoSuspenso',
+    ...personalProfileFields,
+  ]);
+  const snapshots = await Promise.all([
+    users.where('professorAccount', 'in', [true, 'true', 1]).select(...fields).limit(120).get(),
+    users.where('accountType', '==', 'personal').select(...fields).limit(120).get(),
+  ]);
+  const profiles = new Map();
+  for (const snapshot of snapshots) {
+    for (const doc of snapshot.docs) {
+      const data = doc.data();
+      if (!canOwnInvite(data) || classifyPersonalProfile(data) !== 'personal' || enabled(data.acessoSuspenso)) continue;
+
+      const services = (Array.isArray(data.servicos) ? data.servicos : []).map((service) => {
+        const label = cleanText(typeof service === 'string' ? service : service?.servicos || service?.nome, '', 90);
+        return label ? { servicos: label } : null;
+      }).filter(Boolean).slice(0, 20);
+      const specializations = Array.isArray(data.especializacao) ? data.especializacao.join(', ') : data.especializacao;
+      const photoUrl = cleanText(data.photo_url, '', 2048);
+      profiles.set(doc.id, {
+        id: doc.id,
+        uid: doc.id,
+        displayName: cleanText(data.display_name || data.displayName, 'Personal'),
+        photoUrl: /^https?:\/\//i.test(photoUrl) ? photoUrl : '',
+        bio: cleanText(data.bio, '', 500),
+        especializacao: cleanText(specializations, '', 150),
+        cidade: cleanText(data.cidade || data.city || data.cidadeAtual, '', 100),
+        estado: cleanText(data.estado || data.uf || data.state, '', 70),
+        servicos: services,
+      });
+    }
+  }
+  return [...profiles.values()].sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR'));
 }
 
+exports.listAgendaFitProfessionals = functions.region(REGION).https.onCall(listAgendaFitProfessionals);
 exports.previewPersonalInvite = functions.region(REGION).https.onCall(previewPersonalInvite);
 exports.registerStudentWithInvite = functions.region(REGION).https.onCall(registerStudentWithInvite);
 exports.claimPersonalInvite = functions.region(REGION).https.onCall(claimPersonalInvite);
 exports.listPersonalStudents = functions.region(REGION).https.onCall(listPersonalStudents);
 exports.setPersonalStudentStatus = functions.region(REGION).https.onCall(setPersonalStudentStatus);
 exports.ensurePersonalIdentity = functions.region(REGION).https.onCall(ensurePersonalIdentity);
+exports.findPersonal = findPersonal;
+exports.parseCode = parseCode;
+exports.verifyInviteOwner = verifyInviteOwner;
 exports._test = { parseCode, isPremium, findPersonal, linkedStudentCount, listPersonalStudents, setPersonalStudentStatus, ensurePersonalIdentity };

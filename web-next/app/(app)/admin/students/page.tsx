@@ -2,35 +2,38 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import type { QueryConstraint } from 'firebase/firestore';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import DataTable from '@/components/data/DataTable';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
+import { getAdminDirectoryRole, normalizeDirectorySearch, type DirectoryAccount } from '@/lib/adminDirectoryRole';
 import styles from './page.module.css';
 
-interface UserRow {
+interface UserRow extends DirectoryAccount {
   id: string;
   display_name?: string;
   displayName?: string;
   email?: string;
-  admin?: boolean | string | number;
-  professorAccount?: boolean | string | number;
-  academyAccount?: boolean | string | number;
   acessoSuspenso?: boolean | string | number;
   created_time?: any;
   createdTime?: any;
 }
 
 const toBool = (value: any) => value === true || value === 'true' || value === 1;
-const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const EMPTY_QUERY_CONSTRAINTS: QueryConstraint[] = [];
 
 export default function AdminStudentsPage() {
-  const { data, loading, error } = useCollectionData<UserRow>(['users'], EMPTY_QUERY_CONSTRAINTS);
+  return (
+    <AdminGate>
+      <AdminStudents />
+    </AdminGate>
+  );
+}
+
+function AdminStudents() {
+  const { data, loading, error, hasSnapshot, online, refresh } = useCollectionData<UserRow>(['users']);
   const [search, setSearch] = useState('');
   const students = useMemo(() => data.flatMap((user) => {
-    if (toBool(user.admin) || toBool(user.academyAccount) || toBool(user.professorAccount)) return [];
+    if (getAdminDirectoryRole(user) !== 'aluno') return [];
 
     return [{
       ...user,
@@ -40,9 +43,9 @@ export default function AdminStudentsPage() {
     }];
   }), [data]);
   const filteredStudents = useMemo(() => {
-    const term = normalize(search.trim());
+    const term = normalizeDirectorySearch(search);
     if (!term) return students;
-    return students.filter((student) => normalize(`${student.displayName} ${student.email || ''}`).includes(term));
+    return students.filter((student) => normalizeDirectorySearch(`${student.displayName} ${student.email || ''}`).includes(term));
   }, [search, students]);
 
   return (
@@ -51,11 +54,25 @@ export default function AdminStudentsPage() {
       description="Consulte nome, e-mail, acesso e data de cadastro dos alunos."
       breadcrumbs={[{ label: 'Admin', href: '/admin' }]}
     >
-      <AdminGate>
         <div className={`card ${styles.card}`}>
           {loading ? <p role="status">Carregando alunos...</p> : null}
-          {error ? <p role="alert">Não foi possível carregar os alunos. Tente novamente mais tarde.</p> : null}
-          {!loading && !error ? (
+          {!online || error ? (
+            <div className={styles.notice}>
+              {online ? (
+                <>
+                  <p role="alert">{hasSnapshot
+                    ? 'Não foi possível atualizar os alunos. Consulte a última lista salva.'
+                    : 'Não foi possível carregar os alunos.'}</p>
+                  <button type="button" className="button secondary" onClick={refresh}>Tentar novamente</button>
+                </>
+              ) : (
+                <p role="status">{hasSnapshot
+                  ? 'Sem conexão. Você está vendo a última lista de alunos salva.'
+                  : 'Sem conexão. Reconecte-se para carregar os alunos.'}</p>
+              )}
+            </div>
+          ) : null}
+          {hasSnapshot ? (
             <>
               <div className={styles.toolbar}>
                 <p className={styles.count}>{filteredStudents.length} de {students.length} alunos</p>
@@ -126,7 +143,6 @@ export default function AdminStudentsPage() {
             </>
           ) : null}
         </div>
-      </AdminGate>
     </PageShell>
   );
 }

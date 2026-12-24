@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import {
   Bar,
@@ -80,7 +80,7 @@ const buildDailySeries = (
   for (let i = 0; i < days; i += 1) {
     const day = new Date(start);
     day.setDate(start.getDate() + i);
-    const key = day.toISOString().slice(0, 10);
+    const key = day.toDateString();
     buckets.set(key, {
       day: day.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
       total: 0,
@@ -91,7 +91,7 @@ const buildDailySeries = (
   items.forEach((item) => {
     if (!item.date) return;
     if (item.date < start) return;
-    const key = item.date.toISOString().slice(0, 10);
+    const key = item.date.toDateString();
     const bucket = buckets.get(key);
     if (bucket) {
       bucket.total += 1;
@@ -108,34 +108,46 @@ const buildErrorTitle = (message?: string, code?: string) => {
 };
 
 const extractErrorSource = (row: AppErrorRow) => {
-  if (row.source) return row.source;
-  if (row.url) {
+  const location = typeof row.url === 'string' ? row.url.split(/[?#]/, 1)[0] : '';
+  if (location.startsWith('/')) return location;
+  if (location) {
     try {
-      const parsed = new URL(row.url);
-      return parsed.pathname || row.url;
-    } catch (error) {
-      return row.url;
+      return new URL(location).pathname;
+    } catch {
+      // Older rows may have a source label but no usable route.
     }
   }
-  return 'Sem origem';
+  if (row.source === 'console') return 'Console';
+  if (row.source === 'promise') return 'Operação assíncrona';
+  const source = typeof row.source === 'string' ? row.source.split(/[?#]/, 1)[0] : '';
+  return source || 'Sem origem';
 };
 
 export default function AdminIndexPage() {
-  const { overview, loading, error } = useAdminDashboardData(true);
+  return (
+    <AdminGate>
+      <AdminDashboard />
+    </AdminGate>
+  );
+}
+
+function AdminDashboard() {
+  const { overview, loading, error, refresh } = useAdminDashboardData(true);
   const recentUsers = overview?.recentUsers || [];
   const [sheetUser, setSheetUser] = useState<AdminUserSheetSeed | null>(null);
-  const [isThemeDark, setIsThemeDark] = useState(false);
   const errorConstraints = useMemo(() => [orderBy('createdAt', 'desc'), limit(160)], []);
   const notificationConstraints = useMemo(() => [orderBy('data', 'desc'), limit(240)], []);
   const {
     data: errorRows,
     loading: errorsLoading,
     error: errorsError,
+    refresh: refreshErrors,
   } = useCollectionData<AppErrorRow>(['appErrors'], errorConstraints);
   const {
     data: notificationRows,
     loading: notificationsLoading,
     error: notificationsError,
+    refresh: refreshNotifications,
   } = useCollectionData<NotificationRow>(['notificacao'], notificationConstraints);
 
   const roleChartData = useMemo(() => {
@@ -148,54 +160,11 @@ export default function AdminIndexPage() {
     ];
   }, [overview]);
 
-  const signupsChartData = useMemo(() => {
-    const grouped = new Map<string, { day: string; total: number; timestamp: number }>();
-    recentUsers.forEach((user) => {
-      const date = parseDate(user.createdAt);
-      if (!date) return;
-      const key = date.toISOString().slice(0, 10);
-      const label = date.toLocaleDateString('pt-BR');
-      const timestamp = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-      const existing = grouped.get(key);
-      if (existing) {
-        existing.total += 1;
-      } else {
-        grouped.set(key, { day: label, total: 1, timestamp });
-      }
-    });
-    return Array.from(grouped.values()).sort((a, b) => a.timestamp - b.timestamp);
-  }, [recentUsers]);
-
-  const signupsSummary = useMemo(() => {
-    const now = new Date();
-    const last7 = new Date(now);
-    last7.setDate(now.getDate() - 7);
-    const last30 = new Date(now);
-    last30.setDate(now.getDate() - 30);
-    let count7 = 0;
-    let count30 = 0;
-    recentUsers.forEach((user) => {
-      const date = parseDate(user.createdAt);
-      if (!date) return;
-      if (date >= last30) count30 += 1;
-      if (date >= last7) count7 += 1;
-    });
-    return { count7, count30 };
-  }, [recentUsers]);
-
   const totalUsers = overview?.totalUsers ?? 0;
   const totalAdmins = overview?.totalAdmins ?? 0;
   const totalPersonals = overview?.totalPersonals ?? 0;
   const totalAcademies = overview?.totalAcademies ?? 0;
   const totalAlunos = overview?.totalAlunos ?? 0;
-
-  const hasOpenRouter = Boolean(
-    process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
-  );
-  const apiUrl = process.env.NEXT_PUBLIC_API_URL || process.env.EXPO_PUBLIC_API_URL || '';
-  const stripeFunctionsUrl =
-    process.env.NEXT_PUBLIC_STRIPE_FUNCTIONS_URL || process.env.EXPO_PUBLIC_STRIPE_FUNCTIONS_URL || '';
-  const stripeReady = Boolean(stripeFunctionsUrl) || (Boolean(apiUrl) && !apiUrl.includes('api.stripe.com'));
 
   const adminShare = totalUsers ? Math.round((totalAdmins / totalUsers) * 100) : 0;
   const personalShare = totalUsers ? Math.round((totalPersonals / totalUsers) * 100) : 0;
@@ -232,9 +201,9 @@ export default function AdminIndexPage() {
       { key: string; message: string; count: number; lastAt: Date | null; source: string }
     >();
     normalizedErrors.forEach((row) => {
-      const key = `${row.code || ''}-${row.message || row.name || ''}`;
-      const existing = map.get(key);
       const source = extractErrorSource(row);
+      const key = JSON.stringify([row.code || '', row.message || row.name || '', source]);
+      const existing = map.get(key);
       if (existing) {
         existing.count += 1;
         if (row.date && (!existing.lastAt || row.date > existing.lastAt)) {
@@ -311,81 +280,35 @@ export default function AdminIndexPage() {
     return { count7, count30, broadcast30, direct30, recipients30 };
   }, [estimateRecipients, normalizedNotifications]);
 
-  const errorStatusLabel = errorSummary.count24 > 0 ? 'Atencao' : 'Estavel';
+  const errorStatusLabel = errorsLoading ? 'Atualizando' : errorsError ? 'Indisponível'
+    : errorSummary.count24 > 0 ? 'Com registros' : 'Sem registro em 24 h';
   const errorStatusClass = errorSummary.count24 > 0 ? 'is-danger' : 'is-info';
   const recipientsLabel =
-    loading || notificationsLoading ? '...' : String(notificationSummary.recipients30);
+    !overview || notificationsLoading || notificationsError ? '—' : String(notificationSummary.recipients30);
 
-  const chartAxisColor = isThemeDark ? '#aebad1' : '#5f6b7a';
-  const signupLineColor = isThemeDark ? '#72b2ee' : '#2563eb';
-  const roleBarColor = isThemeDark ? '#3a88d4' : '#0f1f33';
-  const errorLineColor = isThemeDark ? '#f87171' : '#ef4444';
-  const notificationLineColor = isThemeDark ? '#fbbf24' : '#f59e0b';
-  const tooltipContentStyle: CSSProperties = isThemeDark
-    ? {
-        background: 'rgba(10, 17, 30, 0.96)',
-        border: '1px solid rgba(148, 163, 184, 0.3)',
-        borderRadius: 10,
-        color: '#e8eef9',
-      }
-    : {
-        background: '#ffffff',
-        border: '1px solid rgba(15, 23, 42, 0.12)',
-        borderRadius: 10,
-        color: '#0b1624',
-      };
+  const chartAxisColor = '#5f6b7a';
+  const signupLineColor = '#2563eb';
+  const roleBarColor = '#0f1f33';
+  const errorLineColor = '#ef4444';
+  const notificationLineColor = '#b45309';
+  const tooltipContentStyle: CSSProperties = {
+    background: '#ffffff',
+    border: '1px solid rgba(15, 23, 42, 0.12)',
+    borderRadius: 10,
+    color: '#0b1624',
+  };
   const tooltipLabelStyle: CSSProperties = { color: chartAxisColor, fontWeight: 600 };
-  const tooltipItemStyle: CSSProperties = { color: isThemeDark ? '#e8eef9' : '#0b1624' };
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const syncTheme = () => {
-      const datasetTheme = root.dataset.theme;
-      if (datasetTheme === 'dark' || datasetTheme === 'light') {
-        setIsThemeDark(datasetTheme === 'dark');
-        return;
-      }
-
-      const storedTheme = localStorage.getItem('mh-theme');
-      if (storedTheme === 'dark' || storedTheme === 'light') {
-        setIsThemeDark(storedTheme === 'dark');
-        return;
-      }
-
-      setIsThemeDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
-    };
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onMediaChange = () => syncTheme();
-    media.addEventListener('change', onMediaChange);
-
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === 'mh-theme') {
-        syncTheme();
-      }
-    };
-    window.addEventListener('storage', onStorage);
-
-    return () => {
-      observer.disconnect();
-      media.removeEventListener('change', onMediaChange);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
+  const tooltipItemStyle: CSSProperties = { color: '#0b1624' };
 
   return (
-    <PageShell title="Resumo admin" description="Indicadores gerais, integracoes e atividade do painel.">
-      <AdminGate>
-        <section className={`admin-overview${isThemeDark ? ' is-theme-dark' : ''}`}>
+    <PageShell title="Resumo administrativo" description="Cadastros, alertas e notificações do portal.">
+        <section className="admin-overview">
           <header className="admin-overview-hero">
             <div className="admin-overview-hero-copy">
               <span className="admin-overview-kicker">Central admin</span>
-              <h1>Visao geral do MH Personal</h1>
+              <h1>Visão geral do MH Personal</h1>
               <p>
-                Monitore a base, os riscos e o volume de envios com um painel direto e facil de ler.
+                Acompanhe os cadastros e a atividade recente do portal.
               </p>
               <div className="admin-overview-actions">
                 <Link href="/admin/users" className="button">
@@ -403,41 +326,14 @@ export default function AdminIndexPage() {
               </div>
             </div>
             <div className="admin-overview-hero-side">
-              <div className="admin-overview-status">
-                <div className="admin-overview-status-card">
-                  <div>
-                    <strong>OpenRouter IA</strong>
-                    <span className="subtle">Assistente e recomendacoes</span>
-                  </div>
-                  <span className={`admin-overview-chip ${hasOpenRouter ? 'is-on' : 'is-off'}`}>
-                    {hasOpenRouter ? 'Ativo' : 'Pendente'}
-                  </span>
-                </div>
-                <div className="admin-overview-status-card">
-                  <div>
-                    <strong>Pagamentos</strong>
-                    <span className="subtle">Checkouts e conectados</span>
-                  </div>
-                  <span className={`admin-overview-chip ${stripeReady ? 'is-on' : 'is-off'}`}>
-                    {stripeReady ? 'Ativo' : 'Pendente'}
-                  </span>
-                </div>
-                <div className="admin-overview-status-card">
-                  <div>
-                    <strong>Portal web</strong>
-                    <span className="subtle">Painel administrativo</span>
-                  </div>
-                  <span className="admin-overview-chip is-on">Online</span>
-                </div>
-              </div>
               <div className="admin-overview-signal">
                 <div>
                   <span>Erros 24h</span>
-                  <strong>{errorSummary.count24}</strong>
+                  <strong>{errorsLoading || errorsError ? '—' : errorSummary.count24}</strong>
                 </div>
                 <div>
                   <span>Notificacoes 30 dias</span>
-                  <strong>{notificationSummary.count30}</strong>
+                  <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.count30}</strong>
                 </div>
                 <div>
                   <span>Destinos estimados</span>
@@ -449,35 +345,36 @@ export default function AdminIndexPage() {
 
           {error && (
             <div className="admin-overview-alert">
-              <p>{error}</p>
+              <p role="alert">Não foi possível atualizar os dados de cadastro.</p>
+              <button className="button secondary sm" type="button" onClick={() => void refresh()}>Tentar novamente</button>
             </div>
           )}
 
           <div className="admin-overview-kpis">
             <div className="admin-overview-kpi is-primary">
               <span>Total de usuarios</span>
-              <strong>{loading ? '...' : totalUsers}</strong>
-              <small>Base ativa</small>
+              <strong>{overview ? totalUsers : '—'}</strong>
+              <small>Cadastros na base</small>
             </div>
             <div className="admin-overview-kpi">
               <span>Personals</span>
-              <strong>{loading ? '...' : totalPersonals}</strong>
-              <small>{personalShare}% da base</small>
+              <strong>{overview ? totalPersonals : '—'}</strong>
+              <small>{overview ? `${personalShare}% da base` : '—'}</small>
             </div>
             <div className="admin-overview-kpi">
               <span>Academias</span>
-              <strong>{loading ? '...' : totalAcademies}</strong>
-              <small>{academyShare}% da base</small>
+              <strong>{overview ? totalAcademies : '—'}</strong>
+              <small>{overview ? `${academyShare}% da base` : '—'}</small>
             </div>
             <div className="admin-overview-kpi">
               <span>Alunos</span>
-              <strong>{loading ? '...' : totalAlunos}</strong>
-              <small>{alunoShare}% da base</small>
+              <strong>{overview ? totalAlunos : '—'}</strong>
+              <small>{overview ? `${alunoShare}% da base` : '—'}</small>
             </div>
             <div className="admin-overview-kpi">
               <span>Admins</span>
-              <strong>{loading ? '...' : totalAdmins}</strong>
-              <small>{adminShare}% do total</small>
+              <strong>{overview ? totalAdmins : '—'}</strong>
+              <small>{overview ? `${adminShare}% da base` : '—'}</small>
             </div>
           </div>
 
@@ -485,16 +382,15 @@ export default function AdminIndexPage() {
             <div className="admin-overview-card">
               <div className="admin-overview-card-header">
                 <div>
-                  <h3>Cadastros recentes</h3>
-                  <p className="subtle">Tendencia dos ultimos registros carregados.</p>
+                  <h3>Cadastros por dia</h3>
                 </div>
-                <span className="admin-overview-pill">Ultimos 30 dias</span>
+                <span className="admin-overview-pill">Últimos 30 dias</span>
               </div>
               <div className="admin-overview-chart">
-                {signupsChartData.length ? (
+                {overview && overview.signupCounts.count30 > 0 ? (
                   <ResponsiveContainer>
-                    <LineChart data={signupsChartData}>
-                      <XAxis dataKey="day" hide />
+                    <LineChart data={overview.signupSeries} accessibilityLayer>
+                      <XAxis dataKey="day" minTickGap={24} tick={{ fill: chartAxisColor, fontSize: 11 }} />
                       <YAxis
                         allowDecimals={false}
                         axisLine={{ stroke: chartAxisColor }}
@@ -506,21 +402,24 @@ export default function AdminIndexPage() {
                         labelStyle={tooltipLabelStyle}
                         itemStyle={tooltipItemStyle}
                       />
-                      <Line type="monotone" dataKey="total" stroke={signupLineColor} strokeWidth={2} />
+                      <Line name="Cadastros" type="linear" dataKey="total" stroke={signupLineColor}
+                        strokeWidth={2} dot={false} isAnimationActive={false} />
                     </LineChart>
                   </ResponsiveContainer>
                 ) : (
-                  <p className="subtle">Sem dados para exibir.</p>
+                  <p className="subtle" role="status">
+                    {overview ? 'Nenhum cadastro no período.' : error ? 'Dados de cadastro indisponíveis.' : 'Buscando cadastros…'}
+                  </p>
                 )}
               </div>
               <div className="admin-overview-foot">
                 <div>
-                  <span>Ultimos 7 dias</span>
-                  <strong>{signupsSummary.count7}</strong>
+                  <span>Últimos 7 dias</span>
+                  <strong>{overview?.signupCounts.count7 ?? '—'}</strong>
                 </div>
                 <div>
                   <span>Ultimos 30 dias</span>
-                  <strong>{signupsSummary.count30}</strong>
+                  <strong>{overview?.signupCounts.count30 ?? '—'}</strong>
                 </div>
               </div>
             </div>
@@ -558,7 +457,7 @@ export default function AdminIndexPage() {
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
-                  <p className="subtle">Sem dados para exibir.</p>
+                  <p className="subtle" role="status">{error ? 'Dados de cadastro indisponíveis.' : 'Buscando perfis…'}</p>
                 )}
               </div>
               <div className="admin-overview-bars">
@@ -567,28 +466,28 @@ export default function AdminIndexPage() {
                   <div>
                     <span style={{ width: `${personalShare}%` }} />
                   </div>
-                  <strong>{personalShare}%</strong>
+                  <strong>{overview ? `${personalShare}%` : '—'}</strong>
                 </div>
                 <div>
                   <span>Academias</span>
                   <div>
                     <span style={{ width: `${academyShare}%` }} />
                   </div>
-                  <strong>{academyShare}%</strong>
+                  <strong>{overview ? `${academyShare}%` : '—'}</strong>
                 </div>
                 <div>
                   <span>Alunos</span>
                   <div>
                     <span style={{ width: `${alunoShare}%` }} />
                   </div>
-                  <strong>{alunoShare}%</strong>
+                  <strong>{overview ? `${alunoShare}%` : '—'}</strong>
                 </div>
                 <div>
                   <span>Admins</span>
                   <div>
                     <span style={{ width: `${adminShare}%` }} />
                   </div>
-                  <strong>{adminShare}%</strong>
+                  <strong>{overview ? `${adminShare}%` : '—'}</strong>
                 </div>
               </div>
             </div>
@@ -599,13 +498,18 @@ export default function AdminIndexPage() {
               <div className="admin-overview-card-header">
                 <div>
                   <h3>Alertas de erro</h3>
-                  <p className="subtle">Falhas do app e firebase registradas no painel.</p>
+                  <p className="subtle">Amostra dos 160 alertas mais recentes.</p>
                 </div>
                 <span className={`admin-overview-pill ${errorStatusClass}`}>{errorStatusLabel}</span>
               </div>
               <div className="admin-overview-chart">
-                {errorsLoading ? (
-                  <p className="subtle">Carregando alertas...</p>
+                {errorsError ? (
+                  <div>
+                    <p className="admin-overview-inline-alert" role="status">Não foi possível atualizar os alertas.</p>
+                    <button className="button secondary sm" type="button" onClick={refreshErrors}>Tentar novamente</button>
+                  </div>
+                ) : errorsLoading ? (
+                  <p className="subtle" role="status">Buscando alertas…</p>
                 ) : (
                   <ResponsiveContainer>
                     <LineChart data={errorChartData}>
@@ -626,11 +530,6 @@ export default function AdminIndexPage() {
                   </ResponsiveContainer>
                 )}
               </div>
-              {errorsError && (
-                <p className="admin-overview-inline-alert">
-                  {errorsError.message || 'Erro ao carregar alertas.'}
-                </p>
-              )}
               {topErrors.length ? (
                 <div className="admin-overview-alert-list">
                   {topErrors.map((item) => (
@@ -647,16 +546,16 @@ export default function AdminIndexPage() {
                   ))}
                 </div>
               ) : (
-                !errorsLoading && <p className="subtle">Sem erros registrados.</p>
+                !errorsLoading && !errorsError && <p className="subtle">Sem erros registrados.</p>
               )}
               <div className="admin-overview-foot">
                 <div>
                   <span>Ultimas 24h</span>
-                  <strong>{errorSummary.count24}</strong>
+                  <strong>{errorsLoading || errorsError ? '—' : errorSummary.count24}</strong>
                 </div>
                 <div>
                   <span>Ultimos 7 dias</span>
-                  <strong>{errorSummary.count7}</strong>
+                  <strong>{errorsLoading || errorsError ? '—' : errorSummary.count7}</strong>
                 </div>
               </div>
             </div>
@@ -665,13 +564,18 @@ export default function AdminIndexPage() {
               <div className="admin-overview-card-header">
                 <div>
                   <h3>Notificacoes disparadas</h3>
-                  <p className="subtle">Envios recentes e alcance estimado.</p>
+                  <p className="subtle">Amostra dos 240 envios mais recentes, com alcance estimado.</p>
                 </div>
                 <span className="admin-overview-pill">Ultimos 30 dias</span>
               </div>
               <div className="admin-overview-chart">
-                {notificationsLoading ? (
-                  <p className="subtle">Carregando notificacoes...</p>
+                {notificationsError ? (
+                  <div>
+                    <p className="admin-overview-inline-alert" role="status">Não foi possível atualizar as notificações.</p>
+                    <button className="button secondary sm" type="button" onClick={refreshNotifications}>Tentar novamente</button>
+                  </div>
+                ) : notificationsLoading ? (
+                  <p className="subtle" role="status">Buscando notificações…</p>
                 ) : (
                   <ResponsiveContainer>
                     <LineChart data={notificationChartData}>
@@ -697,23 +601,18 @@ export default function AdminIndexPage() {
                   </ResponsiveContainer>
                 )}
               </div>
-              {notificationsError && (
-                <p className="admin-overview-inline-alert">
-                  {notificationsError.message || 'Erro ao carregar notificacoes.'}
-                </p>
-              )}
               <div className="admin-overview-note">
-                Para todos: <strong>{notificationSummary.broadcast30}</strong> | Diretos:{' '}
-                <strong>{notificationSummary.direct30}</strong>
+                Para todos: <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.broadcast30}</strong> | Diretos:{' '}
+                <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.direct30}</strong>
               </div>
               <div className="admin-overview-foot">
                 <div>
                   <span>Ultimos 7 dias</span>
-                  <strong>{notificationSummary.count7}</strong>
+                  <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.count7}</strong>
                 </div>
                 <div>
                   <span>Ultimos 30 dias</span>
-                  <strong>{notificationSummary.count30}</strong>
+                  <strong>{notificationsLoading || notificationsError ? '—' : notificationSummary.count30}</strong>
                 </div>
               </div>
             </div>
@@ -762,7 +661,7 @@ export default function AdminIndexPage() {
                   ),
                 },
               ]}
-              emptyMessage={loading ? 'Carregando...' : 'Nenhum usuario recente.'}
+              emptyMessage={loading ? 'Buscando usuários…' : error && !overview ? 'Consulta indisponível.' : 'Nenhum usuário recente.'}
               onRowClick={(row) =>
                 setSheetUser({
                   id: row.id,
@@ -781,7 +680,6 @@ export default function AdminIndexPage() {
             onSelectUser={(userId) => setSheetUser({ id: userId })}
           />
         </section>
-      </AdminGate>
     </PageShell>
   );
 }

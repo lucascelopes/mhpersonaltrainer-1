@@ -10,15 +10,14 @@ import {
   CalendarDots,
   ChatCircleDots,
   ClipboardText,
-  CurrencyDollar,
   DotsThree,
-  FolderOpen,
   House,
-  TrendUp,
   UserCircle,
   UsersThree,
+  X,
 } from '@phosphor-icons/react';
 import { useAuth } from '@/lib/auth';
+import { isRoleNavigationCurrent } from '@/lib/roleNavigation';
 
 type RoleBottomNavProps = {
   role: 'admin' | 'academy' | 'student';
@@ -59,7 +58,8 @@ const adminPrimary = [
 const adminMore: MoreItem[] = [
   { href: '/admin/dashboard', label: 'Dashboard', section: 'Visão geral' },
   { href: '/admin/manage-students', label: 'Gestão de alunos', section: 'Visão geral' },
-  { href: '/admin/treinors', label: 'Treinadores', section: 'Visão geral' },
+  { href: '/admin/treinors', label: 'Exercícios', section: 'Visão geral' },
+  { href: '/schedule/create', label: 'Novo compromisso', section: 'Operação' },
   { href: '/admin/support', label: 'Suporte', section: 'Operação' },
   { href: '/admin/instagram', label: 'Posts Instagram (IA)', section: 'Operação' },
   { href: '/admin/emails', label: 'E-mails do domínio', section: 'Operação' },
@@ -86,27 +86,17 @@ const studentMore: MoreItem[] = [
   { href: '/profile', label: 'Perfil', section: 'Conta e recursos' },
 ];
 
-const isCurrentRoute = (pathname: string, href: string) => {
-  if (href === '/admin' || href === '/academy') return pathname === href;
-  if (href === '/workouts') {
-    return pathname === href || pathname.startsWith('/workout/') || pathname === '/start-workout';
-  }
-  return pathname === href || pathname.startsWith(`${href}/`);
-};
-
 export default function RoleBottomNav({ role }: RoleBottomNavProps) {
   const pathname = usePathname();
   const { user } = useAuth();
   const [moreOpen, setMoreOpen] = useState(false);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const isAcademy = role === 'academy';
   const isStudent = role === 'student';
   const primaryItems = isAcademy ? academyPrimary : isStudent ? studentPrimary : adminPrimary;
   const moreItems = isAcademy ? academyMore : isStudent ? studentMore : adminMore;
   const navLabel = isAcademy ? 'Navegação da academia' : isStudent ? 'Navegação do aluno' : 'Navegação administrativa';
   const moreLabel = isAcademy ? 'Mais opções da academia' : isStudent ? 'Mais opções do aluno' : 'Mais opções administrativas';
-  const moreHeading = 'Mais opções';
   const premiumStatus = String(
     (user as any)?.stripeSubscriptionStatus ||
       (user as any)?.subscriptionStatus ||
@@ -122,7 +112,7 @@ export default function RoleBottomNav({ role }: RoleBottomNavProps) {
       premiumStatus === 'past_due'
   );
   const visibleMoreItems = moreItems.filter((item) => !item.premium || hasPremium);
-  const moreActive = visibleMoreItems.some((item) => isCurrentRoute(pathname, item.href));
+  const moreActive = visibleMoreItems.some((item) => isRoleNavigationCurrent(pathname, item.href));
   const moreGroups = visibleMoreItems.reduce<Array<{ section: string; items: MoreItem[] }>>((groups, item) => {
     const lastGroup = groups[groups.length - 1];
     if (lastGroup?.section === item.section) {
@@ -134,52 +124,22 @@ export default function RoleBottomNav({ role }: RoleBottomNavProps) {
   }, []);
 
   useEffect(() => {
-    setMoreOpen(false);
+    dialogRef.current?.close();
   }, [pathname]);
 
   useEffect(() => {
-    if (!moreOpen) return;
-    dialogRef.current?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setMoreOpen(false);
-        moreTriggerRef.current?.focus();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)');
-      if (!focusable?.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => document.removeEventListener('keydown', closeOnEscape);
-  }, [moreOpen]);
+    const compact = window.matchMedia('(max-width: 999px)');
+    const closeOnDesktop = () => { if (!compact.matches) dialogRef.current?.close(); };
+    compact.addEventListener('change', closeOnDesktop);
+    return () => compact.removeEventListener('change', closeOnDesktop);
+  }, []);
 
   return (
     <>
-      {moreOpen ? (
-        <button
-          className="role-bottom-nav-backdrop"
-          type="button"
-          aria-label="Fechar mais opções de navegação"
-          onClick={() => {
-            setMoreOpen(false);
-            moreTriggerRef.current?.focus();
-          }}
-        />
-      ) : null}
       <nav className={clsx('role-bottom-nav', { 'is-academy': isAcademy, 'is-admin': !isAcademy && !isStudent, 'is-student': isStudent })} aria-label={navLabel}>
         {primaryItems.map((item) => {
           const Icon = item.Icon;
-          const active = isCurrentRoute(pathname, item.href);
+          const active = isRoleNavigationCurrent(pathname, item.href);
           return (
             <Link
               key={item.href}
@@ -195,55 +155,64 @@ export default function RoleBottomNav({ role }: RoleBottomNavProps) {
         <button
           className={clsx('role-bottom-nav-link role-bottom-nav-more-trigger', { active: moreActive || moreOpen })}
           type="button"
-          ref={moreTriggerRef}
           aria-expanded={moreOpen}
           aria-haspopup="dialog"
           aria-controls="role-bottom-nav-more"
-          onClick={() => setMoreOpen((open) => !open)}
+          onClick={(event) => {
+            if (!dialogRef.current || dialogRef.current.open) return;
+            event.currentTarget.focus({ preventScroll: true });
+            dialogRef.current.showModal();
+            setMoreOpen(true);
+          }}
         >
           <span className="role-bottom-nav-icon"><DotsThree size={22} weight="bold" aria-hidden="true" /></span>
           <span>Mais</span>
         </button>
-        {moreOpen ? (
-          <div
-            id="role-bottom-nav-more"
-            className="role-bottom-nav-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-label={moreLabel}
-            tabIndex={-1}
-            ref={dialogRef}
-          >
-            <strong>{moreHeading}</strong>
-            <div className="role-bottom-nav-panel-groups">
-              {moreGroups.map((group) => (
-                <section className="role-bottom-nav-panel-group" key={group.section}>
-                  <h3>{group.section}</h3>
-                  <div className="role-bottom-nav-panel-links">
-                    {group.items.map((item) => {
-                      const active = isCurrentRoute(pathname, item.href);
-                      return (
-                        <Link
-                          key={item.href}
-                          href={item.href}
-                          className={clsx({ active })}
-                          aria-current={active ? 'page' : undefined}
-                          onClick={() => {
-                            setMoreOpen(false);
-                            moreTriggerRef.current?.focus();
-                          }}
-                        >
-                          {item.label}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
-            </div>
-          </div>
-        ) : null}
       </nav>
+      <dialog
+        id="role-bottom-nav-more"
+        className="role-bottom-nav-panel"
+        aria-label={moreLabel}
+        ref={dialogRef}
+        onClose={() => setMoreOpen(false)}
+        onClick={(event) => {
+          if (event.target !== event.currentTarget) return;
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+            event.currentTarget.close();
+          }
+        }}
+      >
+        <div className="role-bottom-nav-panel-header">
+          <h2>Mais opções</h2>
+          <form method="dialog">
+            <button type="submit" aria-label="Fechar mais opções"><X size={20} aria-hidden="true" /></button>
+          </form>
+        </div>
+        <div className="role-bottom-nav-panel-groups">
+          {moreGroups.map((group) => (
+            <section className="role-bottom-nav-panel-group" key={group.section}>
+              <h3>{group.section}</h3>
+              <div className="role-bottom-nav-panel-links">
+                {group.items.map((item) => {
+                  const active = isRoleNavigationCurrent(pathname, item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={clsx({ active })}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => dialogRef.current?.close()}
+                    >
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      </dialog>
     </>
   );
 }

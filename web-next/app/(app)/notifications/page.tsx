@@ -1,270 +1,253 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { useRouter } from 'next/navigation';
 import PageShell from '@/components/PageShell';
-import { formatDate } from '@/lib/firestoreHooks';
+import { getNotificationAction } from '@/lib/notificationAction';
+import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
+import { db } from '@/lib/firebaseClient';
 import { useAuth } from '@/lib/auth';
-import { fetchNotificationsForUser, respondToSecurityLoginAlert } from '@/lib/services/notificationCenter';
-import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
+import { listenToNotificationsForUser, respondToSecurityLoginAlert } from '@/lib/services/notificationCenter';
+import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
+import type { NotificationItem } from '@/lib/types/notification';
+import styles from './page.module.css';
 
-interface NotificationRow {
-  id: string;
-  titulo?: string;
-  descricao?: string;
-  data?: any;
-  tipo?: string;
-  securityEvent?: boolean;
-  securityStatus?: 'pending' | 'confirmed' | 'denied';
-  securityResolvedAt?: any;
-}
+const cacheScope = 'notifications:history';
+const INBOX_SYNC_TIMEOUT_MS = 8000;
+const weekMs = 7 * 24 * 60 * 60 * 1000;
+const searchable = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export default function NotificationsPage() {
+  const { user } = useAuth();
+  return <NotificationInbox key={user?.uid} ownerUid={user?.uid || ''} />;
+}
+
+function NotificationInbox({ ownerUid }: { ownerUid: string }) {
   const { user, role, resetPassword, logout } = useAuth();
   const router = useRouter();
-  const [rows, setRows] = useState<NotificationRow[]>(() => user?.uid ? getCachedMemoryList<NotificationRow>(user.uid, 'notifications') || [] : []);
-  const [rowsOwner, setRowsOwner] = useState(user?.uid || '');
-  const [loading, setLoading] = useState(() => !(user?.uid && getCachedMemoryList(user.uid, 'notifications')));
+  const [rows, setRows] = useState(() => getCachedMemoryList<NotificationItem>(ownerUid, cacheScope));
+  const [confirmedAttempt, setConfirmedAttempt] = useState<number>();
+  const [error, setError] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [search, setSearch] = useState('');
-  const [view, setView] = useState<'all' | 'recent'>('all');
+  const [recentOnly, setRecentOnly] = useState(false);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [markingId, setMarkingId] = useState<string>();
+  const [readError, setReadError] = useState('');
+  const marking = useRef(false);
+  const receipts = useCollectionData<{ id: string }>(
+    ['users', ownerUid, 'notificationReads'],
+    undefined,
+    { confirmationTimeoutMs: INBOX_SYNC_TIMEOUT_MS },
+  );
+  const readIds = new Set(receipts.data.map((item) => item.id));
+  const confirmed = confirmedAttempt === attempt;
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
-  const actions = role === 'admin' ? [{ label: 'Admin', href: '/notifications/admin' }] : undefined;
+  const [actionError, setActionError] = useState('');
+  const actionInProgress = useRef(false);
 
   useEffect(() => {
-    let active = true;
-    const load = async () => {
-      if (!user?.uid) {
-        setRows([]);
-        setRowsOwner('');
-        setLoading(false);
-        return;
-      }
-      const cached = getCachedMemoryList<NotificationRow>(user.uid, 'notifications');
-      setRows(cached || []);
-      setRowsOwner(user.uid);
-      setLoading(!cached);
-      const result = await fetchNotificationsForUser(user.uid);
-      if (!active) return;
-      if (result.data) {
-        setRows(result.data);
-        rememberMemoryList(user.uid, 'notifications', result.data);
-      }
-      setLoading(false);
+    const syncConnection = () => setOnline(navigator.onLine);
+    syncConnection();
+    const reconnect = () => {
+      syncConnection();
+      if (error) setAttempt((value) => value + 1);
     };
-    load();
+    window.addEventListener('online', reconnect);
+    window.addEventListener('offline', syncConnection);
+    return () => {
+      window.removeEventListener('online', reconnect);
+      window.removeEventListener('offline', syncConnection);
+    };
+  }, [error]);
+
+  useEffect(() => {
+    if (!ownerUid) return;
+    let active = true;
+    setError(false);
+    const timeout = window.setTimeout(() => setError(true), INBOX_SYNC_TIMEOUT_MS);
+    const unsubscribe = listenToNotificationsForUser(ownerUid, (items) => {
+      if (!active) return;
+      window.clearTimeout(timeout);
+      setError(false);
+      setConfirmedAttempt(attempt);
+      setRows(items);
+      rememberMemoryList(ownerUid, cacheScope, items);
+    }, {
+      freshOnly: false,
+      onError: (cause) => {
+        if (!active) return;
+        window.clearTimeout(timeout);
+        if ('code' in cause && (cause.code === 'permission-denied' || cause.code === 'unauthenticated')) {
+          forgetMemoryList(ownerUid, cacheScope);
+          setRows(null);
+        }
+        setError(true);
+      },
+    });
     return () => {
       active = false;
+      window.clearTimeout(timeout);
+      unsubscribe();
     };
-  }, [user?.uid]);
+  }, [ownerUid, attempt]);
 
-  const recentCutoff = useMemo(() => {
-    const date = new Date();
-    date.setDate(date.getDate() - 7);
-    return date;
-  }, []);
-
-  const normalized = useMemo(() => {
-    return rows.map((row) => {
-      const date = row.data instanceof Date ? row.data : row.data?.toDate?.() || row.data;
-      return {
-        ...row,
-        date: date instanceof Date && !Number.isNaN(date.getTime()) ? date : null,
-      };
-    });
-  }, [rows]);
-
-  const recentCount = useMemo(() => {
-    return normalized.filter((row) => row.date && row.date >= recentCutoff).length;
-  }, [normalized, recentCutoff]);
-
-  const filteredRows = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return normalized.filter((row) => {
-      if (view === 'recent' && (!row.date || row.date < recentCutoff)) return false;
-      if (!term) return true;
-      return (
-        (row.titulo || '').toLowerCase().includes(term) ||
-        (row.descricao || '').toLowerCase().includes(term) ||
-        (row.tipo || '').toLowerCase().includes(term)
-      );
-    });
-  }, [normalized, recentCutoff, search, view]);
-
-  const handleSecurityDecision = async (
-    row: NotificationRow,
-    decision: 'confirmed' | 'denied'
-  ) => {
-    if (!user?.uid) return;
-    if (decision === 'denied') {
-      const shouldContinue = window.confirm(
-        'Confirmar "Nao fui eu"? Vamos encerrar sua sessao e enviar recuperacao de senha.'
-      );
-      if (!shouldContinue) return;
-    }
-    setActionLoadingId(row.id);
+  const term = searchable(search.trim());
+  const cutoff = Date.now() - weekMs;
+  const filtered = (rows || []).filter((row) => {
+    if (unreadOnly && readIds.has(row.id)) return false;
+    if (recentOnly && !(row.data && row.data.getTime() >= cutoff)) return false;
+    return !term || [row.titulo, row.descricao, row.tipo].some((value) => value && searchable(value).includes(term));
+  });
+  const markRead = async (id: string) => {
+    if (!ownerUid || !online || !receipts.serverConfirmed || marking.current) return;
+    marking.current = true;
+    setMarkingId(id);
+    setReadError('');
     try {
-      await respondToSecurityLoginAlert({
-        notificationId: row.id,
-        userId: user.uid,
-        decision,
+      await setDoc(doc(db, 'users', ownerUid, 'notificationReads', id), {
+        readAt: serverTimestamp(),
       });
+    } catch {
+      setReadError('Não foi possível marcar como lida. Tente novamente.');
+    } finally {
+      marking.current = false;
+      setMarkingId(undefined);
+    }
+  };
 
-      setRows((prev) => {
-        const updated = prev.map((item) =>
-          item.id === row.id
-            ? { ...item, securityStatus: decision, securityResolvedAt: new Date() }
-            : item
-        );
-        rememberMemoryList(user.uid, 'notifications', updated);
-        return updated;
-      });
-
+  const handleSecurityDecision = async (row: NotificationItem, decision: 'confirmed' | 'denied') => {
+    if (!user?.uid || !online || error || actionInProgress.current) return;
+    if (decision === 'denied' && !window.confirm(
+      'Confirmar “Não fui eu”? Vamos encerrar sua sessão e solicitar a recuperação da senha.'
+    )) return;
+    actionInProgress.current = true;
+    setActionLoadingId(row.id);
+    setActionError('');
+    try {
+      await respondToSecurityLoginAlert({ notificationId: row.id, userId: user.uid, decision });
       if (decision === 'denied') {
-        if (user.email) {
-          await resetPassword(user.email);
-        }
+        const reset = user.email ? await resetPassword(user.email) : null;
         await logout();
-        window.alert('Login marcado como suspeito. Enviamos o reset de senha e encerramos sua sessao.');
+        window.alert(reset?.success
+          ? 'Login marcado como suspeito. A recuperação de senha foi solicitada e sua sessão foi encerrada.'
+          : 'Login marcado como suspeito e sua sessão foi encerrada. Use “Esqueci minha senha” para recuperar o acesso.');
         router.replace('/login');
       }
-    } catch (error) {
-      console.error('Erro ao responder alerta de seguranca:', error);
-      window.alert('Nao foi possivel confirmar sua resposta de seguranca agora.');
+    } catch {
+      setActionError('Não foi possível concluir a ação. Tente novamente.');
     } finally {
+      actionInProgress.current = false;
       setActionLoadingId(null);
     }
   };
 
   return (
-    <PageShell
-      title="Notificacoes"
-      description="Alertas de treinos, agenda e sistema."
-      actions={actions}
-    >
-      <div className="notifications-layout">
-        <section className="card notifications-panel">
-          <div className="notifications-header">
-            <div>
-              <h3>Caixa de entrada</h3>
-              <p className="subtle" style={{ marginTop: 6 }}>
-                Tudo que importa do sistema e dos seus treinos.
-              </p>
-            </div>
-            <div className="notifications-controls">
-              <input
-                className="notifications-input"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Buscar notificacao"
-              />
-              <div className="notifications-toggle">
-                <button
-                  type="button"
-                  className={view === 'all' ? 'is-active' : ''}
-                  onClick={() => setView('all')}
-                >
-                  Todas
-                </button>
-                <button
-                  type="button"
-                  className={view === 'recent' ? 'is-active' : ''}
-                  onClick={() => setView('recent')}
-                >
-                  Ultimos 7 dias
-                </button>
-              </div>
-            </div>
+    <PageShell title="Notificações">
+      <section className={styles.inbox} aria-label="Caixa de entrada">
+        <nav className={styles.links} aria-label="Opções de notificações">
+          <Link className="button secondary" href="/profile/notifications">Preferências</Link>
+          {role === 'admin' && <Link className="button secondary" href="/notifications/admin">Enviar notificação</Link>}
+        </nav>
+        <div className={styles.controls}>
+          <label>
+            Buscar notificações
+            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+          </label>
+          <div className="notifications-toggle" role="group" aria-label="Período">
+            <button type="button" className={!recentOnly ? 'is-active' : ''} aria-pressed={!recentOnly} onClick={() => setRecentOnly(false)}>
+              Todas
+            </button>
+            <button type="button" className={recentOnly ? 'is-active' : ''} aria-pressed={recentOnly} onClick={() => setRecentOnly(true)}>
+              Últimos 7 dias
+            </button>
           </div>
+          <button type="button" className="button secondary" aria-pressed={unreadOnly}
+            disabled={!receipts.hasSnapshot} onClick={() => setUnreadOnly((value) => !value)}>
+            Só não lidas
+          </button>
+        </div>
 
-          <div className="notifications-stats">
-            <div className="notifications-stat">
-              <span>Total</span>
-              <strong>{rows.length}</strong>
-            </div>
-            <div className="notifications-stat">
-              <span>Ultimos 7 dias</span>
-              <strong>{recentCount}</strong>
-            </div>
+        {(!online || error) && (
+          <div className="card" role={error ? 'alert' : 'status'}>
+            <p>{!online
+              ? rows ? 'Sem conexão. Exibindo as notificações da última consulta.' : 'Conecte-se para consultar suas notificações.'
+              : rows ? 'Não foi possível atualizar. Exibindo as notificações da última consulta.' : 'Não foi possível abrir as notificações.'}</p>
+            {online && <button className="button secondary" type="button" onClick={() => setAttempt((value) => value + 1)}>Tentar novamente</button>}
           </div>
-
-          <div className="notifications-list">
-            {(loading || rowsOwner !== (user?.uid || '')) && <p className="subtle">Carregando notificacoes...</p>}
-            {!loading && rowsOwner === (user?.uid || '') && !filteredRows.length && (
-              <div className="notifications-empty">
-                <h4>Nenhuma notificacao encontrada</h4>
-                <p className="subtle">Assim que houver novidades, elas aparecem aqui.</p>
-              </div>
-            )}
-            {!loading && rowsOwner === (user?.uid || '') &&
-              filteredRows.map((row) => (
-                <div key={row.id} className="notifications-item">
-                  <div>
-                    <h4>{row.titulo || 'Notificacao'}</h4>
-                    <p className="notifications-item-desc">{row.descricao || 'Sem detalhes.'}</p>
-                    {row.securityEvent && (
-                      <div className="notifications-security-box">
-                        {row.securityStatus === 'pending' || !row.securityStatus ? (
-                          <div className="notifications-security-actions">
-                            <button
-                              type="button"
-                              className="button secondary"
-                              disabled={actionLoadingId === row.id}
-                              onClick={() => handleSecurityDecision(row, 'confirmed')}
-                            >
-                              Fui eu
-                            </button>
-                            <button
-                              type="button"
-                              className="button"
-                              disabled={actionLoadingId === row.id}
-                              onClick={() => handleSecurityDecision(row, 'denied')}
-                            >
-                              Nao fui eu
-                            </button>
-                          </div>
-                        ) : (
-                          <p className="notifications-security-status">
-                            {row.securityStatus === 'confirmed'
-                              ? 'Login confirmado por voce.'
-                              : 'Login marcado como suspeito. Sessao protegida.'}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  <div className="notifications-meta">
+        )}
+        {actionError && <p role="alert">{actionError}</p>}
+        {readError && <p role="alert">{readError}</p>}
+        {online && receipts.error && (
+          <div className="card" role="status">
+            <p>Não foi possível sincronizar as notificações lidas.</p>
+            <button type="button" className="button secondary" onClick={receipts.refresh}>Atualizar leituras</button>
+          </div>
+        )}
+        {!confirmed && !rows && online && !error && <p className="subtle" role="status">Abrindo notificações…</p>}
+        {confirmed && rows && !filtered.length && online && !error && (!unreadOnly || receipts.hasSnapshot) && (
+          <div className="card" role="status">
+            <h2>{term || recentOnly || unreadOnly ? 'Nenhuma notificação neste filtro' : 'Nenhuma notificação'}</h2>
+            {(term || recentOnly || unreadOnly) && <button className="button secondary" type="button" onClick={() => {
+              setSearch('');
+              setRecentOnly(false);
+              setUnreadOnly(false);
+            }}>Limpar filtros</button>}
+          </div>
+        )}
+        {filtered.length > 0 && (
+          <ul className={styles.list} aria-label="Notificações recebidas">
+            {filtered.map((row) => {
+              const action = getNotificationAction(row, ownerUid, role);
+              const unread = receipts.hasSnapshot && !readIds.has(row.id);
+              return (
+                <li key={row.id} className={unread ? styles.item + " " + styles.unread : styles.item}>
+                  <div className={styles.meta}>
                     <span>{row.tipo || 'Sistema'}</span>
-                    <strong>{formatDate(row.date || row.data)}</strong>
+                    {row.data && <span>{formatDate(row.data)}</span>}
+                    {unread && <span className={styles.unreadLabel}>Não lida</span>}
                   </div>
-                </div>
-              ))}
-          </div>
-        </section>
-
-        <aside className="notifications-side">
-          <div className="card">
-            <h3>Preferencias</h3>
-            <p className="subtle" style={{ marginTop: 8 }}>
-              Ajuste alertas no seu perfil.
-            </p>
-            <Link href="/settings/notifications" className="button secondary" style={{ marginTop: 12 }}>
-              Configurar notificacoes
-            </Link>
-          </div>
-          {role === 'admin' && (
-            <div className="card">
-              <h3>Envio admin</h3>
-              <p className="subtle" style={{ marginTop: 8 }}>
-                Dispare comunicados para toda a base.
-              </p>
-              <Link href="/notifications/admin" className="button" style={{ marginTop: 12 }}>
-                Abrir painel admin
-              </Link>
-            </div>
-          )}
-        </aside>
-      </div>
+                  <h2>{row.titulo || 'Notificação'}</h2>
+                  {row.descricao && <p className={styles.description}>{row.descricao}</p>}
+                  {(action || unread) && (
+                    <div className={styles.rowActions}>
+                      {action && <Link className={`button secondary ${styles.action}`} href={action.href}>{action.label}</Link>}
+                      {unread && (
+                        <button type="button" className={`button secondary ${styles.action}`}
+                          disabled={!online || !receipts.serverConfirmed || markingId !== undefined}
+                          onClick={() => void markRead(row.id)}>
+                          {markingId === row.id ? 'Salvando…' : 'Marcar como lida'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {row.securityEvent && (
+                    <div className="notifications-security-box">
+                      {!row.securityStatus || row.securityStatus === 'pending' ? (
+                        <div className="notifications-security-actions">
+                          <button type="button" className="button secondary" disabled={!online || error || actionLoadingId !== null} onClick={() => void handleSecurityDecision(row, 'confirmed')}>
+                            Fui eu
+                          </button>
+                          <button type="button" className="button" disabled={!online || error || actionLoadingId !== null} onClick={() => void handleSecurityDecision(row, 'denied')}>
+                            Não fui eu
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="notifications-security-status">
+                          {row.securityStatus === 'confirmed' ? 'Login confirmado por você.' : 'Login marcado como suspeito.'}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </PageShell>
   );
 }

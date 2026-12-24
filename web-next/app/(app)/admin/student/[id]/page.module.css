@@ -37,14 +37,6 @@
   min-width: 0;
 }
 
-.eyebrow {
-  color: var(--text-muted);
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .heroText h2 {
   margin: 4px 0;
   font-size: clamp(1.25rem, 2vw, 1.8rem);
@@ -68,6 +60,16 @@
   white-space: nowrap;
 }
 
+.access {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.access button {
+  min-height: 44px;
+}
+
 .active {
   color: #126347;
   background: rgba(16, 185, 129, 0.16);
@@ -78,13 +80,20 @@
   background: rgba(249, 115, 22, 0.18);
 }
 
-.sectionHead h3 {
+.card h3 {
   margin: 0;
 }
 
-.sectionHead p {
-  margin: 6px 0 0;
-  color: var(--text-secondary);
+.shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 8px;
+}
+
+.shortcuts a {
+  min-height: 44px;
+  justify-content: center;
+  text-align: center;
 }
 
 .fields {
@@ -164,7 +173,7 @@
     border-radius: 14px;
   }
 
-  .status {
+  .access {
     grid-column: 1 / -1;
     justify-self: start;
   }

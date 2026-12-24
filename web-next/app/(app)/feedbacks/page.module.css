@@ -1,0 +1,23 @@
+.page { display: grid; gap: 16px; min-width: 0; }
+.selector, .feedback, .empty { min-width: 0; }
+.studentField { display: grid; gap: 8px; max-width: 360px; }
+.studentField label { font-weight: 700; }
+.selector select { min-width: 0; min-height: 44px; }
+.selector p, .heading p, .message { margin: 0; }
+.list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.feedback { display: grid; gap: 14px; overflow-wrap: anywhere; }
+.heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.heading div { min-width: 0; }
+.heading h2, .empty h2 { margin: 0; font-size: 1.1rem; }
+.heading p { margin-top: 4px; color: var(--portal-muted); font-size: .9rem; }
+.rating { background: var(--portal-surface-alt); border: 1px solid var(--portal-border); border-radius: 999px; padding: 4px 10px; color: var(--portal-ink); font-size: .88rem; }
+.message { white-space: pre-wrap; }
+.reply { border-top: 1px solid var(--portal-border); padding-top: 12px; }
+.reply h3, .comment h3 { margin: 0 0 4px; font-size: .9rem; }
+.reply summary { cursor: pointer; font-weight: 700; min-height: 44px; align-content: center; }
+.replyForm, .replyForm label { display: grid; gap: 8px; }
+.replyForm textarea { width: 100%; min-width: 0; resize: vertical; }
+.replyForm button { justify-self: start; min-height: 44px; }
+.replyForm p { margin: 0; }
+.selector p + p, .studentField + p { margin-top: 8px; }
+.empty { display: grid; gap: 12px; justify-items: start; }

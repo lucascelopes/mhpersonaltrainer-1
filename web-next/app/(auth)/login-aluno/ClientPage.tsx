@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { internalAuthRedirect } from '@/lib/authRedirect';
+import { internalAuthRedirect, loginLinkWithRedirect } from '@/lib/authRedirect';
+import { parsePersonalInviteCode } from '@/lib/services/personalInvite';
 import styles from '../responsive-auth.module.css';
 
 const resolveRedirect = (redirectParam: string | null) => {
@@ -16,36 +17,27 @@ const resolveRedirect = (redirectParam: string | null) => {
 };
 
 export default function LoginAlunoPage() {
-  const { login, loginWithGoogle, loginWithApple, isAuthenticated, role, logout } = useAuth();
+  const { login, loginWithGoogle, loginWithApple, redirectLoginError, isAuthenticated, role, logout } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectParam = searchParams.get('redirect');
   const redirectTo = resolveRedirect(redirectParam);
+  const destination = new URL(redirectTo, 'https://mhpersonaltrainer.com.br');
+  const inviteCode = destination.pathname === '/invite' ? parsePersonalInviteCode(destination.searchParams.get('code')) : null;
+  const inviteHref = inviteCode !== null ? `/invite?code=${inviteCode}` : null;
 
-  const [mobileAllowed, setMobileAllowed] = useState<boolean | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [socialLoading, setSocialLoading] = useState(false);
+  const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
+  const [socialError, setSocialError] = useState('');
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    const updateViewport = () => {
-      if (typeof window === 'undefined') return;
-      setMobileAllowed(window.innerWidth < 1000);
-    };
-    updateViewport();
-    window.addEventListener('resize', updateViewport);
-    return () => {
-      window.removeEventListener('resize', updateViewport);
-    };
-  }, []);
 
   useEffect(() => {
     if (!isAuthenticated || !role) return;
     if (role !== 'aluno') {
-      setError('Este acesso e exclusivo para aluno.');
+      setError('Este acesso é exclusivo para aluno.');
       logout();
       return;
     }
@@ -68,6 +60,7 @@ export default function LoginAlunoPage() {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!validate()) return;
+    setSocialError('');
     setLoading(true);
     const result = await login(email, password);
     setLoading(false);
@@ -76,64 +69,26 @@ export default function LoginAlunoPage() {
     }
   };
 
-  const handleGoogle = async () => {
-    setSocialLoading(true);
-    const result = await loginWithGoogle();
-    setSocialLoading(false);
-    if (!result.success) {
-      setError(result.error || 'Falha ao entrar com Google.');
+  const handleSocial = async (provider: 'google' | 'apple') => {
+    setError('');
+    setSocialError('');
+    setSocialLoading(provider);
+    try {
+      const result = await (provider === 'google' ? loginWithGoogle() : loginWithApple());
+      if (!result.success) setSocialError(result.error || 'Não foi possível entrar. Tente novamente.');
+    } finally {
+      setSocialLoading(null);
     }
   };
-
-  const handleApple = async () => {
-    setSocialLoading(true);
-    const result = await loginWithApple();
-    setSocialLoading(false);
-    if (!result.success) {
-      setError(result.error || 'Falha ao entrar com Apple.');
-    }
-  };
-
-  if (mobileAllowed === null) {
-    return (
-      <div className={`auth-card auth-card--student ${styles.responsiveAuthCard}`}>
-        <div className="auth-card-header">
-          <p className="auth-kicker">Aluno</p>
-          <h1>Verificando dispositivo</h1>
-          <p className="subtle">Aguarde um momento.</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!mobileAllowed) {
-    return (
-      <div className={`auth-card auth-card--student ${styles.responsiveAuthCard}`}>
-        <div className="auth-card-header">
-          <p className="auth-kicker">Aluno</p>
-          <h1>Acesso apenas no celular</h1>
-          <p className="subtle">
-            Este login e liberado somente em dispositivos com largura menor que 1000px.
-          </p>
-        </div>
-        <div className="auth-links">
-          <Link href="/login" className="auth-link">
-            Entrar como personal
-          </Link>
-          <Link href="/register-aluno" className="auth-link">
-            Criar conta de aluno
-          </Link>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className={`auth-card auth-card--student ${styles.responsiveAuthCard}`}>
       <div className="auth-card-header">
         <p className="auth-kicker">Aluno</p>
         <h1>Entrar no painel do aluno</h1>
-        <p className="subtle">Acesse seus treinos, progresso e mensagens pelo celular.</p>
+        <p className="subtle">{inviteHref
+          ? 'Entre com sua conta de aluno para voltar ao convite e confirmar o vínculo.'
+          : 'Acesse seus treinos, progresso e mensagens no portal.'}</p>
       </div>
       <form className="auth-form" onSubmit={handleSubmit}>
         <label className="auth-field">
@@ -153,6 +108,7 @@ export default function LoginAlunoPage() {
             <input
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
+              aria-label="Senha"
               placeholder="********"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
@@ -167,8 +123,8 @@ export default function LoginAlunoPage() {
             </button>
           </div>
         </label>
-        {error && <p className="auth-error">{error}</p>}
-        <button type="submit" className="auth-submit" disabled={loading || socialLoading}>
+        {error && <p className="auth-error" role="alert">{error}</p>}
+        <button type="submit" className="auth-submit" disabled={loading || socialLoading !== null}>
           {loading ? 'Entrando...' : 'Entrar'}
         </button>
       </form>
@@ -181,37 +137,40 @@ export default function LoginAlunoPage() {
         <button
           type="button"
           className="auth-secondary"
-          onClick={handleGoogle}
-          disabled={loading || socialLoading}
+          onClick={() => handleSocial('google')}
+          disabled={loading || socialLoading !== null}
         >
-          {socialLoading ? 'Conectando...' : 'Entrar com Google'}
+          {socialLoading === 'google' ? 'Conectando ao Google…' : 'Entrar com Google'}
         </button>
         <button
           type="button"
           className="auth-secondary"
-          onClick={handleApple}
-          disabled={loading || socialLoading}
+          onClick={() => handleSocial('apple')}
+          disabled={loading || socialLoading !== null}
         >
-          {socialLoading ? 'Conectando...' : 'Entrar com Apple'}
+          {socialLoading === 'apple' ? 'Conectando à Apple…' : 'Entrar com Apple'}
         </button>
+        {(socialError || redirectLoginError) && (
+          <p className="auth-error" role="alert">{socialError || redirectLoginError}</p>
+        )}
       </div>
 
       <div className="auth-links">
-        <Link href="/forgot-password?from=student" className="auth-link">
+        <Link href={loginLinkWithRedirect('/forgot-password?from=student', redirectParam)} className="auth-link">
           Esqueci a senha
         </Link>
-        <Link href="/register-aluno" className="auth-link">
-          Criar conta de aluno
+        <Link href={inviteHref || '/register-aluno'} className="auth-link">
+          {inviteHref ? 'Criar conta com o convite' : 'Criar conta de aluno'}
         </Link>
       </div>
-      <div className="auth-links">
+      {!inviteHref && <div className="auth-links">
         <Link href="/invite" className="auth-link">
           Tenho convite
         </Link>
-        <Link href="/login" className="auth-link">
+        <Link href={loginLinkWithRedirect('/login', redirectParam)} className="auth-link">
           Entrar como personal
         </Link>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -16,14 +16,15 @@ import { Button, Card, DateInput, Input, SearchableSelect } from '../../src/comp
 import { AerobicWorkoutItem } from '../../src/types/workout';
 import { spacing, borderRadius } from '../../src/theme';
 
-interface AerobicItemForm {
+interface AerobicItemForm extends Omit<AerobicWorkoutItem, 'duracaoMin'> {
   id: string;
-  nome: string;
+  minutes: string;
 }
 
 const createEmptyItem = (): AerobicItemForm => ({
   id: `${Date.now()}-${Math.random()}`,
   nome: '',
+  minutes: '',
 });
 
 export default function AerobicoCreateScreen() {
@@ -44,6 +45,7 @@ export default function AerobicoCreateScreen() {
   const [workoutDate, setWorkoutDate] = useState<Date>(new Date());
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadedEdit, setLoadedEdit] = useState('');
 
   const studentOptions = useMemo(
     () =>
@@ -54,7 +56,8 @@ export default function AerobicoCreateScreen() {
       })),
     [students]
   );
-  const targetUserId = isPersonal ? selectedStudentId : user?.uid;
+  const targetUserId = !role ? null : isPersonal ? selectedStudentId : user?.uid;
+  const editScope = targetUserId && isEditing ? JSON.stringify([targetUserId, workoutId]) : '';
 
   useEffect(() => {
     if (!isPersonal || !user?.uid) return;
@@ -70,9 +73,11 @@ export default function AerobicoCreateScreen() {
 
   useEffect(() => {
     if (!isEditing || !targetUserId) return;
+    let current = true;
     const loadWorkout = async () => {
       setLoading(true);
       const result = await fetchAerobicWorkoutById(targetUserId, workoutId as string);
+      if (!current) return;
       setLoading(false);
       if (result.error || !result.data) {
         showAlert('Erro', result.error || 'Treino aeróbico não encontrado.');
@@ -87,9 +92,10 @@ export default function AerobicoCreateScreen() {
         : [];
       setItems(
         loadedItems.length
-          ? loadedItems.map((item) => ({
+          ? loadedItems.map(({ duracaoMin, ...item }) => ({
+              ...item,
               id: `${Date.now()}-${Math.random()}`,
-              nome: item.nome || '',
+              minutes: String(duracaoMin ?? ''),
             }))
           : [createEmptyItem()]
       );
@@ -97,9 +103,11 @@ export default function AerobicoCreateScreen() {
       setVolta(result.data.voltaacalma || '');
       setObservacoes(result.data.observacoes || '');
       setWorkoutDate(result.data.data || result.data.createdAt || new Date());
+      setLoadedEdit(editScope);
     };
     loadWorkout();
-  }, [isEditing, targetUserId, workoutId]);
+    return () => { current = false; };
+  }, [editScope, isEditing, targetUserId, workoutId]);
 
   const handleAddItem = () => {
     setItems((prev) => [...prev, createEmptyItem()]);
@@ -112,25 +120,38 @@ export default function AerobicoCreateScreen() {
     });
   };
 
-  const handleChangeItem = (id: string, field: keyof AerobicItemForm, value: string) => {
+  const handleChangeItem = (id: string, field: 'nome' | 'minutes' | 'intensidade', value: string) => {
     setItems((prev) =>
       prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
     );
   };
 
-  const buildPayloadItems = () =>
-    items
-      .map((item) => ({
-        nome: item.nome.trim(),
-      }))
-      .filter((item) => item.nome);
-
   const handleSave = async () => {
+    if (loading || saving || (isEditing && (!editScope || loadedEdit !== editScope))) return;
     if (!targetUserId) {
       showAlert('Erro', 'Selecione um aluno.');
       return;
     }
-    const parsedItems = buildPayloadItems();
+    const parsedItems: AerobicWorkoutItem[] = [];
+    for (const { nome, minutes, intensidade, series, repeticoes, carga } of items) {
+      const activity = nome.trim();
+      if (!activity) continue;
+      const input = minutes.trim();
+      const duration = input ? Number(input.replace(',', '.')) : undefined;
+      if (duration !== undefined && (!Number.isFinite(duration) || duration <= 0)) {
+        showAlert('Duração inválida', `Informe uma duração maior que zero para ${activity}.`);
+        return;
+      }
+      const effort = intensidade?.trim();
+      parsedItems.push({
+        nome: activity,
+        ...(duration !== undefined ? { duracaoMin: duration } : {}),
+        ...(effort ? { intensidade: effort } : {}),
+        ...(series !== undefined ? { series } : {}),
+        ...(repeticoes !== undefined ? { repeticoes } : {}),
+        ...(carga !== undefined ? { carga } : {}),
+      });
+    }
     if (parsedItems.length === 0) {
       showAlert('Erro', 'Adicione pelo menos um treino aeróbico.');
       return;
@@ -140,9 +161,9 @@ export default function AerobicoCreateScreen() {
       items: parsedItems,
       treinos: parsedItems.map((item) => item.nome),
       treino: parsedItems[0].nome,
-      aquecimento: aquecimento.trim() || undefined,
-      voltaacalma: volta.trim() || undefined,
-      observacoes: observacoes.trim() || undefined,
+      aquecimento: aquecimento.trim(),
+      voltaacalma: volta.trim(),
+      observacoes: observacoes.trim(),
       data: workoutDate,
     };
     const result = isEditing
@@ -176,6 +197,7 @@ export default function AerobicoCreateScreen() {
               options={studentOptions}
               value={selectedStudentId}
               onChange={setSelectedStudentId}
+              disabled={isEditing || saving}
             />
           </Card>
         )}
@@ -209,6 +231,19 @@ export default function AerobicoCreateScreen() {
               value={item.nome}
               onChangeText={(value) => handleChangeItem(item.id, 'nome', value)}
             />
+            <Input
+              label="Duração (min)"
+              placeholder="Ex.: 20"
+              keyboardType="decimal-pad"
+              value={item.minutes}
+              onChangeText={(value) => handleChangeItem(item.id, 'minutes', value)}
+            />
+            <Input
+              label="Intensidade"
+              placeholder="Ex.: moderada"
+              value={item.intensidade || ''}
+              onChangeText={(value) => handleChangeItem(item.id, 'intensidade', value)}
+            />
           </Card>
         ))}
 
@@ -236,6 +271,7 @@ export default function AerobicoCreateScreen() {
           title={isEditing ? 'Salvar alterações' : 'Salvar'}
           onPress={handleSave}
           loading={saving || loading}
+          disabled={isEditing && (!editScope || loadedEdit !== editScope)}
           fullWidth
           size="large"
           style={{ marginTop: spacing.md }}

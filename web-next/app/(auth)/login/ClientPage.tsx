@@ -18,13 +18,13 @@ import {
 } from '@phosphor-icons/react';
 import BrandLockup from '@/components/BrandLockup';
 import { useAuth } from '@/lib/auth';
-import { internalAuthRedirect } from '@/lib/authRedirect';
+import { internalAuthRedirect, loginLinkWithRedirect } from '@/lib/authRedirect';
 import { isMobileOrTablet } from '@/lib/device';
 import { getMobileAppUrl } from '@/lib/mobileApp';
 import styles from './login.module.css';
 
 export default function LoginPage() {
-  const { login, loginWithGoogle, loginWithApple, isAuthenticated, role } = useAuth();
+  const { login, loginWithGoogle, loginWithApple, redirectLoginError, isAuthenticated, role } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectParam = searchParams.get('redirect');
@@ -44,20 +44,24 @@ export default function LoginPage() {
     return destination;
   };
   const redirectTo = resolveRedirect(role);
+  const academyLogin = loginLinkWithRedirect('/academy-login', redirectParam);
+  const studentLogin = loginLinkWithRedirect('/login-aluno', redirectParam);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [socialLoading, setSocialLoading] = useState(false);
+  const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
+  const [socialError, setSocialError] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (internalAuthRedirect(redirectParam, '')) return;
     const mobileUrl = getMobileAppUrl('/login');
     if (mobileUrl && isMobileOrTablet()) {
       window.location.replace(mobileUrl);
     }
-  }, []);
+  }, [redirectParam]);
 
   useEffect(() => {
     if (isAuthenticated && role) {
@@ -81,6 +85,7 @@ export default function LoginPage() {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!validate()) return;
+    setSocialError('');
     setLoading(true);
     const result = await login(email, password);
     setLoading(false);
@@ -89,21 +94,15 @@ export default function LoginPage() {
     }
   };
 
-  const handleGoogle = async () => {
-    setSocialLoading(true);
-    const result = await loginWithGoogle();
-    setSocialLoading(false);
-    if (!result.success) {
-      setError(result.error || 'Falha ao entrar com Google.');
-    }
-  };
-
-  const handleApple = async () => {
-    setSocialLoading(true);
-    const result = await loginWithApple();
-    setSocialLoading(false);
-    if (!result.success) {
-      setError(result.error || 'Falha ao entrar com Apple.');
+  const handleSocial = async (provider: 'google' | 'apple') => {
+    setError('');
+    setSocialError('');
+    setSocialLoading(provider);
+    try {
+      const result = await (provider === 'google' ? loginWithGoogle() : loginWithApple());
+      if (!result.success) setSocialError(result.error || 'Não foi possível entrar. Tente novamente.');
+    } finally {
+      setSocialLoading(null);
     }
   };
 
@@ -132,11 +131,11 @@ export default function LoginPage() {
             <Barbell aria-hidden="true" />
             Personal
           </span>
-          <Link href="/academy-login">
+          <Link href={academyLogin}>
             <Buildings aria-hidden="true" />
             Academia
           </Link>
-          <Link href="/login-aluno">
+          <Link href={studentLogin}>
             <User aria-hidden="true" />
             Aluno
           </Link>
@@ -149,7 +148,7 @@ export default function LoginPage() {
             <p className="auth-kicker">Portal profissional</p>
             <h1>Entrar no painel</h1>
             <p className={`subtle ${styles.desktopSubtitle}`}>
-              Acesso para personal, admin e academia. Aluno entra pelo painel mobile.
+              Acesso para personal, administrador e academia. Se você é aluno, use a opção Aluno abaixo.
             </p>
             <p className={styles.mobileSubtitle}>Acesse sua conta e continue evoluindo.</p>
           </div>
@@ -197,11 +196,11 @@ export default function LoginPage() {
                 </button>
               </div>
             </label>
-            <Link href="/forgot-password" className={styles.mobileForgot}>
+            <Link href={loginLinkWithRedirect('/forgot-password', redirectParam)} className={styles.mobileForgot}>
               Esqueci a senha
             </Link>
             {error && <p className="auth-error" role="alert">{error}</p>}
-            <button type="submit" className="auth-submit" disabled={loading || socialLoading}>
+            <button type="submit" className="auth-submit" disabled={loading || socialLoading !== null}>
               {loading ? 'Entrando...' : 'Entrar'}
               <ArrowRight className={styles.mobileButtonIcon} aria-hidden="true" />
             </button>
@@ -216,21 +215,24 @@ export default function LoginPage() {
             <button
               type="button"
               className="auth-secondary"
-              onClick={handleGoogle}
-              disabled={loading || socialLoading}
+              onClick={() => handleSocial('google')}
+              disabled={loading || socialLoading !== null}
             >
               <GoogleLogo className={styles.socialIcon} aria-hidden="true" />
-              {socialLoading ? 'Conectando...' : 'Entrar com Google'}
+              {socialLoading === 'google' ? 'Conectando ao Google…' : 'Entrar com Google'}
             </button>
             <button
               type="button"
               className="auth-secondary"
-              onClick={handleApple}
-              disabled={loading || socialLoading}
+              onClick={() => handleSocial('apple')}
+              disabled={loading || socialLoading !== null}
             >
               <AppleLogo className={styles.socialIcon} aria-hidden="true" />
-              {socialLoading ? 'Conectando...' : 'Entrar com Apple'}
+              {socialLoading === 'apple' ? 'Conectando à Apple…' : 'Entrar com Apple'}
             </button>
+            {(socialError || redirectLoginError) && (
+              <p className="auth-error" role="alert">{socialError || redirectLoginError}</p>
+            )}
           </div>
           <p className={styles.mobileSecurity}>
             <ShieldCheck aria-hidden="true" />
@@ -241,7 +243,7 @@ export default function LoginPage() {
         <section className="auth-access">
           <div className="auth-access-header">
             <span className="subtle">Outras opções de acesso</span>
-            <Link href="/forgot-password" className="auth-link">
+            <Link href={loginLinkWithRedirect('/forgot-password', redirectParam)} className="auth-link">
               Esqueci a senha
             </Link>
           </div>
@@ -265,7 +267,7 @@ export default function LoginPage() {
                 <p className="subtle">Acesso de gestão para equipes e operação.</p>
               </div>
               <div className="auth-access-actions">
-                <Link href="/academy-login" className="auth-link auth-link-chip">
+                <Link href={academyLogin} className="auth-link auth-link-chip">
                   Entrar
                 </Link>
                 <Link href="/register-academy" className="auth-link auth-link-chip">
@@ -276,11 +278,11 @@ export default function LoginPage() {
 
             <div className="auth-access-item">
               <div>
-                <p className="auth-access-title">Aluno (mobile)</p>
-                <p className="subtle">Fluxo focado no app para acompanhamento diário.</p>
+                <p className="auth-access-title">Aluno</p>
+                <p className="subtle">Acompanhe treinos, avaliações e documentos pelo portal.</p>
               </div>
               <div className="auth-access-actions">
-                <Link href="/login-aluno" className="auth-link auth-link-chip">
+                <Link href={studentLogin} className="auth-link auth-link-chip">
                   Entrar
                 </Link>
                 <Link href="/register-aluno" className="auth-link auth-link-chip">

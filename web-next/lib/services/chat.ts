@@ -1,5 +1,4 @@
 import {
-  addDoc,
   collection,
   deleteField,
   doc,
@@ -13,7 +12,6 @@ import {
   updateDoc,
   where,
   orderBy,
-  limit,
   increment,
 } from 'firebase/firestore';
 import { getFirebaseDb } from './firebase';
@@ -80,44 +78,21 @@ function mapConversation(id: string, data: any): Conversation {
 export async function ensureConversation(params: EnsureConversationParams): Promise<Conversation> {
   const db = getFirebaseDb();
   const key = buildKey(params.userId, params.otherUserId);
+  const type = params.type || 'direct';
   const conversationsRef = collection(db, 'conversations');
-  const q = query(conversationsRef, where('key', '==', key), limit(1));
-  const existing = await getDocs(q);
-
-  if (!existing.empty) {
-    const docSnap = existing.docs[0];
-    const data = docSnap.data();
-    const participantInfo: Record<string, ParticipantInfo> = data.participantInfo || {};
-    let shouldUpdate = false;
-    if (!participantInfo[params.userId]) {
-      participantInfo[params.userId] = buildParticipantInfoEntry(params.userName, params.userPhoto);
-      shouldUpdate = true;
-    }
-    if (!participantInfo[params.otherUserId]) {
-      participantInfo[params.otherUserId] = buildParticipantInfoEntry(params.otherName, params.otherPhoto);
-      shouldUpdate = true;
-    }
-    if (shouldUpdate) {
-      await setDoc(
-        doc(db, 'conversations', docSnap.id),
-        { participantInfo },
-        { merge: true }
-      );
-    }
-    return mapConversation(docSnap.id, data);
-  }
-
-  const fallbackSnapshot = await getDocs(
+  const snapshot = await getDocs(
     query(conversationsRef, where('participants', 'array-contains', params.userId))
   );
-  const fallbackDoc = fallbackSnapshot.docs.find((docSnap) => {
+  const matching = snapshot.docs.filter((docSnap) => {
     const data = docSnap.data();
     const participants = Array.isArray(data.participants) ? data.participants : [];
-    return participants.includes(params.otherUserId);
+    const conversationType = data.type || (participants.includes('support') ? 'support' : 'direct');
+    return participants.length === 2 && participants.includes(params.otherUserId) && conversationType === type;
   });
+  const existing = matching.find((item) => item.data().key === key) || matching[0];
 
-  if (fallbackDoc) {
-    const data = fallbackDoc.data();
+  if (existing) {
+    const data = existing.data();
     const participantInfo: Record<string, ParticipantInfo> = data.participantInfo || {};
     let shouldUpdate = false;
     if (!data.key) {
@@ -133,7 +108,7 @@ export async function ensureConversation(params: EnsureConversationParams): Prom
     }
     if (shouldUpdate) {
       await setDoc(
-        doc(db, 'conversations', fallbackDoc.id),
+        existing.ref,
         {
           key,
           participantInfo,
@@ -141,7 +116,7 @@ export async function ensureConversation(params: EnsureConversationParams): Prom
         { merge: true }
       );
     }
-    return mapConversation(fallbackDoc.id, data);
+    return mapConversation(existing.id, { ...data, participantInfo });
   }
 
   const participantInfo: Record<string, ParticipantInfo> = {
@@ -149,22 +124,23 @@ export async function ensureConversation(params: EnsureConversationParams): Prom
     [params.otherUserId]: buildParticipantInfoEntry(params.otherName, params.otherPhoto),
   };
 
-  const docRef = await addDoc(conversationsRef, {
+  const participants = [params.userId, params.otherUserId].sort();
+  const [first, second] = participants;
+  const docRef = participants.every((id) => /^[A-Za-z0-9_-]{1,128}$/.test(id))
+    ? doc(conversationsRef, `chat_${type}_${first.length}_${first}_${second}`)
+    : doc(conversationsRef);
+  await setDoc(docRef, {
     key,
-    participants: [params.userId, params.otherUserId],
-    type: params.type || 'direct',
+    participants,
+    type,
     participantInfo,
     createdAt: serverTimestamp(),
-    lastMessage: '',
-    lastMessageAt: serverTimestamp(),
-    lastMessageSenderId: '',
-    unreadCount: {},
-  });
+  }, { merge: true });
 
   return {
     id: docRef.id,
     participants: [params.userId, params.otherUserId],
-    type: params.type || 'direct',
+    type,
     createdAt: new Date(),
     unreadCount: {},
   };
@@ -282,8 +258,14 @@ export async function sendMessage(params: {
   action?: Message['action'];
 }) {
   const db = getFirebaseDb();
-  const messagesRef = collection(db, 'conversations', params.conversationId, 'messages');
-  await addDoc(messagesRef, {
+  const convoRef = doc(db, 'conversations', params.conversationId);
+  const snapshot = await getDoc(convoRef);
+  if (!snapshot.exists()) throw new Error('Conversa indisponível.');
+  const participants: string[] = Array.isArray(snapshot.data().participants) ? snapshot.data().participants : [];
+  const senderMailbox = participants.includes('support') && !participants.includes(params.senderId) ? 'support' : params.senderId;
+  const unreadCount = Object.fromEntries(participants.filter(Boolean).map((id) => [id, id === senderMailbox ? 0 : increment(1)]));
+  const batch = writeBatch(db);
+  batch.set(doc(collection(convoRef, 'messages')), {
     senderId: params.senderId,
     senderName: params.senderName || '',
     senderPhoto: params.senderPhoto || '',
@@ -299,40 +281,18 @@ export async function sendMessage(params: {
     readBy: [params.senderId],
   });
 
-  await setDoc(
-    doc(db, 'conversations', params.conversationId),
+  batch.set(
+    convoRef,
     {
       lastMessage: params.content,
       lastMessageAt: serverTimestamp(),
       lastMessageSenderId: params.senderId,
+      ...(participants.length ? { unreadCount } : {}),
     },
     { merge: true }
   );
 
-  try {
-    const convoRef = doc(db, 'conversations', params.conversationId);
-    const snapshot = await getDoc(convoRef);
-    if (snapshot.exists()) {
-      const data = snapshot.data();
-      const participants = Array.isArray(data.participants) ? data.participants : [];
-      if (participants.length) {
-        const updates: Record<string, any> = {};
-        participants.forEach((participantId: string) => {
-          if (!participantId) return;
-          if (participantId === params.senderId) {
-            updates[`unreadCount.${participantId}`] = 0;
-          } else {
-            updates[`unreadCount.${participantId}`] = increment(1);
-          }
-        });
-        if (Object.keys(updates).length) {
-          await updateDoc(convoRef, updates);
-        }
-      }
-    }
-  } catch (error) {
-    console.warn('Nao foi possivel atualizar contador de mensagens:', error);
-  }
+  await batch.commit();
 }
 
 export async function notifyConversationEvent(params: {
@@ -428,7 +388,6 @@ export async function findPersonalByCode(code?: number | string | null, personal
     const data = personalSnapshot.data();
     const isPersonal = data.professorAccount === true || data.professorAccount === 'true' || data.accountType === 'personal';
     if (!isPersonal || data.admin === true) return null;
-    if (code !== null && code !== undefined && String(data.codigoPersonal) !== String(code).trim()) return null;
     return {
       id: personalSnapshot.id,
       name: data.display_name || data.displayName || 'Personal',

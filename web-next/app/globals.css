@@ -1300,6 +1300,7 @@
   }
 
   .documents-upload-drop {
+    position: relative;
     border: 1px dashed var(--portal-border);
     border-radius: 16px;
     padding: 16px;
@@ -1314,12 +1315,24 @@
   }
 
   .documents-upload-drop input {
-    display: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .documents-upload-drop:focus-within {
+    outline: 2px solid var(--portal-accent-strong, #195f88);
+    outline-offset: 2px;
   }
 
   .documents-upload-drop strong {
     display: block;
     margin-bottom: 6px;
+    overflow-wrap: anywhere;
   }
 
   .documents-upload-meta {
@@ -2862,6 +2875,7 @@
 
 @layer base {
   :root {
+    color-scheme: only light;
     --brand: #38b6ff;
     --brand-deep: #002a5d;
     --accent: #ee8b60;
@@ -3078,74 +3092,6 @@
   .container {
     width: min(1200px, 92vw);
     margin: 0 auto;
-  }
-
-  .theme-toggle-button {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    padding: 10px 14px;
-    background: var(--surface-strong);
-    color: var(--text-primary);
-    box-shadow: var(--shadow-soft);
-    cursor: pointer;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
-  }
-
-  .theme-toggle-button:hover {
-    transform: translateY(-1px);
-    box-shadow: var(--shadow);
-  }
-
-  .theme-toggle-icon {
-    width: 14px;
-    height: 14px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .theme-toggle-icon svg {
-    width: 100%;
-    height: 100%;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.9;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .theme-toggle-label {
-    font-size: 0.84rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-  }
-
-  .theme-toggle-button.is-compact {
-    padding: 8px 11px;
-    min-height: 34px;
-  }
-
-  .theme-toggle-button.is-icon-only {
-    width: 36px;
-    justify-content: center;
-    padding: 0;
-  }
-
-  .theme-toggle-button.is-icon-only .theme-toggle-label {
-    display: none;
-  }
-
-  .marketing-nav-theme-toggle {
-    background: rgba(255, 255, 255, 0.86);
-  }
-
-  :root[data-theme='dark'] .marketing-nav-theme-toggle {
-    background: rgba(148, 163, 184, 0.14);
-    border-color: rgba(148, 163, 184, 0.28);
-    color: #e8eef9;
   }
 
   .sidebar-actions {
@@ -4147,6 +4093,17 @@
   .student-hero-sub {
     font-size: 0.8rem;
     color: var(--text-secondary);
+  }
+
+  .student-hero-action {
+    width: fit-content;
+    margin-top: 4px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--brand-deep);
+    color: white;
+    font-size: 0.82rem;
+    font-weight: 700;
   }
 
   .student-hero-meta {
@@ -5244,6 +5201,12 @@
     font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.2rem);
   }
 
+  .student-workouts-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+
   .student-workouts-list {
     display: grid;
     gap: 12px;
@@ -5293,6 +5256,12 @@
     color: #1b7f3b;
     font-size: 0.75rem;
     font-weight: 700;
+  }
+
+  .student-hero-pill.is-partial,
+  .student-workout-status.is-partial {
+    background: #fff0cf;
+    color: #76510e;
   }
 
   .student-workout-title {
@@ -5491,8 +5460,40 @@
     color: var(--brand-deep);
   }
 
+  .student-exercise-thumb {
+    position: relative;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    overflow: hidden;
+  }
+
+  .student-exercise-thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .student-exercise-thumb img[hidden] {
+    display: none;
+  }
+
+  .student-exercise-thumb:has(img:not([hidden])) span {
+    position: absolute;
+    inset: auto auto 0 0;
+    min-width: 17px;
+    padding: 1px 3px;
+    border-radius: 0 7px 0 0;
+    background: var(--brand-deep);
+    color: #fff;
+    text-align: center;
+    font-size: 0.7rem;
+  }
+
   .student-exercise-content {
     flex: 1;
+    min-width: 0;
     display: grid;
     gap: 6px;
   }
@@ -5536,9 +5537,43 @@
   }
 
   .student-workout-footer {
-    position: sticky;
-    bottom: 86px;
-    padding: 8px 0 0;
+    margin-block: 4px;
+  }
+
+  .student-eval-questions {
+    display: grid;
+    gap: 12px;
+    padding-inline-start: 1.4rem;
+  }
+
+  .student-eval-questions li {
+    padding-block: 8px;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+    overflow-wrap: anywhere;
+  }
+
+  .student-eval-questions p {
+    margin: 4px 0 0;
+    white-space: pre-wrap;
+  }
+
+  .workout-set-list {
+    display: grid;
+    gap: 6px;
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    font-size: .85rem;
+  }
+
+  .workout-set-list li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 8px 10px;
+    border: 1px solid currentColor;
+    border-color: color-mix(in srgb, currentColor 16%, transparent);
+    border-radius: 8px;
   }
 
   .student-workout-start {
@@ -7976,6 +8011,29 @@
     padding: 6px 0;
   }
 
+  .chat-search { display: grid; gap: 6px; }
+  .chat-search input { min-height: 44px; min-width: 0; }
+
+  .chat-portal-thread {
+    display: grid;
+    gap: 12px;
+    max-height: min(60dvh, 640px);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .chat-sync-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-block: 8px;
+  }
+
+  .chat-sync-notice p { margin: 0; color: var(--portal-muted); }
+  .chat-latest-button { align-self: center; margin-block: 8px; }
+  .chat-sync-notice button, .chat-latest-button { min-height: 44px; }
+
   .chat-message-card {
     background: rgba(255, 255, 255, 0.95);
   }
@@ -8865,7 +8923,9 @@
     padding: 16px;
     border: 1px solid var(--portal-border);
     display: grid;
-    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
     box-shadow: 0 12px 24px rgba(15, 23, 42, 0.08);
     transition: transform 0.2s ease, box-shadow 0.2s ease;
   }
@@ -8873,6 +8933,16 @@
   .personal-workout-card:hover {
     transform: translateY(-2px);
     box-shadow: 0 18px 32px rgba(15, 23, 42, 0.12);
+  }
+
+  .personal-workout-details {
+    display: grid;
+    gap: 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .personal-workout-arrow {
+    color: var(--portal-accent-strong);
   }
 
   .personal-workout-tag {
@@ -8889,8 +8959,9 @@
 
   .personal-workout-meta {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 12px;
+    gap: 2px 12px;
     color: var(--portal-muted);
     font-size: 0.85rem;
   }
@@ -13370,13 +13441,24 @@
     gap: 20px;
   }
 
+  .workout-create-draft {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+
+  .workout-create-draft p { margin: 0; color: var(--portal-muted); }
+  .workout-create-draft button { min-height: 44px; }
+
   .workout-create-flow {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
   }
 
-  .workout-create-flow span {
+  .workout-create-flow a {
     display: flex;
     align-items: center;
     gap: 9px;
@@ -13388,6 +13470,15 @@
     color: var(--portal-ink);
     font-size: 0.85rem;
     font-weight: 650;
+    text-decoration: none;
+  }
+
+  .workout-create-flow a:hover {
+    border-color: var(--portal-accent-strong);
+  }
+
+  .workout-create [id][tabindex="-1"] {
+    scroll-margin-block-start: 90px;
   }
 
   .workout-create-flow b {
@@ -13723,7 +13814,7 @@
       gap: 5px;
     }
 
-    .workout-create-flow span {
+    .workout-create-flow a {
       display: grid;
       justify-items: center;
       padding: 9px 5px;
@@ -13752,6 +13843,26 @@
       grid-template-columns: 1fr;
       align-items: flex-start;
     }
+  }
+
+  .personal-workout-sync {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--portal-border);
+    border-radius: 12px;
+    color: var(--portal-muted);
+  }
+
+  .personal-workout-sync p {
+    margin: 0;
+    flex: 1 1 200px;
+  }
+
+  .personal-workout-sync .button {
+    min-height: 44px;
   }
 
   .personal-empty {
@@ -24225,12 +24336,6 @@
       grid-column: 1;
     }
 
-    .personal-workout-meta {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 4px;
-    }
-
     .personal-student-item,
     .personal-eval-item,
     .personal-workout-item {
@@ -30347,6 +30452,7 @@
   }
 
   .admin-email-hub .admin-email-message {
+    scroll-margin-top: 88px;
     background: rgba(255, 255, 255, 0.95);
   }
 
@@ -31660,9 +31766,21 @@
     flex-wrap: wrap;
   }
 
-  .notifications-admin-form {
+  .notifications-admin-form,
+  .notifications-admin-fields {
     display: grid;
     gap: 16px;
+  }
+
+  .notifications-admin-fields {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-inline-size: 0;
+  }
+
+  .notifications-admin-review {
+    overflow-wrap: anywhere;
   }
 
   .notifications-admin-row {
@@ -32572,7 +32690,7 @@
   .treinor-sheet {
     position: fixed;
     inset: 0;
-    z-index: 70;
+    z-index: 1200;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -32595,6 +32713,7 @@
     position: relative;
     width: min(980px, calc(100vw - 32px));
     max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 40px);
     background: #fff;
     border-radius: 24px;
     padding: 20px;
@@ -32820,6 +32939,7 @@
       padding: 16px;
       width: calc(100vw - 24px);
       max-height: calc(100vh - 24px);
+      max-height: calc(100dvh - 24px);
     }
   }
 }
@@ -32853,7 +32973,7 @@
 
   .admin-overview::before {
     top: -160px;
-    right: -110px;
+    right: 0;
     background: radial-gradient(circle, rgba(37, 99, 235, 0.14), transparent 70%);
   }
 
@@ -33111,6 +33231,11 @@
     padding: 12px 14px;
   }
 
+  .admin-overview-foot > div {
+    display: grid;
+    gap: 4px;
+  }
+
   .admin-overview-foot span {
     font-size: 0.78rem;
     color: var(--overview-muted);
@@ -33175,6 +33300,11 @@
     border-radius: 14px;
     border: 1px solid rgba(15, 23, 42, 0.08);
     background: rgba(15, 23, 42, 0.04);
+  }
+
+  .admin-overview-alert-item > :first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .admin-overview-alert-item strong {

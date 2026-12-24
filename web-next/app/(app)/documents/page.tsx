@@ -1,234 +1,129 @@
 'use client';
 
-import { useMemo } from 'react';
-import PageShell from '@/components/PageShell';
 import Link from 'next/link';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { CaretRight, FileText } from '@phosphor-icons/react';
+import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
-import DataTable from '@/components/data/DataTable';
-import { formatDate, useCollectionData, useUserScope } from '@/lib/firestoreHooks';
-
-interface DocumentRow {
-  id: string;
-  titulo?: string;
-  nome?: string;
-  createdAt?: any;
-  data?: any;
-}
-
-const getDateValue = (row: DocumentRow) => {
-  const value = row.createdAt ?? row.data;
-  if (!value) return null;
-  if (typeof value?.toDate === 'function') return value.toDate() as Date;
-  if (value instanceof Date) return value;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
+import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
+import { normalizeDirectorySearch } from '@/lib/adminDirectoryRole';
+import { getDocumentLibraryFilter, rememberDocumentLibraryFilter } from '@/lib/firestoreSnapshotCache';
+import { getEvaluationDate } from '@/lib/evaluationStatus';
+import { adminStudentBreadcrumb } from '@/lib/adminStudentScope';
+import { getDocumentTitle, useDocumentScope, type DocumentRow } from './useDocumentScope';
+import styles from './documentsWorkspace.module.css';
 
 export default function DocumentsPage() {
-  const { userId } = useUserScope();
-  const { data } = useCollectionData<DocumentRow>(['users', userId, 'arquivos']);
   const router = useRouter();
-
-  const latestDocument = useMemo(() => {
-    if (!data.length) return null;
-    return [...data].sort((a, b) => {
-      const aTime = getDateValue(a)?.getTime?.() ?? 0;
-      const bTime = getDateValue(b)?.getTime?.() ?? 0;
-      return bTime - aTime;
-    })[0];
-  }, [data]);
-
-  const recentCount = useMemo(() => {
-    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    return data.filter((row) => {
-      const date = getDateValue(row);
-      return date ? date.getTime() >= cutoff : false;
-    }).length;
-  }, [data]);
-
-  const assistantPrompts = [
-    'Resuma um laudo para o aluno em linguagem simples.',
-    'Crie orientacoes com base no documento enviado.',
-    'Liste os proximos passos a partir deste exame.',
-  ];
-
-  const handleAssistantPrompt = (prompt: string) => {
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem('mh-assistant-prompt', prompt);
-    }
-    router.push('/ai/assistant');
+  const { user, userId, isStudent, isPersonal, isAdmin, roster, linkedStudent, scopeQuery, adminTarget, hasAdminScope, setAdminScope } = useDocumentScope();
+  const { data, loading, error, online, hasSnapshot, refresh } = useCollectionData<DocumentRow>(userId ? ['users', userId, 'arquivos'] : []);
+  const searchId = useId();
+  const ownerUid = user?.uid || '';
+  const scope = JSON.stringify([ownerUid, userId]);
+  const [filter, setFilter] = useState<{ scope: string; value: string } | null>(null);
+  const value = filter?.scope === scope ? filter.value : getDocumentLibraryFilter(ownerUid, userId);
+  const term = normalizeDirectorySearch(value);
+  const documents = useMemo(() => [...data].sort((left, right) =>
+    (getEvaluationDate(right.createdAt ?? right.data)?.getTime() ?? 0) -
+    (getEvaluationDate(left.createdAt ?? left.data)?.getTime() ?? 0)
+  ), [data]);
+  const visibleDocuments = term ? documents.filter((row) => normalizeDirectorySearch(getDocumentTitle(row)).includes(term)) : documents;
+  const denied = Boolean(error && 'code' in error && ['permission-denied', 'unauthenticated'].includes(String(error.code)));
+  const changeFilter = (next: string) => {
+    setFilter({ scope, value: next });
+    rememberDocumentLibraryFilter(ownerUid, userId, next);
   };
 
-  const latestDateLabel = latestDocument
-    ? formatDate(latestDocument.createdAt ?? latestDocument.data)
-    : '-';
+  useEffect(() => {
+    if (!error || denied) return;
+    window.addEventListener('online', refresh);
+    return () => window.removeEventListener('online', refresh);
+  }, [error, denied, refresh]);
+
+  const uploadHref = '/documents/upload' + scopeQuery;
 
   return (
     <PageShell
-      title="Documentos"
-      description="Arquivos, laudos e anexos dos alunos."
-      actions={[{ label: 'Enviar documento', href: '/documents/upload' }]}
+      title={isStudent ? 'Meus arquivos' : 'Documentos'}
+      description={isStudent ? 'Consulte os arquivos compartilhados com você e os que adicionou.' : 'Consulte e envie arquivos para o aluno selecionado.'}
+      breadcrumbs={adminTarget ? [adminStudentBreadcrumb(adminTarget)]
+        : isPersonal && userId ? [{ label: 'Ficha do aluno', href: `/students/${encodeURIComponent(userId)}` }] : undefined}
     >
-      <UserScopePicker />
-
-      <div className="documents-layout">
-        <div className="portal-card portal-card--highlight documents-hero">
-          <div className="documents-hero-copy">
-            <p className="portal-pill">Biblioteca do aluno</p>
-            <h2>Centralize laudos, exames e anexos em um so lugar.</h2>
-            <p className="subtle">
-              Envie arquivos para o aluno, acompanhe o historico e use o MH Assistente para gerar
-              resumos e orientacoes em segundos.
-            </p>
-            <div className="documents-hero-actions">
-              <Link href="/documents/upload" className="button">
-                Enviar documento
-              </Link>
-              <Link href="/documents/aluno" className="button secondary">
-                Ver arquivos do aluno
-              </Link>
-            </div>
-            <div className="documents-hero-tags">
-              <span className="portal-tag">Compartilhado automaticamente</span>
-              <span className="portal-tag">PDF, imagens e laudos</span>
-              <span className="portal-tag">Historico organizado</span>
-            </div>
-          </div>
-          <div className="portal-metrics documents-metrics">
-            <div className="portal-metric-card">
-              <strong>{data.length}</strong>
-              <span>Documentos cadastrados</span>
-            </div>
-            <div className="portal-metric-card">
-              <strong>{recentCount}</strong>
-              <span>Ultimos 7 dias</span>
-            </div>
-            <div className="portal-metric-card">
-              <strong>{latestDateLabel}</strong>
-              <span>Ultimo envio</span>
-            </div>
-            <div className="portal-metric-card">
-              <strong>{userId ? 'Ativo' : '-'}</strong>
-              <span>Destino configurado</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="portal-section">
-          <div className="portal-section-header">
-            <div>
-              <h2>Acoes rapidas</h2>
-              <p className="subtle">Envie e acompanhe os arquivos do aluno sem perder tempo.</p>
-            </div>
-          </div>
-          <div className="portal-actions documents-actions">
-            <Link href="/documents/upload" className="portal-action-card">
-              <div>
-                <strong>Enviar documento</strong>
-                <span>Upload rapido com compartilhamento automatico.</span>
-              </div>
-              <span className="portal-action-arrow">-&gt;</span>
-            </Link>
-            <Link href="/documents/aluno" className="portal-action-card">
-              <div>
-                <strong>Arquivos do aluno</strong>
-                <span>Veja tudo o que ja foi enviado.</span>
-              </div>
-              <span className="portal-action-arrow">-&gt;</span>
-            </Link>
-            <Link href="/ai/assistant" className="portal-action-card">
-              <div>
-                <strong>MH Assistente</strong>
-                <span>Resuma documentos e gere orientacoes.</span>
-              </div>
-              <span className="portal-action-arrow">-&gt;</span>
-            </Link>
-          </div>
-        </div>
-
-        <div className="portal-grid portal-grid--2 documents-secondary-grid">
-          <div className="portal-card documents-assistant-card">
-            <div>
-              <p className="portal-pill">MH Assistente</p>
-              <h3>Transforme documentos em planos de acao.</h3>
-              <p className="subtle" style={{ marginTop: 6 }}>
-                Copie o conteudo do laudo e gere orientacoes claras para o aluno.
-              </p>
-            </div>
-            <div className="documents-assistant-actions">
-              <button type="button" className="button" onClick={() => router.push('/ai/assistant')}>
-                Abrir assistente
-              </button>
-              <Link href="/documents/upload" className="button secondary">
-                Enviar novo
-              </Link>
-            </div>
-            <div className="documents-assistant-prompts">
-              {assistantPrompts.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  className="documents-assistant-chip"
-                  onClick={() => handleAssistantPrompt(prompt)}
+      <div className={styles.workspace}>
+        {isAdmin && (hasAdminScope ? <Link href="/documents" className="button secondary" onClick={() => setAdminScope('')}>Trocar aluno</Link> : <UserScopePicker />)}
+        <section className="card">
+          <div className={`${styles.toolbar}${isStudent ? ' ' + styles.studentToolbar : ''}`}>
+            {isPersonal ? (
+              <label>
+                Aluno
+                <select
+                  value={userId}
+                  disabled={!roster.students.length}
+                  onChange={(event) => router.replace(event.target.value ? '/documents?studentId=' + encodeURIComponent(event.target.value) : '/documents')}
                 >
-                  {prompt}
-                </button>
-              ))}
-            </div>
+                  <option value="">Selecione um aluno</option>
+                  {roster.students.map((student) => (
+                    <option key={student.id} value={student.uid || student.id}>
+                      {student.nome}{student.email ? ' · ' + student.email : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : isAdmin ? <h2>Biblioteca de documentos</h2> : null}
+            {userId && <Link href={uploadHref} className="button">{isStudent ? 'Adicionar arquivo' : 'Enviar documento'}</Link>}
           </div>
-
-          <div className="portal-card documents-share-card">
-            <div className="documents-share-header">
-              <div>
-                <p className="portal-pill">Visivel no aluno</p>
-                <h3>O aluno recebe tudo automaticamente.</h3>
-                <p className="subtle" style={{ marginTop: 6 }}>
-                  Vincule o arquivo ao aluno e ele aparece no app com data e descricao.
-                </p>
-              </div>
-              <Link href="/documents/aluno" className="button secondary sm">
-                Ver biblioteca
-              </Link>
-            </div>
-            <ul className="documents-checklist">
-              <li>Upload vinculado ao aluno selecionado.</li>
-              <li>Disponivel no app do aluno em segundos.</li>
-              <li>Historico organizado por data e titulo.</li>
-            </ul>
-          </div>
-        </div>
-
-        <div className="portal-card portal-card--table documents-table-card">
-          <div className="documents-table-header">
-            <div>
-              <h3>Biblioteca de documentos</h3>
-              <p className="subtle">Acompanhe o que ja foi compartilhado com o aluno.</p>
-            </div>
-            <Link href="/documents/upload" className="button secondary sm">
-              Enviar arquivo
-            </Link>
-          </div>
-          {userId ? (
-            <DataTable
-              rows={data}
-              columns={[
-                {
-                  key: 'titulo',
-                  label: 'Documento',
-                  render: (row) => <Link href={`/documents/view/${row.id}`}>{row.titulo ?? row.nome ?? '-'}</Link>,
-                },
-                { key: 'createdAt', label: 'Data', render: (row) => formatDate(row.createdAt ?? row.data) },
-              ]}
-              emptyMessage="Nenhum documento encontrado."
-            />
-          ) : (
-            <div className="portal-empty">
-              <strong>Informe um UID para listar documentos.</strong>
-              <span>Selecione o aluno para carregar os arquivos enviados.</span>
+          {isPersonal && roster.loading && !roster.students.length && <p className="subtle" role="status">Buscando alunos…</p>}
+          {isPersonal && roster.error && (
+            <p className="subtle" role="status">{roster.error} <button className="button secondary sm" type="button" onClick={roster.retry}>Atualizar lista</button></p>
+          )}
+          {isPersonal && roster.hasUnconfirmedLinks && <p className="subtle">Cadastros com vínculo antigo precisam confirmar o vínculo para compartilhar documentos.</p>}
+          {linkedStudent && <h2>Arquivos de {linkedStudent.nome}</h2>}
+          {userId && !online && (
+            <p className={styles.syncNotice} role="status">
+              {documents.length ? 'Sem conexão. Exibindo os últimos documentos consultados.' : 'Reconecte-se para consultar os documentos.'}
+            </p>
+          )}
+          {userId && online && error && (
+            <div className={styles.syncNotice} role="status">
+              <p>{denied ? 'Sua conta não tem acesso a esta biblioteca.' : 'Não foi possível atualizar os documentos.'}</p>
+              {!denied && <button type="button" className="button secondary sm" onClick={refresh}>Atualizar documentos</button>}
             </div>
           )}
-        </div>
+          {userId && (documents.length > 1 || value) && !denied && (
+            <div className={styles.search}>
+              <label htmlFor={searchId}>Buscar documentos pelo nome</label>
+              <div>
+                <input id={searchId} type="search" maxLength={120} value={value} onChange={(event) => changeFilter(event.target.value)} />
+                {value && <button type="button" className="button secondary sm" onClick={() => changeFilter('')}>Limpar busca</button>}
+              </div>
+            </div>
+          )}
+          {!userId ? (
+            (!(isPersonal && roster.loading) && <p className="subtle">Escolha um aluno para consultar os arquivos.</p>)
+          ) : visibleDocuments.length > 0 ? (
+            <ul className={styles.list} aria-label="Documentos">
+              {visibleDocuments.map((row) => (
+                <li key={row.id}>
+                  <Link
+                    className={styles.row}
+                    href={'/documents/view/' + encodeURIComponent(row.id) + scopeQuery}
+                    aria-label={'Abrir ' + getDocumentTitle(row)}
+                  >
+                    <span className={styles.fileIcon}><FileText size={20} aria-hidden="true" /></span>
+                    <div>
+                      <strong>{getDocumentTitle(row)}</strong>
+                      <p className="subtle">{formatDate(row.createdAt ?? row.data)}</p>
+                    </div>
+                    <CaretRight size={16} aria-hidden="true" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : loading ? <p role="status">Consultando documentos…</p>
+            : documents.length > 0 && term ? <p role="status">Nenhum documento corresponde à busca.</p>
+            : online && !error && hasSnapshot && <p role="status">{isStudent ? 'Você ainda não tem arquivos disponíveis.' : 'Nenhum documento cadastrado para este aluno.'}</p>}
+        </section>
       </div>
     </PageShell>
   );

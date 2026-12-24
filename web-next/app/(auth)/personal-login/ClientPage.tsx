@@ -4,14 +4,15 @@ import Link from 'next/link';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { internalAuthRedirect } from '@/lib/authRedirect';
+import { internalAuthRedirect, loginLinkWithRedirect } from '@/lib/authRedirect';
 import styles from '../responsive-auth.module.css';
 
 export default function PersonalLoginPage() {
   const { loginAsPersonal, isAuthenticated } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo = internalAuthRedirect(searchParams.get('redirect'), '/app');
+  const redirectParam = searchParams.get('redirect');
+  const redirectTo = internalAuthRedirect(redirectParam, '/app');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -98,10 +99,10 @@ export default function PersonalLoginPage() {
         </button>
       </form>
       <div className="auth-links">
-        <Link href="/forgot-password" className="auth-link">
+        <Link href={loginLinkWithRedirect('/forgot-password?from=personal', redirectParam)} className="auth-link">
           Esqueci a senha
         </Link>
-        <Link href="/login" className="auth-link">
+        <Link href={loginLinkWithRedirect('/login', redirectParam)} className="auth-link">
           Login comum
         </Link>
       </div>

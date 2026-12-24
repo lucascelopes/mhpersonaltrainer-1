@@ -15,6 +15,7 @@ export type DashboardSnapshot = {
   alunos: Aluno[];
   avaliacoes: Avaliacao[];
   stats: DashboardStats;
+  studentSections?: { workouts?: boolean; evaluations?: boolean };
   upcomingEvaluations?: UpcomingEvaluationSummary[];
   recentWorkouts?: RecentWorkoutSummary[];
 };
@@ -33,15 +34,17 @@ const reviveSnapshot = (data: DashboardSnapshot): DashboardSnapshot => ({
     ...item,
     dataCriacao: dateOrUndefined(item.dataCriacao),
     lastCompletedAt: dateOrUndefined(item.lastCompletedAt),
+    lastSessionAt: dateOrUndefined(item.lastSessionAt),
   })),
-  alunos: data.alunos.map((item) => ({
+  alunos: data.alunos.map(({ ultimoTreino, ...item }: Aluno & { ultimoTreino?: unknown }) => ({
     ...item,
-    ultimoTreino: dateOrUndefined(item.ultimoTreino),
+    ultimoAcesso: dateOrUndefined(item.ultimoAcesso ?? ultimoTreino),
     alunoDesde: dateOrUndefined(item.alunoDesde),
     personalVinculadoEm: dateOrUndefined(item.personalVinculadoEm),
   })),
   avaliacoes: data.avaliacoes.map((item) => ({ ...item, data: dateOrUndefined(item.data) || new Date(0) })),
   stats: data.stats,
+  studentSections: data.studentSections,
   upcomingEvaluations: Array.isArray(data.upcomingEvaluations)
     ? data.upcomingEvaluations.map((item) => ({ ...item, scheduledAt: dateOrUndefined(item.scheduledAt) }))
     : [],

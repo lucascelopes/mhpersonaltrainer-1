@@ -1,0 +1,186 @@
+.profile,
+.overview {
+  min-width: 0;
+}
+
+.overview {
+  display: grid;
+  gap: 16px;
+}
+
+.profile {
+  container-type: inline-size;
+}
+
+.content {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.unavailable {
+  display: grid;
+  gap: 12px;
+}
+
+.unavailable h2,
+.unavailable p {
+  margin: 0;
+}
+
+.recoveryActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.recoveryActions :is(a, button) {
+  min-height: 44px;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notice p {
+  margin: 0;
+}
+
+.overview p,
+.identityText h2,
+.metrics,
+.metrics dd {
+  margin: 0;
+}
+
+.identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: clamp(54px, 10vw, 74px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text-primary);
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.identityText {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.identityText h2 {
+  font-size: clamp(1.3rem, 2.4vw, 1.8rem);
+  line-height: 1.2;
+}
+
+.status,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.actions :is(a, button) {
+  min-height: 44px;
+  white-space: normal;
+  text-align: center;
+}
+
+.popover[hidden] {
+  display: none;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 12px 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.metrics dt {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.metrics dd {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.technical {
+  overflow-wrap: anywhere;
+}
+
+.technical summary {
+  cursor: pointer;
+}
+
+.photoPreview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.profile :global(.student-profile-file) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.shortcuts {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr));
+}
+
+.shortcuts > :global(.student-profile-action) {
+  align-content: start;
+  gap: 4px;
+  min-height: 0;
+  padding: 12px;
+  border-radius: 12px;
+  line-height: 1.35;
+}
+
+@container (min-width: 800px) {
+  .content {
+    grid-template-columns: minmax(0, 1fr) minmax(270px, 32%);
+  }
+}
+
+@media (max-width: 600px) {
+  .actions > * {
+    flex: 1 1 126px;
+  }
+
+  .actions > * > button {
+    width: 100%;
+  }
+}

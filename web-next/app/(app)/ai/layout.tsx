@@ -10,7 +10,7 @@ export default function AiLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const aiAccess = useAiAccessStatus();
   const allowFreeRoute = pathname === '/ai/assistant';
-  const isLocked = !aiAccess.loading && !aiAccess.premium && !allowFreeRoute;
+  const isLocked = !aiAccess.premium && !allowFreeRoute;
 
   return (
     <div className="ai-route-shell">
@@ -19,8 +19,7 @@ export default function AiLayout({ children }: { children: ReactNode }) {
         <div className="card" style={{ marginTop: 12 }}>
           <h3>Recurso Premium</h3>
           <p className="subtle" style={{ marginTop: 6 }}>
-            Recursos avancados de IA (insights e analise postural por imagem) sao exclusivos do
-            plano Premium.
+            Esta ferramenta faz parte do plano Premium. O chat do assistente também está disponível com os créditos diários da sua conta.
           </p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
             <Link href="/profile/subscription" className="button">

@@ -8,13 +8,17 @@ import { useAuth } from '@/lib/auth';
 import { firestoreHelpers, formatDate, useCollectionData } from '@/lib/firestoreHooks';
 import { ensureConversation, findPersonalByCode, listenToConversations } from '@/lib/services/chat';
 import { forgetMemoryList, getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
+import { readChatInput, rememberChatInput } from '@/lib/chatSession';
 import type { Conversation } from '@/lib/types/chat';
 
 interface ConversationRow {
   id: string;
   lastMessage?: string;
   updatedAt?: unknown;
+  lastMessageAt?: unknown;
   type?: string;
+  participants?: string[];
+  participantInfo?: Record<string, { name?: string; photoUrl?: string }>;
 }
 
 interface StudentConversationItem {
@@ -45,6 +49,8 @@ const getInitial = (name?: string) => {
   return name.trim().charAt(0).toUpperCase() || '?';
 };
 
+const normalizeSearch = (value: string) => value.trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('pt-BR');
+
 const IconSearch = () => (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="student-icon">
     <circle cx="11" cy="11" r="7" />
@@ -63,7 +69,14 @@ export default function ChatPage() {
   const { user, role } = useAuth();
   const router = useRouter();
   const isStudent = role === 'aluno';
-  const [studentSearch, setStudentSearch] = useState('');
+  const searchKey = user?.uid ? JSON.stringify(['chat-search', user.uid]) : '';
+  const [search, setSearch] = useState(() => readChatInput(searchKey));
+  const changeSearch = (value: string) => {
+    setSearch(value);
+    rememberChatInput(searchKey, value);
+  };
+  const [openingId, setOpeningId] = useState('');
+  const [openError, setOpenError] = useState('');
   const conversationScope = 'chat:student-conversations';
   const contactScope = `chat:personal:${user?.personalAccountId || user?.codigoPersonal || ''}`;
   const linkedPersonalContact = user?.personalAccountId
@@ -82,7 +95,19 @@ export default function ChatPage() {
     () => (user?.uid ? [firestoreHelpers.where('participants', 'array-contains', user.uid)] : []),
     [user?.uid]
   );
-  const { data: portalConversations } = useCollectionData<ConversationRow>(['conversations'], constraints);
+  const { data: portalConversations, loading: portalLoading, error: portalError, refresh: refreshPortal } = useCollectionData<ConversationRow>(
+    user?.uid && !isStudent ? ['conversations'] : [], constraints,
+  );
+  const term = normalizeSearch(search);
+  const portalRows = portalConversations.filter((row) => {
+    if (!term) return true;
+    const contactId = row.participants?.find((id) => id !== user?.uid);
+    const name = contactId ? row.participantInfo?.[contactId]?.name : '';
+    return normalizeSearch(name || typeLabel(row.type)).includes(term);
+  }).sort((a, b) =>
+    Number((b.lastMessageAt as { toMillis?: () => number })?.toMillis?.() || 0) -
+    Number((a.lastMessageAt as { toMillis?: () => number })?.toMillis?.() || 0),
+  );
 
   useEffect(() => {
     if (!isStudent || !user?.uid) {
@@ -217,19 +242,19 @@ export default function ChatPage() {
     });
   }, [isStudent, studentContacts, studentConversationItems]);
 
-  const filteredStudentContacts = useMemo(() => {
-    const query = studentSearch.trim().toLowerCase();
-    if (!query) return studentMergedContacts;
-    return studentMergedContacts.filter((item) => item.name.toLowerCase().includes(query));
-  }, [studentMergedContacts, studentSearch]);
+  const filteredStudentContacts = useMemo(() => term
+    ? studentMergedContacts.filter((item) => normalizeSearch(item.name).includes(term))
+    : studentMergedContacts, [studentMergedContacts, term]);
 
   const handleOpenStudentConversation = async (item: StudentConversationItem) => {
-    if (!user?.uid) return;
+    if (!user?.uid || openingId) return;
+    setOpenError('');
     if (item.conversationId) {
       router.push(`/chat/${item.conversationId}`);
       return;
     }
 
+    setOpeningId(item.id);
     try {
       const conversation = await ensureConversation({
         userId: user.uid,
@@ -241,16 +266,18 @@ export default function ChatPage() {
         type: item.isSupport ? 'support' : 'direct',
       });
       router.push(`/chat/${conversation.id}`);
-    } catch (error) {
-      console.error('Nao foi possivel abrir conversa:', error);
+    } catch {
+      setOpenError('Não foi possível abrir a conversa. Confira a conexão e tente novamente.');
+    } finally {
+      setOpeningId('');
     }
   };
 
-  const typeLabel = (type?: string) => {
+  function typeLabel(type?: string) {
     if (type === 'support') return 'Suporte';
     if (type === 'ai') return 'IA';
     return 'Aluno';
-  };
+  }
 
   if (isStudent) {
     return (
@@ -262,24 +289,25 @@ export default function ChatPage() {
         </header>
 
         <div className="student-card student-chat-search-card">
-          <label className="student-chat-search" aria-label="Buscar conversa">
+          <label className="student-chat-search">
             <IconSearch />
             <input
               type="search"
+              aria-label="Buscar conversa"
               placeholder="Buscar conversa"
-              value={studentSearch}
-              onChange={(event) => setStudentSearch(event.target.value)}
+              value={search}
+              onChange={(event) => changeSearch(event.target.value)}
             />
           </label>
         </div>
 
-        <Link href="/chat/ai" className="student-card student-chat-ai-row">
+        <Link href="/ai/assistant" className="student-card student-chat-ai-row">
           <div className="student-chat-ai-icon">
             <IconSpark />
           </div>
           <div className="student-chat-ai-meta">
             <strong>Assistente IA</strong>
-            <span>Peca ajuda para montar treinos e tirar duvidas.</span>
+            <span>Tire dúvidas sobre seu treino.</span>
           </div>
           <span className="student-chat-ai-next">{'>'}</span>
         </Link>
@@ -289,6 +317,7 @@ export default function ChatPage() {
             <strong>Minhas conversas</strong>
             <span>{filteredStudentContacts.length} contatos</span>
           </div>
+          {openError && <p role="alert">{openError}</p>}
           <div className="student-chat-list">
             {filteredStudentContacts.length ? (
               filteredStudentContacts.map((item) => {
@@ -299,6 +328,7 @@ export default function ChatPage() {
                     type="button"
                     className="student-chat-item"
                     onClick={() => handleOpenStudentConversation(item)}
+                    disabled={Boolean(openingId)}
                   >
                     <div className="student-chat-avatar">
                       {item.avatar ? (
@@ -316,7 +346,7 @@ export default function ChatPage() {
                         <span className="student-chat-time">{item.time || ''}</span>
                       </div>
                       <div className="student-chat-foot">
-                        <p>{item.lastMessage || 'Sem mensagens'}</p>
+                        <p>{openingId === item.id ? 'Abrindo conversa…' : item.lastMessage || 'Sem mensagens'}</p>
                         {hasUnread ? (
                           <span className="student-chat-unread-dot" aria-label="Mensagens nao lidas" />
                         ) : null}
@@ -328,9 +358,8 @@ export default function ChatPage() {
             ) : (
               <div className="student-chat-empty">
                 <p>Nenhuma conversa encontrada.</p>
-                <Link href="/support/ticket" className="student-inline-button">
-                  Falar com suporte
-                </Link>
+                {term ? <button type="button" className="student-inline-button" onClick={() => changeSearch('')}>Limpar busca</button>
+                  : <Link href="/support/ticket" className="student-inline-button">Falar com suporte</Link>}
               </div>
             )}
           </div>
@@ -343,25 +372,35 @@ export default function ChatPage() {
     <PageShell title="Chat" description="Conversas com alunos e grupos.">
       <div className="chat-shell">
         <div className="chat-list">
-          {portalConversations.length ? (
-            portalConversations.map((row) => (
-              <Link key={row.id} href={`/chat/${row.id}`} className="chat-card">
+          <label className="chat-search">
+            <span>Buscar conversa</span>
+            <input type="search" value={search} onChange={(event) => changeSearch(event.target.value)} placeholder="Nome do contato" />
+          </label>
+          {portalError && <div role="status"><p>Não foi possível carregar as conversas.</p><button type="button" className="button secondary" onClick={refreshPortal}>Tentar novamente</button></div>}
+          {portalRows.length ? (
+            portalRows.map((row) => {
+              const contactId = row.participants?.find((id) => id !== user?.uid);
+              const contact = contactId ? row.participantInfo?.[contactId] : undefined;
+              return (
+              <Link key={row.id} href={`/chat/${encodeURIComponent(row.id)}`} className="chat-card">
                 <div>
-                  <strong>{typeLabel(row.type)}</strong>
+                  <strong>{contact?.name || typeLabel(row.type)}</strong>
                   <p>{row.lastMessage || 'Sem mensagens ainda.'}</p>
                 </div>
                 <div className="chat-meta">
                   <span>{typeLabel(row.type)}</span>
-                  <span>{formatDate(row.updatedAt)}</span>
+                  <span>{formatDate(row.lastMessageAt || row.updatedAt)}</span>
                 </div>
               </Link>
-            ))
-          ) : (
+              );
+            })
+          ) : portalLoading ? (
+            <p role="status">Buscando conversas…</p>
+          ) : !portalError && (
             <div className="chat-empty">
               <p>Nenhuma conversa encontrada.</p>
-              <Link href="/support/ticket" className="portal-link">
-                Falar com suporte
-              </Link>
+              {term ? <button type="button" className="button secondary" onClick={() => changeSearch('')}>Limpar busca</button>
+                : <Link href="/support/ticket" className="portal-link">Falar com suporte</Link>}
             </div>
           )}
         </div>

@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDocs,
+  getDocsFromServer,
   getDoc,
   addDoc,
   updateDoc,
@@ -10,8 +11,12 @@ import {
   where,
   orderBy,
   Timestamp,
+  runTransaction,
+  type DocumentData,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import { db, getFirebaseApp } from './firebase';
+import { getScheduleDateKey } from '../scheduleDate';
 import {
   Appointment,
   AppointmentType,
@@ -20,7 +25,26 @@ import {
   TimeSlot,
 } from '../types/scheduling';
 
-const APPOINTMENTS_COLLECTION = 'agendamento_mh_agendamento';
+export const APPOINTMENTS_COLLECTION = 'agendamento_mh_agendamento';
+const inactiveStatuses = new Set(['cancelado', 'reagendado', 'nao_compareceu']);
+
+function timeInMinutes(value: unknown): number {
+  if (typeof value !== 'string') return NaN;
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim());
+  return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+}
+
+export function hasAppointmentConflict(appointments: Appointment[], start: string, end: string): boolean {
+  const startMinutes = timeInMinutes(start);
+  const endMinutes = timeInMinutes(end);
+  if (!(startMinutes < endMinutes)) return false;
+  return appointments.some(({ status, horaInicio, horaFim }) => {
+    if (inactiveStatuses.has(status)) return false;
+    const bookedStart = timeInMinutes(horaInicio);
+    const bookedEnd = timeInMinutes(horaFim);
+    return bookedStart < bookedEnd && startMinutes < bookedEnd && bookedStart < endMinutes;
+  });
+}
 
 interface FetchResult<T> {
   data?: T;
@@ -54,27 +78,8 @@ export async function fetchAppointments(
     );
 
     const snapshot = await getDocs(q);
-    const appointments: Appointment[] = snapshot.docs.map((doc) => {
-      const data = doc.data();
-      return {
-        id: doc.id,
-        alunoId: data.alunoId,
-        personalId: data.personalId,
-        alunoNome: data.alunoNome,
-        personalNome: data.personalNome,
-        data: convertFirebaseTimestamp(data.data),
-        horaInicio: data.horaInicio,
-        horaFim: data.horaFim,
-        tipo: data.tipo as AppointmentType,
-        status: data.status as AppointmentStatus,
-        servico: data.servico,
-        valor: data.valor,
-        observacoes: data.observacoes,
-        local: data.local,
-        createdAt: convertFirebaseTimestamp(data.createdAt),
-        updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
-      };
-    });
+    const appointments = snapshot.docs.map((item) => mapAppointment(item.id, item.data()));
+    appointments.sort((a, b) => b.data.getTime() - a.data.getTime());
 
     return { data: appointments };
   } catch (error: any) {
@@ -83,27 +88,7 @@ export async function fetchAppointments(
       const fieldToQuery = isPersonal ? 'personalId' : 'alunoId';
       const q = query(appointmentsRef, where(fieldToQuery, '==', userId));
       const snapshot = await getDocs(q);
-      const appointments: Appointment[] = snapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          id: doc.id,
-          alunoId: data.alunoId,
-          personalId: data.personalId,
-          alunoNome: data.alunoNome,
-          personalNome: data.personalNome,
-          data: convertFirebaseTimestamp(data.data),
-          horaInicio: data.horaInicio,
-          horaFim: data.horaFim,
-          tipo: data.tipo as AppointmentType,
-          status: data.status as AppointmentStatus,
-          servico: data.servico,
-          valor: data.valor,
-          observacoes: data.observacoes,
-          local: data.local,
-          createdAt: convertFirebaseTimestamp(data.createdAt),
-          updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
-        };
-      });
+      const appointments = snapshot.docs.map((item) => mapAppointment(item.id, item.data()));
       appointments.sort((a, b) => b.data.getTime() - a.data.getTime());
       return { data: appointments };
     } catch (fallbackError: any) {
@@ -111,6 +96,34 @@ export async function fetchAppointments(
       return { error: fallbackError.message || error.message || 'Erro ao buscar agendamentos' };
     }
   }
+}
+
+export function mapAppointment(id: string, data: DocumentData): Appointment {
+  const start = data.startAt ? convertFirebaseTimestamp(data.startAt) : undefined;
+  const end = data.endAt ? convertFirebaseTimestamp(data.endAt) : undefined;
+  const localTime = (date: Date) => date.toLocaleTimeString('pt-BR', {
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+  return {
+    id,
+    alunoId: data.alunoId,
+    personalId: data.personalId,
+    alunoNome: data.alunoNome,
+    personalNome: data.personalNome,
+    data: start || convertFirebaseTimestamp(data.data),
+    horaInicio: start ? localTime(start) : data.horaInicio,
+    horaFim: end ? localTime(end) : data.horaFim,
+    endAtMs: end?.getTime(),
+    tipo: data.tipo as AppointmentType,
+    status: data.status as AppointmentStatus,
+    requestedByStudent: data.requestedByStudent === true,
+    servico: data.servico,
+    valor: data.valor,
+    observacoes: data.observacoes,
+    local: data.local,
+    createdAt: convertFirebaseTimestamp(data.createdAt),
+    updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
+  };
 }
 
 export async function fetchAppointmentById(
@@ -124,27 +137,7 @@ export async function fetchAppointmentById(
       return { error: 'Agendamento não encontrado' };
     }
 
-    const data = docSnap.data();
-    const appointment: Appointment = {
-      id: docSnap.id,
-      alunoId: data.alunoId,
-      personalId: data.personalId,
-      alunoNome: data.alunoNome,
-      personalNome: data.personalNome,
-      data: convertFirebaseTimestamp(data.data),
-      horaInicio: data.horaInicio,
-      horaFim: data.horaFim,
-      tipo: data.tipo as AppointmentType,
-      status: data.status as AppointmentStatus,
-      servico: data.servico,
-      valor: data.valor,
-      observacoes: data.observacoes,
-      local: data.local,
-      createdAt: convertFirebaseTimestamp(data.createdAt),
-      updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
-    };
-
-    return { data: appointment };
+    return { data: mapAppointment(docSnap.id, docSnap.data()) };
   } catch (error: any) {
     console.error('Error fetching appointment:', error);
     return { error: error.message || 'Erro ao buscar agendamento' };
@@ -170,6 +163,44 @@ export async function createAppointment(
   }
 }
 
+export async function bookWebAppointment(
+  booking: Pick<Appointment, 'alunoId' | 'personalId' | 'data' | 'horaInicio' | 'horaFim' | 'tipo' | 'observacoes'> & { attemptId: string; timeZone: string },
+): Promise<FetchResult<{ id: string; recovered?: boolean }>> {
+  try {
+    const { data: day, ...fields } = booking;
+    const nextDay = new Date(day);
+    nextDay.setDate(nextDay.getDate() + 1);
+    nextDay.setHours(0, 0, 0, 0);
+    const atTime = (value: string) => {
+      const [hours, minutes] = value.split(':').map(Number);
+      return new Date(day).setHours(hours, minutes, 0, 0);
+    };
+    const app = getFirebaseApp();
+    const functions = getFunctions(app, 'southamerica-east1');
+    if (process.env.NODE_ENV === 'development' && process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true' &&
+        app.options.projectId === 'demo-mhportal-qa') {
+      connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+    }
+    const request = {
+      ...fields,
+      dayKey: getScheduleDateKey(day),
+      startMs: day.getTime(),
+      endMs: nextDay.getTime(),
+      startAtMs: atTime(fields.horaInicio),
+      endAtMs: atTime(fields.horaFim),
+    };
+    const result = await httpsCallable<typeof request, { id: string; recovered?: boolean }>(functions, 'bookWebAppointment')(request);
+    if (result.data.id) return { data: result.data };
+  } catch (error) {
+    const { code, message } = error as { code?: string; message?: string };
+    if (message && ['functions/already-exists', 'functions/invalid-argument',
+      'functions/failed-precondition', 'functions/permission-denied', 'functions/unauthenticated'].includes(code || '')) {
+      return { error: message };
+    }
+  }
+  return { error: 'A confirmação não chegou. Confira a agenda ou tente novamente com os mesmos dados.' };
+}
+
 export async function updateAppointment(
   appointmentId: string,
   updates: Partial<Appointment>
@@ -193,16 +224,27 @@ export async function updateAppointment(
   }
 }
 
-export async function cancelAppointment(
-  appointmentId: string
+export async function changeAppointmentStatus(
+  appointmentId: string,
+  expected: AppointmentStatus,
+  next: 'confirmado' | 'cancelado',
 ): Promise<FetchResult<boolean>> {
-  return updateAppointment(appointmentId, { status: 'cancelado' });
-}
-
-export async function confirmAppointment(
-  appointmentId: string
-): Promise<FetchResult<boolean>> {
-  return updateAppointment(appointmentId, { status: 'confirmado' });
+  try {
+    const ref = doc(db, APPOINTMENTS_COLLECTION, appointmentId);
+    return await runTransaction(db, async (transaction) => {
+      const current = await transaction.get(ref);
+      if (!current.exists()) return { error: 'Este compromisso não está mais disponível.' };
+      const status = current.data().status;
+      if (status === next) return { data: true };
+      const canChange = status === expected && (status === 'agendado' ||
+        (status === 'confirmado' && next === 'cancelado'));
+      if (!canChange) return { error: 'O compromisso mudou. Confira o status atual.' };
+      transaction.update(ref, { status: next, updatedAt: Timestamp.now() });
+      return { data: true };
+    });
+  } catch {
+    return { error: 'Não foi possível atualizar o compromisso. Tente novamente.' };
+  }
 }
 
 export async function completeAppointment(
@@ -229,85 +271,39 @@ export async function fetchAppointmentsByDate(
   date: Date,
   isPersonal: boolean = false
 ): Promise<FetchResult<Appointment[]>> {
+  const startOfDay = new Date(date);
+  startOfDay.setHours(0, 0, 0, 0);
+  const nextDay = new Date(startOfDay);
+  nextDay.setDate(nextDay.getDate() + 1);
+  nextDay.setHours(0, 0, 0, 0);
+  const appointmentsRef = collection(db, APPOINTMENTS_COLLECTION);
+  const participant = where(isPersonal ? 'personalId' : 'alunoId', '==', userId);
   try {
-    const startOfDay = new Date(date);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(date);
-    endOfDay.setHours(23, 59, 59, 999);
-
-    const appointmentsRef = collection(db, APPOINTMENTS_COLLECTION);
-    const fieldToQuery = isPersonal ? 'personalId' : 'alunoId';
-    const q = query(
+    const snapshot = await getDocsFromServer(query(
       appointmentsRef,
-      where(fieldToQuery, '==', userId),
-      where('data', '>=', Timestamp.fromDate(startOfDay)),
-      where('data', '<=', Timestamp.fromDate(endOfDay)),
+      participant,
+      where('data', '>=', Timestamp.fromMillis(startOfDay.getTime() - 25 * 60 * 60 * 1000)),
+      where('data', '<', Timestamp.fromDate(nextDay)),
       orderBy('data', 'asc')
-    );
-
-    const snapshot = await getDocs(q);
-    const appointments: Appointment[] = snapshot.docs.map((doc) => {
-      const data = doc.data();
-      return {
-        id: doc.id,
-        alunoId: data.alunoId,
-        personalId: data.personalId,
-        alunoNome: data.alunoNome,
-        personalNome: data.personalNome,
-        data: convertFirebaseTimestamp(data.data),
-        horaInicio: data.horaInicio,
-        horaFim: data.horaFim,
-        tipo: data.tipo as AppointmentType,
-        status: data.status as AppointmentStatus,
-        servico: data.servico,
-        valor: data.valor,
-        observacoes: data.observacoes,
-        local: data.local,
-        createdAt: convertFirebaseTimestamp(data.createdAt),
-        updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
-      };
-    });
-
+    ));
+    const appointments = snapshot.docs.map((item) => mapAppointment(item.id, item.data()))
+      .filter((item) => item.data >= startOfDay && item.data < nextDay)
+      .sort((a, b) => a.data.getTime() - b.data.getTime());
     return { data: appointments };
   } catch (error: any) {
+    if (error.code !== 'failed-precondition') {
+      return { error: 'Não foi possível consultar os horários agora.' };
+    }
     try {
-      const startOfDay = new Date(date);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(date);
-      endOfDay.setHours(23, 59, 59, 999);
-
-      const appointmentsRef = collection(db, APPOINTMENTS_COLLECTION);
-      const fieldToQuery = isPersonal ? 'personalId' : 'alunoId';
-      const q = query(appointmentsRef, where(fieldToQuery, '==', userId));
-      const snapshot = await getDocs(q);
-      const appointments: Appointment[] = snapshot.docs.map((doc) => {
-        const data = doc.data();
-        return {
-          id: doc.id,
-          alunoId: data.alunoId,
-          personalId: data.personalId,
-          alunoNome: data.alunoNome,
-          personalNome: data.personalNome,
-          data: convertFirebaseTimestamp(data.data),
-          horaInicio: data.horaInicio,
-          horaFim: data.horaFim,
-          tipo: data.tipo as AppointmentType,
-          status: data.status as AppointmentStatus,
-          servico: data.servico,
-          valor: data.valor,
-          observacoes: data.observacoes,
-          local: data.local,
-          createdAt: convertFirebaseTimestamp(data.createdAt),
-          updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
-        };
-      });
-
-      const filtered = appointments.filter((apt) => apt.data >= startOfDay && apt.data <= endOfDay);
-      filtered.sort((a, b) => a.data.getTime() - b.data.getTime());
-      return { data: filtered };
-    } catch (fallbackError: any) {
-      console.error('Error fetching appointments by date:', fallbackError);
-      return { error: fallbackError.message || error.message || 'Erro ao buscar agendamentos por data' };
+      const snapshot = await getDocsFromServer(query(appointmentsRef, participant));
+      const appointments = snapshot.docs
+        .filter((item) => item.data().data != null)
+        .map((item) => mapAppointment(item.id, item.data()))
+        .filter((item) => item.data >= startOfDay && item.data < nextDay)
+        .sort((a, b) => a.data.getTime() - b.data.getTime());
+      return { data: appointments };
+    } catch {
+      return { error: 'Não foi possível consultar os horários agora.' };
     }
   }
 }
@@ -326,30 +322,7 @@ export async function fetchAppointmentsForStudents(
       chunks.map((ids) => getDocs(query(appointmentsRef, where('alunoId', 'in', ids))))
     );
 
-    const appointments: Appointment[] = [];
-    snapshots.forEach((snapshot) => {
-      snapshot.docs.forEach((docSnap) => {
-        const data = docSnap.data();
-        appointments.push({
-          id: docSnap.id,
-          alunoId: data.alunoId,
-          personalId: data.personalId,
-          alunoNome: data.alunoNome,
-          personalNome: data.personalNome,
-          data: convertFirebaseTimestamp(data.data),
-          horaInicio: data.horaInicio,
-          horaFim: data.horaFim,
-          tipo: data.tipo as AppointmentType,
-          status: data.status as AppointmentStatus,
-          servico: data.servico,
-          valor: data.valor,
-          observacoes: data.observacoes,
-          local: data.local,
-          createdAt: convertFirebaseTimestamp(data.createdAt),
-          updatedAt: data.updatedAt ? convertFirebaseTimestamp(data.updatedAt) : undefined,
-        });
-      });
-    });
+    const appointments = snapshots.flatMap((snapshot) => snapshot.docs.map((item) => mapAppointment(item.id, item.data())));
 
     appointments.sort((a, b) => b.data.getTime() - a.data.getTime());
     return { data: appointments };

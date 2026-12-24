@@ -14,10 +14,11 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAuthStore } from '../../src/store/authStore';
 import { useResponsive } from '../../src/hooks/useResponsive';
-import { fetchAerobicWorkouts, fetchUserWorkouts } from '../../src/services/workouts';
+import { useAerobicWorkoutList } from '../../src/hooks/useAerobicWorkoutList';
+import { fetchUserWorkouts } from '../../src/services/workouts';
 import { firestoreService, Aluno } from '../../src/services/firestoreService';
 import { AerobicWorkout, UserWorkout } from '../../src/types/workout';
-import { SearchableSelect } from '../../src/components/common';
+import { Button, SearchableSelect } from '../../src/components/common';
 
 export default function WorkoutsScreen() {
   const { colors, spacing, borderRadius, typography } = useTheme();
@@ -27,13 +28,13 @@ export default function WorkoutsScreen() {
   const [workouts, setWorkouts] = useState<UserWorkout[]>([]);
   const [students, setStudents] = useState<Aluno[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const [aerobicWorkouts, setAerobicWorkouts] = useState<AerobicWorkout[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
   const targetUserId = isPersonal ? selectedStudentId : user?.uid;
+  const aerobic = useAerobicWorkoutList(user?.uid, targetUserId);
   const studentOptions = students.map((student) => ({
     id: student.id,
     label: student.nome,
@@ -62,7 +63,6 @@ export default function WorkoutsScreen() {
     async (mode: 'initial' | 'refresh' | 'silent' = 'silent') => {
       if (!targetUserId) {
         setWorkouts([]);
-        setAerobicWorkouts([]);
         setLoading(false);
         setRefreshing(false);
         return;
@@ -73,12 +73,8 @@ export default function WorkoutsScreen() {
         setRefreshing(true);
       }
       try {
-        const [result, aerobicResult] = await Promise.all([
-          fetchUserWorkouts(targetUserId, false),
-          fetchAerobicWorkouts(targetUserId),
-        ]);
+        const result = await fetchUserWorkouts(targetUserId, false);
         setWorkouts(result.data || []);
-        setAerobicWorkouts(aerobicResult.data || []);
       } finally {
         if (mode === 'initial') {
           setLoading(false);
@@ -123,7 +119,7 @@ export default function WorkoutsScreen() {
 
   const listItems: WorkoutListItem[] = [
     ...workouts.map((item) => ({ kind: 'strength', data: item } as WorkoutListItem)),
-    ...aerobicWorkouts.map((item) => ({ kind: 'aerobic', data: item } as WorkoutListItem)),
+    ...aerobic.workouts.map((item) => ({ kind: 'aerobic', data: item } as WorkoutListItem)),
   ].sort((a, b) => {
     const aName =
       a.kind === 'strength'
@@ -337,13 +333,27 @@ export default function WorkoutsScreen() {
           ]}
           numColumns={isDesktop ? columns : 1}
           key={isDesktop ? 'desktop' : 'mobile'}
-          refreshing={refreshing}
-          onRefresh={() => loadWorkouts('refresh')}
+          refreshing={refreshing || aerobic.refreshing}
+          onRefresh={() => {
+            if (targetUserId) aerobic.retry();
+            void loadWorkouts('refresh');
+          }}
+          ListHeaderComponent={aerobic.error ? (
+            <View style={{ gap: spacing.sm, marginBottom: spacing.md }}>
+              <Text accessibilityRole="alert" style={[{ color: colors.secondaryText }, typography.bodySmall]}>
+                {aerobic.error === 'access' ? 'Você não tem acesso às rotinas de cárdio.'
+                  : aerobic.workouts.length ? 'Exibindo as últimas rotinas de cárdio disponíveis.'
+                  : 'Não foi possível consultar as rotinas de cárdio.'}
+              </Text>
+              {aerobic.error === 'unavailable' && <Button title="Tentar novamente" onPress={aerobic.retry} variant="outline" />}
+            </View>
+          ) : null}
           ListEmptyComponent={
             <View style={[styles.emptyContainer, { paddingVertical: spacing['4xl'] }]}>
               <Ionicons name="barbell-outline" size={64} color={colors.secondaryText} />
               <Text style={[{ color: colors.secondaryText, marginTop: spacing.md, marginBottom: spacing.xl }, typography.bodyLarge]}>
-                {loading ? 'Carregando...' : 'Nenhum treino encontrado'}
+                {loading || aerobic.loading || aerobic.refreshing ? 'Buscando treinos…'
+                  : aerobic.error ? 'Nenhum treino de força encontrado' : 'Nenhum treino encontrado'}
               </Text>
               {isPersonal && (
                 <TouchableOpacity

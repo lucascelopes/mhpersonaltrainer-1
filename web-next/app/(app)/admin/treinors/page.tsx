@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import { useCollectionData } from '@/lib/firestoreHooks';
@@ -10,6 +12,7 @@ import {
   deleteExercise,
   fetchExerciseById,
   moveExercisesToCollection,
+  newExerciseId,
   updateExercise,
 } from '@/lib/services/workouts';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -46,7 +49,6 @@ const toNullableString = (value: string) => {
 
 export default function AdminTreinorsPage() {
   const { data, loading, error } = useCollectionData(['treinors']);
-  const [isThemeDark, setIsThemeDark] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedColecao, setSelectedColecao] = useState('all');
   const [videoFilter, setVideoFilter] = useState<'all' | 'with-video' | 'no-video'>('all');
@@ -59,9 +61,14 @@ export default function AdminTreinorsPage() {
   const [sheetError, setSheetError] = useState('');
   const [sheetSuccess, setSheetSuccess] = useState('');
   const [initialName, setInitialName] = useState('');
+  const [initialVideoUrl, setInitialVideoUrl] = useState('');
   const [form, setForm] = useState<FieldState>({ ...emptyForm });
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoPreviewUrl, setVideoPreviewUrl] = useState('');
+  const newId = useRef('');
+  const saveInProgress = useRef(false);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const uploadedVideo = useRef<{ file: File; exerciseId: string; path: string; url?: string } | null>(null);
   const [quickDeletingId, setQuickDeletingId] = useState('');
   const [collectionSource, setCollectionSource] = useState('');
   const [collectionTarget, setCollectionTarget] = useState('');
@@ -74,7 +81,7 @@ export default function AdminTreinorsPage() {
       id: item.id,
       nome: item.treinosNoLIst || item.nomeDoTreino || 'Treino',
       colecao: item.colecao || 'geral',
-      videoUrl: item.videoUrl,
+      videoUrl: item.videoUrl1080 || item.videoUrl720 || item.videoUrl,
       adicionados: item.Adicionados,
     }));
   }, [data]);
@@ -132,12 +139,15 @@ export default function AdminTreinorsPage() {
   }, [treinors]);
 
   const openSheet = useCallback((id: string) => {
+    newId.current = '';
     setSheetMode('edit');
     setSelectedId(id);
     setIsSheetOpen(true);
   }, []);
 
   const openCreateSheet = useCallback(() => {
+    newId.current = '';
+    uploadedVideo.current = null;
     setSheetMode('create');
     setSelectedId('');
     setIsSheetOpen(true);
@@ -152,6 +162,7 @@ export default function AdminTreinorsPage() {
   }, []);
 
   const closeSheet = useCallback(() => {
+    if (saveInProgress.current) return;
     setIsSheetOpen(false);
     setSelectedId('');
     setSheetMode('edit');
@@ -161,7 +172,7 @@ export default function AdminTreinorsPage() {
   }, []);
 
   useEffect(() => {
-    if (!isSheetOpen || !selectedId) return;
+    if (!isSheetOpen || !selectedId || selectedId === newId.current) return;
     let active = true;
     const load = async () => {
       setSheetLoading(true);
@@ -178,13 +189,15 @@ export default function AdminTreinorsPage() {
         return;
       }
       const data = result.data;
-      const nome = data.nomeDoTreino || '';
+      const nome = data.nomeOriginal || data.nomeDoTreino;
       setInitialName(nome);
+      const savedVideoUrl = toStringValue(data.videoUrl1080 || data.videoUrl720 || data.videoUrl).trim();
+      setInitialVideoUrl(savedVideoUrl);
       setForm({
         nomeDoTreino: nome,
-        treinosNoLIst: nome,
+        treinosNoLIst: data.treinosNoLIst && data.treinosNoLIst !== nome ? data.treinosNoLIst : '',
         colecao: data.colecao || 'geral',
-        videoUrl: toStringValue(data.videoUrl),
+        videoUrl: savedVideoUrl,
       });
       setSheetLoading(false);
     };
@@ -238,49 +251,9 @@ export default function AdminTreinorsPage() {
     }
   }, [availableCollections, collectionSource]);
 
-  useEffect(() => {
-    const root = document.documentElement;
-    const syncTheme = () => {
-      const datasetTheme = root.dataset.theme;
-      if (datasetTheme === 'dark' || datasetTheme === 'light') {
-        setIsThemeDark(datasetTheme === 'dark');
-        return;
-      }
-
-      const storedTheme = localStorage.getItem('mh-theme');
-      if (storedTheme === 'dark' || storedTheme === 'light') {
-        setIsThemeDark(storedTheme === 'dark');
-        return;
-      }
-
-      setIsThemeDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
-    };
-
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onMediaChange = () => syncTheme();
-    media.addEventListener('change', onMediaChange);
-
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === 'mh-theme') {
-        syncTheme();
-      }
-    };
-    window.addEventListener('storage', onStorage);
-
-    return () => {
-      observer.disconnect();
-      media.removeEventListener('change', onMediaChange);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
-
   const sheetTitle = useMemo(() => {
     if (sheetMode === 'create') {
-      return form.nomeDoTreino || 'Novo treino';
+      return form.nomeDoTreino || 'Novo exercício';
     }
     if (initialName) return initialName;
     if (form.nomeDoTreino) return form.nomeDoTreino;
@@ -298,106 +271,82 @@ export default function AdminTreinorsPage() {
     return `${file.name} - ${sizeMb} MB`;
   };
 
-  const uploadVideoFile = async (exerciseId: string, file: File, label: string) => {
-    const safeLabel = label.replace(/[^a-z0-9-]/gi, '').toLowerCase() || 'video';
-    const storageRef = ref(
-      storage,
-      `treinors/${exerciseId}/videos/${safeLabel}-${Date.now()}-${file.name}`
-    );
+  const uploadVideoFile = async (exerciseId: string, file: File) => {
+    let uploadTarget = uploadedVideo.current;
+    if (uploadTarget?.file !== file || uploadTarget.exerciseId !== exerciseId) {
+      uploadTarget = {
+        file,
+        exerciseId,
+        path: `treinors/${exerciseId}/videos/principal-${Date.now()}-${file.name}`,
+      };
+      uploadedVideo.current = uploadTarget;
+    }
+    if (uploadTarget.url) return uploadTarget.url;
+    const storageRef = ref(storage, uploadTarget.path);
     const upload = await uploadBytes(storageRef, file);
-    return getDownloadURL(upload.ref);
+    uploadTarget.url = await getDownloadURL(upload.ref);
+    return uploadTarget.url;
   };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saveInProgress.current) return;
+    saveInProgress.current = true;
     setSheetSaving(true);
     setSheetError('');
     setSheetSuccess('');
     try {
-      if (!form.nomeDoTreino.trim()) {
-        setSheetError('Informe o nome do treino.');
-        setSheetSaving(false);
-        return;
-      }
+      const name = form.nomeDoTreino.trim();
+      if (!name) throw new Error('Informe o nome do exercício.');
+      const creating = sheetMode === 'create';
+      if (creating && !newId.current) newId.current = newExerciseId();
+      const exerciseId = creating ? newId.current : selectedId;
+      if (!exerciseId) return;
       let videoUrl = form.videoUrl.trim();
-
-      if (sheetMode === 'create') {
-        const payload = {
-          nomeDoTreino: form.nomeDoTreino.trim(),
-          treinosNoLIst: form.treinosNoLIst.trim() || form.nomeDoTreino.trim(),
-          colecao: form.colecao.trim() || 'geral',
-          videoUrl: null,
-          videoUrl1080: null,
-          videoUrl720: null,
-          Adicionados: 0,
-        };
-        const createResult = await createExercise(payload);
-        if (createResult.error || !createResult.data) {
-          throw new Error(createResult.error || 'Erro ao criar treino.');
-        }
-        const newId = createResult.data.id;
-        if (videoFile) {
-          try {
-            videoUrl = await uploadVideoFile(newId, videoFile, 'principal');
-          } catch (uploadError: any) {
-            throw new Error(getStorageErrorMessage(uploadError, 'Erro ao enviar video.'));
-          }
-        }
-        if (videoUrl) {
-          const videoUpdate = await updateExercise(newId, {
-            videoUrl: toNullableString(videoUrl),
-            videoUrl1080: null,
-            videoUrl720: null,
-          });
-          if (videoUpdate.error) {
-            throw new Error(videoUpdate.error);
-          }
-        }
-        setSelectedId(newId);
-        setSheetMode('edit');
-        setInitialName(payload.nomeDoTreino);
-        setForm((prev) => ({
-          ...prev,
-          videoUrl,
-        }));
-        setVideoFile(null);
-        setSheetSuccess('Treino criado com sucesso.');
-        return;
-      }
-
-      if (!selectedId) return;
 
       try {
         if (videoFile) {
-          videoUrl = await uploadVideoFile(selectedId, videoFile, 'principal');
+          videoUrl = await uploadVideoFile(exerciseId, videoFile);
         }
       } catch (uploadError: any) {
-        throw new Error(getStorageErrorMessage(uploadError, 'Erro ao enviar video.'));
+        throw new Error(getStorageErrorMessage(uploadError, 'Não foi possível enviar o vídeo. Tente novamente.'));
       }
 
-      const updates = {
-        nomeDoTreino: form.nomeDoTreino.trim(),
-        treinosNoLIst: form.treinosNoLIst.trim() || form.nomeDoTreino.trim(),
+      const fields = {
+        nomeDoTreino: name,
+        treinosNoLIst: form.treinosNoLIst.trim() || name,
         colecao: form.colecao.trim() || 'geral',
-        videoUrl: toNullableString(videoUrl),
-        videoUrl1080: null,
-        videoUrl720: null,
       };
-      const result = await updateExercise(selectedId, updates);
+      const videoFields = { videoUrl: toNullableString(videoUrl), videoUrl1080: null, videoUrl720: null };
+      const result = creating
+        ? await createExercise({ ...fields, ...videoFields, Adicionados: 0 }, exerciseId)
+        : await updateExercise(exerciseId, {
+          ...fields,
+          ...(videoFile || videoUrl !== initialVideoUrl ? videoFields : {}),
+        });
       if (result.error) {
         throw new Error(result.error);
       }
-      setSheetSuccess('Treino atualizado com sucesso.');
+      setInitialName(name);
+      setInitialVideoUrl(videoUrl);
+      setSheetSuccess(creating ? 'Exercício criado com sucesso.' : 'Exercício atualizado com sucesso.');
+      if (creating) {
+        setSelectedId(exerciseId);
+        setSheetMode('edit');
+      }
       setForm((prev) => ({
         ...prev,
         videoUrl,
       }));
       setVideoFile(null);
+      if (videoInput.current) videoInput.current.value = '';
+      uploadedVideo.current = null;
     } catch (err: any) {
       setSheetError(
-        err.message || (sheetMode === 'create' ? 'Erro ao criar treino.' : 'Erro ao atualizar treino.')
+        err.message || (sheetMode === 'create' ? 'Erro ao criar exercício.' : 'Erro ao atualizar exercício.')
       );
     } finally {
+      saveInProgress.current = false;
       setSheetSaving(false);
     }
   };
@@ -558,9 +507,9 @@ export default function AdminTreinorsPage() {
   const activeVideoPreview = videoPreviewUrl || form.videoUrl;
 
   return (
-    <PageShell title="Colecao de treinos" description="Curadoria e edicao rapida da base treinors.">
+    <PageShell title="Exercícios" description="Cadastre e edite os exercícios da biblioteca.">
       <AdminGate>
-        <section className={`treinors-admin${isThemeDark ? ' is-theme-dark' : ''}`}>
+        <section className="treinors-admin">
           <header className="treinors-hero">
             <div className="treinors-hero-copy">
               <span className="treinors-kicker">Biblioteca base</span>
@@ -574,7 +523,7 @@ export default function AdminTreinorsPage() {
                   Limpar filtros
                 </button>
                 <button className="button" type="button" onClick={openCreateSheet}>
-                  Novo treino
+                  Novo exercício
                 </button>
                 <button
                   className="button secondary"
@@ -584,7 +533,7 @@ export default function AdminTreinorsPage() {
                   }}
                   disabled={!filtered.length}
                 >
-                  Editar treino recente
+                  Editar exercício recente
                 </button>
               </div>
             </div>
@@ -624,7 +573,7 @@ export default function AdminTreinorsPage() {
               </div>
               <div className="treinors-filter-row">
                 <label className="treinors-field">
-                  Buscar treino
+                  Buscar exercício
                   <input
                     className="treinors-input"
                     type="text"
@@ -634,7 +583,7 @@ export default function AdminTreinorsPage() {
                   />
                 </label>
                 <label className="treinors-field">
-                  Colecao
+                  Coleção
                   <select
                     className="treinors-select"
                     value={selectedColecao}
@@ -642,13 +591,13 @@ export default function AdminTreinorsPage() {
                   >
                     {colecoes.map((colecao) => (
                       <option key={colecao} value={colecao}>
-                        {colecao === 'all' ? 'Todas colecoes' : colecao}
+                        {colecao === 'all' ? 'Todas as coleções' : colecao}
                       </option>
                     ))}
                   </select>
                 </label>
                 <label className="treinors-field">
-                  Video
+                  Vídeo
                   <select
                     className="treinors-select"
                     value={videoFilter}
@@ -782,13 +731,16 @@ export default function AdminTreinorsPage() {
                           </div>
                         <div className="treinor-card-tags">
                           <span className={`treinor-chip ${hasVideo ? 'is-ready' : 'is-empty'}`}>
-                            Video
+                            Vídeo
                           </span>
                         </div>
                         <div className="treinor-card-actions">
                           <button className="button sm" type="button" onClick={() => openSheet(item.id)}>
-                            Editar treino
+                            Editar exercício
                           </button>
+                          <Link className="button secondary sm" href={`/workout/exercise/${encodeURIComponent(item.id)}`}>
+                            Ver na biblioteca
+                          </Link>
                           <button
                             className="button danger sm"
                             type="button"
@@ -804,10 +756,10 @@ export default function AdminTreinorsPage() {
                 })}
           </div>
 
-          {!loading && !filtered.length && (
+          {!loading && !error && !filtered.length && (
             <div className="treinors-empty">
-              <h3>Nenhum treino encontrado</h3>
-              <p className="subtle">Ajuste os filtros ou limpe a busca para ver todos os treinos.</p>
+              <h3>Nenhum exercício encontrado</h3>
+              <p className="subtle">Ajuste os filtros ou limpe a busca para ver todos os exercícios.</p>
               <button className="button secondary" type="button" onClick={handleClearFilters}>
                 Limpar filtros
               </button>
@@ -815,16 +767,16 @@ export default function AdminTreinorsPage() {
           )}
         </section>
 
-        {isSheetOpen && (
-          <div className={`treinor-sheet${isThemeDark ? ' is-theme-dark' : ''}`}>
-            <button className="treinor-sheet-overlay" type="button" onClick={closeSheet} />
-            <div className="treinor-sheet-panel" role="dialog" aria-modal="true">
+        {isSheetOpen && createPortal(
+          <div className="treinor-sheet">
+            <button className="treinor-sheet-overlay" aria-label="Fechar editor" type="button" onClick={closeSheet} />
+            <div className="treinor-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="exercise-editor-title">
               <div className="treinor-sheet-header">
                 <div>
                   <span className="treinor-sheet-kicker">
-                    {sheetMode === 'create' ? 'Novo treino' : 'Editar treino'}
+                    {sheetMode === 'create' ? 'Novo exercício' : 'Editar exercício'}
                   </span>
-                  <h3>{sheetTitle}</h3>
+                  <h3 id="exercise-editor-title">{sheetTitle}</h3>
                   <p className="subtle">
                     {selectedId ? `ID ${selectedId} - ` : ''}
                     Colecao {form.colecao || 'geral'}
@@ -834,8 +786,8 @@ export default function AdminTreinorsPage() {
                   Fechar
                 </button>
               </div>
-              {sheetError && <p className="treinor-sheet-alert">{sheetError}</p>}
-              {sheetSuccess && <p className="treinor-sheet-success">{sheetSuccess}</p>}
+              {sheetError && <p className="treinor-sheet-alert" role="alert">{sheetError}</p>}
+              {sheetSuccess && <p className="treinor-sheet-success" role="status">{sheetSuccess}</p>}
               <form className="treinor-sheet-body" onSubmit={handleSubmit}>
                 {sheetLoading ? (
                   <p className="subtle">Carregando treino...</p>
@@ -844,22 +796,22 @@ export default function AdminTreinorsPage() {
                     <div className="treinor-sheet-section">
                       <div className="treinor-sheet-section-head">
                         <h4>Identidade</h4>
-                        <span className="treinor-sheet-pill">Colecao</span>
+                        <span className="treinor-sheet-pill">Coleção</span>
                       </div>
                       <div className="treinor-sheet-grid">
                         <label className="treinor-field">
-                          Nome do treino
+                          Nome do exercício
                           <input
                             className="treinor-input"
                             type="text"
                             value={form.nomeDoTreino}
                             onChange={(event) => updateField('nomeDoTreino', event.target.value)}
-                            placeholder="Nome do treino"
+                            placeholder="Nome do exercício"
                             disabled={isLocked}
                           />
                         </label>
                         <label className="treinor-field">
-                          Colecao
+                          Coleção
                           <select
                             className="treinor-input"
                             value={form.colecao}
@@ -874,30 +826,31 @@ export default function AdminTreinorsPage() {
                           </select>
                         </label>
                         <label className="treinor-field">
-                          Campo legacy (treinosNoLIst)
+                          Nome exibido na biblioteca
                           <input
                             className="treinor-input"
                             type="text"
                             value={form.treinosNoLIst}
                             onChange={(event) => updateField('treinosNoLIst', event.target.value)}
-                            placeholder="Nome antigo"
+                            placeholder="Igual ao nome do exercício se ficar em branco"
                             disabled={isLocked}
                           />
                         </label>
                       </div>
-                      <p className="treinor-note">Mantem compatibilidade com dados antigos.</p>
+                      <p className="treinor-note">Preencha somente se a biblioteca precisar exibir um nome diferente.</p>
                     </div>
 
                     <div className="treinor-sheet-section">
                       <div className="treinor-sheet-section-head">
-                        <h4>Midia</h4>
-                        <span className="treinor-sheet-pill">Videos</span>
+                        <h4>Mídia</h4>
+                        <span className="treinor-sheet-pill">Vídeos</span>
                       </div>
                       <div className="treinor-sheet-grid">
                         <div className="treinor-field">
-                          <label htmlFor="treinor-main-video-input">Video principal</label>
+                          <label htmlFor="treinor-main-video-input">Vídeo principal</label>
                           <input
                             id="treinor-main-video-input"
+                            ref={videoInput}
                             className="treinor-file-input"
                             type="file"
                             accept="video/*"
@@ -911,7 +864,14 @@ export default function AdminTreinorsPage() {
                             <span className={`treinor-chip ${form.videoUrl ? 'is-ready' : 'is-empty'}`}>
                               Atual: {form.videoUrl ? 'carregado' : 'nenhum'}
                             </span>
-                            {form.videoUrl && (
+                            {videoFile ? (
+                              <button className="button secondary sm" type="button" disabled={isLocked} onClick={() => {
+                                setVideoFile(null);
+                                if (videoInput.current) videoInput.current.value = '';
+                              }}>
+                                Descartar arquivo selecionado
+                              </button>
+                            ) : form.videoUrl && (
                               <button
                                 className="button secondary sm"
                                 type="button"
@@ -956,8 +916,8 @@ export default function AdminTreinorsPage() {
                     {sheetSaving
                       ? 'Salvando...'
                       : sheetMode === 'create'
-                      ? 'Criar treino'
-                      : 'Salvar alteracoes'}
+                      ? 'Criar exercício'
+                      : 'Salvar alterações'}
                   </button>
                   <button className="button secondary" type="button" onClick={closeSheet} disabled={isLocked}>
                     Cancelar
@@ -975,7 +935,8 @@ export default function AdminTreinorsPage() {
                 </div>
               </form>
             </div>
-          </div>
+          </div>,
+          document.body,
         )}
       </AdminGate>
     </PageShell>

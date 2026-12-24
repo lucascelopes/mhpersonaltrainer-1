@@ -15,10 +15,12 @@
       "**/node_modules/**"
     ],
     "cleanUrls": true,
+    "trailingSlash": false,
     "redirects": [
-      { "source": "/funcionalidades", "destination": "/beneficios", "type": 301 },
-      { "source": "/planos", "destination": "/#planos", "type": 301 },
-      { "source": "/sobre", "destination": "/equipe", "type": 301 }
+      { "regex": "^/me$", "destination": "/", "type": 302 },
+      { "regex": "^/funcionalidades$", "destination": "/beneficios", "type": 301 },
+      { "regex": "^/planos$", "destination": "/#planos", "type": 301 },
+      { "regex": "^/sobre$", "destination": "/equipe", "type": 301 }
     ],
     "headers": [
       {
@@ -47,6 +49,15 @@
       }
     ],
     "rewrites": [
+      { "source": "/workout/exercise/*.txt", "destination": "/workout/exercise/placeholder.txt" },
+      { "source": "/workout/*.txt", "destination": "/workout/placeholder.txt" },
+      { "source": "/students/*.txt", "destination": "/students/placeholder.txt" },
+      { "source": "/schedule/*.txt", "destination": "/schedule/placeholder.txt" },
+      { "source": "/documents/view/*.txt", "destination": "/documents/view/placeholder.txt" },
+      { "source": "/chat/*.txt", "destination": "/chat/placeholder.txt" },
+      { "source": "/evaluations/*.txt", "destination": "/evaluations/placeholder.txt" },
+      { "source": "/admin/student/*.txt", "destination": "/admin/student/placeholder.txt" },
+      { "source": "/admin/treinors/*.txt", "destination": "/admin/treinors/placeholder.txt" },
       {
         "source": "/workout/exercise/**",
         "destination": "/workout/exercise/placeholder.html"

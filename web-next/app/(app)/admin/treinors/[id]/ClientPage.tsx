@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import PageShell from '@/components/PageShell';
@@ -26,18 +28,28 @@ const toNullableString = (value: string) => {
 
 export default function AdminTreinorDetailPage({ params }: { params: { id: string } }) {
   const pathname = usePathname();
-  const exerciseId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'treinors' ? last : params.id;
-  }, [pathname, params.id]);
+  const exerciseId = exportedRouteId(pathname, '/admin/treinors', params.id);
+  return (
+    <AdminGate>
+      <ExerciseEditor key={exerciseId} exerciseId={exerciseId} />
+    </AdminGate>
+  );
+}
+
+function ExerciseEditor({ exerciseId }: { exerciseId: string }) {
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [initialName, setInitialName] = useState('');
+  const [initialVideoUrl, setInitialVideoUrl] = useState('');
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoPreviewUrl, setVideoPreviewUrl] = useState('');
+  const videoInput = useRef<HTMLInputElement>(null);
+  const saveInProgress = useRef(false);
+  const uploadedVideo = useRef<{ file: File; path: string; url?: string } | null>(null);
   const { data: collectionsData } = useCollectionData(['treinors']);
   const [form, setForm] = useState<FieldState>({
     nomeDoTreino: '',
@@ -50,23 +62,25 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
     let active = true;
     const load = async () => {
       setLoading(true);
-      setError('');
+      setLoadError('');
       const result = await fetchExerciseById(exerciseId);
       if (!active) return;
       if (!result.data) {
-        setError(result.error || 'Treino nao encontrado.');
+        setLoadError(result.error || 'Não foi possível abrir o exercício.');
         setLoading(false);
         return;
       }
       const data = result.data;
-      const nome = data.nomeDoTreino || '';
+      const nome = data.nomeOriginal || data.nomeDoTreino;
       setInitialName(nome);
+      const savedVideoUrl = toStringValue(data.videoUrl1080 || data.videoUrl720 || data.videoUrl).trim();
+      setInitialVideoUrl(savedVideoUrl);
       setVideoFile(null);
       setForm({
         nomeDoTreino: nome,
-        treinosNoLIst: nome,
+        treinosNoLIst: data.treinosNoLIst && data.treinosNoLIst !== nome ? data.treinosNoLIst : '',
         colecao: data.colecao || 'geral',
-        videoUrl: toStringValue(data.videoUrl),
+        videoUrl: savedVideoUrl,
       });
       setLoading(false);
     };
@@ -74,7 +88,7 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
     return () => {
       active = false;
     };
-  }, [exerciseId]);
+  }, [exerciseId, attempt]);
 
   useEffect(() => {
     if (!videoFile) {
@@ -91,8 +105,8 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
   const title = useMemo(() => {
     if (initialName) return initialName;
     if (form.nomeDoTreino) return form.nomeDoTreino;
-    return `Treino ${exerciseId}`;
-  }, [form.nomeDoTreino, initialName, exerciseId]);
+    return 'Editar exercício';
+  }, [form.nomeDoTreino, initialName]);
 
   const updateField = (key: keyof FieldState, value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -121,58 +135,68 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
     return `${file.name} - ${sizeMb} MB`;
   };
 
-  const uploadVideoFile = async (exerciseId: string, file: File, label: string) => {
-    const safeLabel = label.replace(/[^a-z0-9-]/gi, '').toLowerCase() || 'video';
-    const storageRef = ref(
-      storage,
-      `treinors/${exerciseId}/videos/${safeLabel}-${Date.now()}-${file.name}`
-    );
+  const uploadVideoFile = async (file: File) => {
+    let target = uploadedVideo.current;
+    if (target?.file !== file) {
+      target = { file, path: `treinors/${exerciseId}/videos/principal-${Date.now()}-${file.name}` };
+      uploadedVideo.current = target;
+    }
+    if (target.url) return target.url;
+    const storageRef = ref(storage, target.path);
     const upload = await uploadBytes(storageRef, file);
-    return getDownloadURL(upload.ref);
+    target.url = await getDownloadURL(upload.ref);
+    return target.url;
   };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (saveInProgress.current) return;
+    saveInProgress.current = true;
     setSaving(true);
     setError('');
     setSuccess('');
     try {
       if (!form.nomeDoTreino.trim()) {
-        setError('Informe o nome do treino.');
-        setSaving(false);
-        return;
+        throw new Error('Informe o nome do exercício.');
       }
       let videoUrl = form.videoUrl.trim();
 
       try {
         if (videoFile) {
-          videoUrl = await uploadVideoFile(exerciseId, videoFile, 'principal');
+          videoUrl = await uploadVideoFile(videoFile);
         }
       } catch (uploadError: any) {
-        throw new Error(getStorageErrorMessage(uploadError, 'Erro ao enviar video.'));
+        throw new Error(getStorageErrorMessage(uploadError, 'Não foi possível enviar o vídeo. Tente novamente.'));
       }
 
       const updates = {
         nomeDoTreino: form.nomeDoTreino.trim(),
         treinosNoLIst: form.treinosNoLIst.trim() || form.nomeDoTreino.trim(),
         colecao: form.colecao.trim() || 'geral',
-        videoUrl: toNullableString(videoUrl),
-        videoUrl1080: null,
-        videoUrl720: null,
+        ...(videoFile || videoUrl !== initialVideoUrl ? {
+          videoUrl: toNullableString(videoUrl),
+          videoUrl1080: null,
+          videoUrl720: null,
+        } : {}),
       };
       const result = await updateExercise(exerciseId, updates);
       if (result.error) {
         throw new Error(result.error);
       }
-      setSuccess('Treino atualizado com sucesso.');
+      setInitialName(updates.nomeDoTreino);
+      setInitialVideoUrl(videoUrl);
+      setSuccess('Exercício atualizado com sucesso.');
       setForm((prev) => ({
         ...prev,
         videoUrl,
       }));
       setVideoFile(null);
+      if (videoInput.current) videoInput.current.value = '';
+      uploadedVideo.current = null;
     } catch (err: any) {
-      setError(err.message || 'Erro ao atualizar treino.');
+      setError(err.message || 'Não foi possível atualizar o exercício.');
     } finally {
+      saveInProgress.current = false;
       setSaving(false);
     }
   };
@@ -182,33 +206,44 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
   return (
     <PageShell
       title={title}
-      description="Edite dados do treino na colecao treinors."
+      description="Edite o nome, a coleção e o vídeo do exercício."
       breadcrumbs={[
         { label: 'Admin', href: '/admin' },
-        { label: 'Treinors', href: '/admin/treinors' },
+        { label: 'Exercícios', href: '/admin/treinors' },
       ]}
     >
-      <AdminGate>
-        {loading && <p className="subtle">Carregando treino...</p>}
-        {error && <p style={{ color: '#c0392b' }}>{error}</p>}
-        {success && <p style={{ color: '#1b7f3b' }}>{success}</p>}
-        {!loading && !error && (
-          <form className="card" onSubmit={handleSubmit} style={{ display: 'grid', gap: 12 }}>
+      <div className="treinors-admin">
+        {loading && <p className="subtle" role="status">Abrindo exercício…</p>}
+        {loadError && (
+          <div className="card">
+            <p role="alert">{loadError}</p>
+            <div className="treinor-card-actions">
+              <button className="button" type="button" onClick={() => setAttempt((value) => value + 1)}>
+                Tentar novamente
+              </button>
+              <a href="/admin/treinors" className="button secondary">Voltar à biblioteca</a>
+            </div>
+          </div>
+        )}
+        {!loading && !loadError && (
+          <form className="card" onSubmit={handleSubmit} style={{ display: 'grid', gap: 16, maxWidth: 760 }}>
             <label>
-              Nome do treino
+              Nome do exercício
               <input
                 type="text"
                 value={form.nomeDoTreino}
                 onChange={(event) => updateField('nomeDoTreino', event.target.value)}
-                placeholder="Nome do treino"
+                placeholder="Nome do exercício"
+                disabled={saving}
                 style={{ marginTop: 6, width: '100%', padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
               />
             </label>
             <label>
-              Colecao
+              Coleção
               <select
                 value={form.colecao}
                 onChange={(event) => updateField('colecao', event.target.value)}
+                disabled={saving}
                 style={{ marginTop: 6, width: '100%', padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
               >
                 {collectionOptions.map((option) => (
@@ -219,9 +254,10 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
               </select>
             </label>
             <div className="treinor-field">
-              <label htmlFor="treinor-detail-main-video-input">Video principal</label>
+              <label htmlFor="treinor-detail-main-video-input">Vídeo principal</label>
               <input
                 id="treinor-detail-main-video-input"
+                ref={videoInput}
                 className="treinor-file-input"
                 type="file"
                 accept="video/*"
@@ -235,14 +271,13 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
               {activeVideoPreview && (
                 <div className="treinor-video-preview-wrap">
                   <span className="treinor-video-preview-label">
-                    {videoPreviewUrl ? 'Pre-visualizacao do arquivo selecionado' : 'Video atual'}
+                    {videoPreviewUrl ? 'Prévia do arquivo selecionado' : 'Vídeo atual'}
                   </span>
                   <video
                     key={activeVideoPreview}
                     className="treinor-video-preview"
                     src={activeVideoPreview}
                     controls
-                    autoPlay
                     muted
                     loop
                     playsInline
@@ -254,7 +289,14 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
                 <span className={`treinor-chip ${form.videoUrl ? 'is-ready' : 'is-empty'}`}>
                   Atual: {form.videoUrl ? 'carregado' : 'nenhum'}
                 </span>
-                {form.videoUrl && (
+                {videoFile ? (
+                  <button className="button secondary sm" type="button" disabled={saving} onClick={() => {
+                    setVideoFile(null);
+                    if (videoInput.current) videoInput.current.value = '';
+                  }}>
+                    Descartar arquivo selecionado
+                  </button>
+                ) : form.videoUrl && (
                   <button
                     type="button"
                     className="button secondary sm"
@@ -267,21 +309,24 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
               </div>
             </div>
             <label>
-              Campo legacy (treinosNoLIst)
+              Nome exibido na biblioteca
               <input
                 type="text"
                 value={form.treinosNoLIst}
                 onChange={(event) => updateField('treinosNoLIst', event.target.value)}
-                placeholder="Nome antigo"
+                placeholder="Igual ao nome do exercício se ficar em branco"
+                disabled={saving}
                 style={{ marginTop: 6, width: '100%', padding: 10, borderRadius: 10, border: '1px solid var(--border)' }}
               />
               <p className="subtle" style={{ marginTop: 6 }}>
-                Mantem compatibilidade com dados antigos.
+                Preencha somente se a biblioteca precisar exibir um nome diferente.
               </p>
             </label>
+            {error && <p className="treinor-sheet-alert" role="alert">{error}</p>}
+            {success && <p className="treinor-sheet-success" role="status">{success}</p>}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
               <button className="button" type="submit" disabled={saving}>
-                {saving ? 'Salvando...' : 'Salvar alteracoes'}
+                {saving ? 'Salvando…' : 'Salvar alterações'}
               </button>
               <Link href="/admin/treinors" className="button secondary">
                 Voltar
@@ -289,7 +334,7 @@ export default function AdminTreinorDetailPage({ params }: { params: { id: strin
             </div>
           </form>
         )}
-      </AdminGate>
+      </div>
     </PageShell>
   );
 }

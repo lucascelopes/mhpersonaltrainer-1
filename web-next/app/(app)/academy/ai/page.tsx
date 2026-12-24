@@ -102,6 +102,7 @@ export default function AcademyAiPage() {
     students,
     plans,
     invoices,
+    invoicesVerified,
     loadingAcademy,
     academyError,
     reloadAcademy,
@@ -755,6 +756,10 @@ export default function AcademyAiPage() {
   const estimatedInvoiceTotal = invoiceAmount * candidatesForInvoice.length;
 
   const handleAutoInvoices = async () => {
+    if (!invoicesVerified || loadingAcademy || academyError) {
+      setInvoiceMessage('Atualize a lista de alunos e faturas antes de gerar cobranças.');
+      return;
+    }
     if (!user?.uid) {
       setInvoiceMessage('Conta da academia nao encontrada.');
       return;
@@ -796,9 +801,9 @@ export default function AcademyAiPage() {
       if (!result.error) success += 1;
       setInvoiceProgress({ total: candidatesForInvoice.length, current: i + 1 });
     }
-    setInvoiceLoading(false);
     setInvoiceMessage(`Faturas criadas: ${success} de ${candidatesForInvoice.length}.`);
     await reloadInvoices();
+    setInvoiceLoading(false);
   };
 
   const buildSchedulePreview = async (): Promise<Appointment[]> => {
@@ -1469,10 +1474,11 @@ export default function AcademyAiPage() {
                     type="button"
                     className="button"
                     onClick={handleAutoInvoices}
-                    disabled={invoiceLoading}
+                    disabled={invoiceLoading || !invoicesVerified || loadingAcademy || Boolean(academyError)}
                   >
                     {invoiceLoading ? 'Gerando...' : 'Gerar faturas'}
                   </button>
+                  {!invoicesVerified && <span className="subtle">Confira se as faturas foram carregadas antes de gerar novas cobranças.</span>}
                   {invoiceProgress.total > 0 && (
                     <span className="academy-form-feedback">
                       Processando {invoiceProgress.current} de {invoiceProgress.total}

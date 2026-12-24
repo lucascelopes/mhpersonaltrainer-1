@@ -1,0 +1,156 @@
+.workspace {
+  display: grid;
+  gap: 16px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toolbar label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+
+.toolbar select {
+  width: 100%;
+  min-height: 44px;
+}
+
+.studentToolbar {
+  margin-bottom: 12px;
+}
+
+.search {
+  display: grid;
+  gap: 6px;
+  margin-block: 16px 12px;
+}
+
+.search > div,
+.syncNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.search input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.search button,
+.syncNotice button {
+  min-height: 44px;
+}
+
+.syncNotice {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-secondary);
+}
+
+.syncNotice p {
+  margin: 0;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid var(--border);
+  padding: 12px 4px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.row:is(:hover, :focus-visible) {
+  background: var(--surface-strong);
+  color: inherit;
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--portal-accent-strong, #195f88);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+.row > div {
+  overflow-wrap: anywhere;
+}
+
+.row p {
+  margin: 4px 0 0;
+}
+
+.fileIcon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-secondary);
+}
+
+.documentDetail :global(.page-title-row h1) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.documentCard {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.documentCard p {
+  margin: 0;
+}
+
+.previewActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.previewActions > :is(a, button) {
+  min-height: 44px;
+  white-space: normal;
+}
+
+.documentImage,
+.documentPdf {
+  display: block;
+  max-width: 100%;
+  margin-inline: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.documentImage {
+  max-height: 70vh;
+  object-fit: contain;
+}
+
+.documentPdf {
+  width: 100%;
+  height: clamp(320px, 68vh, 780px);
+  background: var(--surface);
+}

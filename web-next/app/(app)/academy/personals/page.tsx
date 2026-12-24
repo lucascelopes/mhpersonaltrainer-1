@@ -8,7 +8,7 @@ import { useAcademyData } from '@/lib/hooks/useAcademyData';
 import styles from './page.module.css';
 
 export default function AcademyPersonalsPage() {
-  const { personals, students, summary, academyCode, loadingAcademy, academyError } = useAcademyData();
+  const { personals, students, summary, academyCode, loadingAcademy, academyError } = useAcademyData({ includeBilling: false });
 
   const studentsByPersonal = new Map<string, typeof students>();
   students.forEach((student) => {
@@ -179,7 +179,7 @@ export default function AcademyPersonalsPage() {
 
                       <div className="academy-squad-card-actions">
                         <Link
-                          href={`/personal/profile?code=${personal.codigoPersonal ?? ''}`}
+                          href={`/personal/profile?id=${encodeURIComponent(personal.uid)}`}
                           className="button secondary sm"
                         >
                           Ver perfil

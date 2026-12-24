@@ -1,0 +1,33 @@
+.skipLink {
+  position: fixed;
+  z-index: 10000;
+  inset-block-start: max(0.75rem, env(safe-area-inset-top));
+  inset-inline-start: 0.75rem;
+  padding: 0.65rem 1rem;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #132d46;
+  font-weight: 700;
+  outline: 2px solid #176caa;
+  outline-offset: 2px;
+}
+
+.skipLink:not(:focus) {
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (max-width: 999px) {
+  .keyboardOpen :global(.role-bottom-nav) {
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 900px) {
+  .keyboardOpen :global(.personal-bottom-nav),
+  .keyboardOpen :global(.chat-fab) {
+    visibility: hidden;
+  }
+}

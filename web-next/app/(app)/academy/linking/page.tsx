@@ -35,7 +35,7 @@ export default function AcademyLinkingPage() {
     loadingAcademy,
     academyError,
     reloadAcademy,
-  } = useAcademyData();
+  } = useAcademyData({ includeBilling: false });
 
   const personalDirectoryScope = 'academy:personal-directory';
   const initialDirectory = user?.uid && role === 'academy'

@@ -127,7 +127,7 @@ export default function AcademyAccessPage() {
     personals,
     loadingAcademy,
     reloadAcademy,
-  } = useAcademyData();
+  } = useAcademyData({ includeBilling: false });
   const [scope, setScope] = useState<AccessProfileScope>('academy-student');
   const [selectedProfileId, setSelectedProfileId] = useState('');
   const [biometricId, setBiometricId] = useState('');

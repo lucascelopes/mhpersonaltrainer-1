@@ -213,7 +213,10 @@
 .personal-workouts-day strong { font-size: 0.81rem; line-height: 1.2; }
 .personal-workouts-day span { color: #6d7d96; font-size: 0.72rem; line-height: 1.35; }
 .personal-workouts-day footer { display: grid; gap: 5px; margin-top: auto; color: #64748d; font-size: 0.7rem; }
+.personal-workouts-day footer span { color: inherit; font-size: inherit; }
 .personal-workouts-day footer b { color: #138347; font-size: 0.69rem; }
+.personal-workouts-day footer .is-partial,
+.personal-workouts-recent-item small.is-partial { color: #76510e; }
 .personal-workouts-day.is-rest > div { margin-top: 36px; color: #8090a6; }
 
 .personal-workouts-assistant { display: grid; align-content: start; gap: 14px; padding: 30px 4px 30px 28px; border-left: 1px solid #dfe1e4; }
@@ -428,6 +431,21 @@
 
 .app-shell-personal .personal-workouts-board {
   padding: 0;
+  container: personal-training-board / inline-size;
+}
+
+.app-shell-personal .personal-workouts-recent-item,
+.app-shell-personal .personal-workouts-day {
+  overflow-wrap: anywhere;
+}
+
+.personal-workouts-expand {
+  margin-top: 12px;
+  min-height: 44px;
+}
+
+.app-shell-personal .personal-workouts-recent-item:nth-child(n + 3) {
+  border-top: 1px solid #e0e9ef;
 }
 
 .app-shell-personal .personal-workouts-student-select {
@@ -571,6 +589,32 @@
   }
 }
 
+@container personal-training-board (max-width: 760px) {
+  .app-shell-personal:not(.app-shell-personal-portal) .personal-workouts-week-grid:not(.is-empty) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 152px), 1fr));
+    gap: 1px;
+    overflow: hidden;
+    background: #e5edf2;
+  }
+
+  .app-shell-personal .personal-workouts-day {
+    min-height: 0;
+    border: 0;
+  }
+
+  .app-shell-personal .personal-workouts-day a,
+  .app-shell-personal .personal-workouts-day.is-rest > div {
+    min-height: 0;
+    margin-top: 10px;
+  }
+}
+
+@container personal-training-board (max-width: 420px) {
+  .app-shell-personal:not(.app-shell-personal-portal) .personal-workouts-week-grid:not(.is-empty) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 900px) {
   .app-shell-personal .personal-workouts-page {
     gap: 16px;
@@ -646,7 +690,8 @@
     padding: 7px 9px;
   }
 
-  .app-shell-personal .personal-workouts-day a footer,
+  .app-shell-personal .personal-workouts-day a footer.is-unrecorded,
+  .app-shell-personal .personal-workouts-day a footer span,
   .app-shell-personal .personal-workouts-day.is-rest > div span {
     display: none;
   }
@@ -689,4 +734,20 @@
   .app-shell-personal .personal-workouts-feedback {
     grid-column: auto;
   }
+}
+.personal-workouts-recent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.personal-workouts-resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 12px 16px;
+}
+
+.personal-workouts-resources > a {
+  min-height: 44px;
 }

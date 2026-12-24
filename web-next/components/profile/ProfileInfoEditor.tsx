@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { useAuth } from '@/lib/auth';
 import { db } from '@/lib/firebaseClient';
-import { useDocumentData, useUserScope } from '@/lib/firestoreHooks';
+import { useDocumentData } from '@/lib/firestoreHooks';
+import type { User } from '@/lib/types/user';
 import styles from './ProfileInfoEditor.module.css';
 
 type EditorTab = 'personal' | 'professional';
@@ -13,6 +14,7 @@ type ProfileInfoEditorProps = {
   includeProfessionalFields?: boolean;
   initialTab?: EditorTab;
   variant?: 'card' | 'plain';
+  additionalFields?: boolean;
 };
 
 type ProfileFormState = {
@@ -25,18 +27,20 @@ type ProfileFormState = {
   cref: string;
   instagram: string;
   linkedin: string;
+  objective: string;
 };
 
-const EMPTY_FORM: ProfileFormState = {
-  displayName: '',
-  phone: '',
-  bio: '',
-  cidade: '',
-  estado: '',
-  especializacao: '',
-  cref: '',
-  instagram: '',
-  linkedin: '',
+const fields: Record<keyof ProfileFormState, string[]> = {
+  displayName: ['display_name', 'displayName'],
+  phone: ['phone_number', 'phoneNumber'],
+  bio: ['bio'],
+  cidade: ['cidade', 'city'],
+  estado: ['estado', 'uf', 'state'],
+  especializacao: ['especializacao'],
+  cref: ['cref'],
+  instagram: ['instagram'],
+  linkedin: ['linkedin'],
+  objective: ['objetivoNoApp'],
 };
 
 const toText = (value: unknown) => {
@@ -51,77 +55,75 @@ const toSpecializationText = (value: unknown) => {
   return toText(value);
 };
 
-export default function ProfileInfoEditor({
+export default function ProfileInfoEditor(props: ProfileInfoEditorProps) {
+  const { user } = useAuth();
+  if (!user?.uid) return null;
+  return <OwnProfileEditor key={user.uid} user={user} {...props} />;
+}
+
+function OwnProfileEditor({
+  user,
   includeProfessionalFields = false,
   initialTab = 'personal',
   variant = 'card',
-}: ProfileInfoEditorProps) {
-  const { user } = useAuth();
-  const { userId } = useUserScope();
-  const { data } = useDocumentData<Record<string, any>>(['users', userId]);
-  const [form, setForm] = useState<ProfileFormState>(EMPTY_FORM);
+  additionalFields = false,
+}: ProfileInfoEditorProps & { user: User }) {
+  const { data, error: profileError, refresh } = useDocumentData(['users', user.uid]);
+  const [changes, setChanges] = useState<Partial<ProfileFormState>>({});
   const [activeTab, setActiveTab] = useState<EditorTab>(
     includeProfessionalFields && initialTab === 'professional' ? 'professional' : 'personal'
   );
   const [loading, setLoading] = useState(false);
+  const pending = useRef(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (!data && !user) return;
-    setForm({
-      displayName: toText(data?.display_name ?? data?.displayName ?? user?.displayName),
-      phone: toText(data?.phone_number ?? data?.phoneNumber ?? user?.phoneNumber),
-      bio: toText(data?.bio ?? user?.bio),
-      cidade: toText(data?.cidade ?? data?.city ?? user?.cidade),
-      estado: toText(data?.estado ?? data?.uf ?? data?.state ?? user?.estado),
-      especializacao: toSpecializationText(data?.especializacao ?? user?.especializacao),
-      cref: toText(data?.cref ?? user?.cref),
-      instagram: toText(data?.instagram ?? user?.instagram),
-      linkedin: toText(data?.linkedin ?? user?.linkedin),
-    });
-  }, [data, user]);
+  const baseline: ProfileFormState = {
+    displayName: toText(data?.display_name ?? data?.displayName ?? user.displayName),
+    phone: toText(data?.phone_number ?? data?.phoneNumber ?? user.phoneNumber),
+    bio: toText(data?.bio ?? user.bio),
+    cidade: toText(data?.cidade ?? data?.city ?? user.cidade),
+    estado: toText(data?.estado ?? data?.uf ?? data?.state ?? user.estado),
+    especializacao: toSpecializationText(data?.especializacao ?? user.especializacao),
+    cref: toText(data?.cref ?? user.cref),
+    instagram: toText(data?.instagram ?? user.instagram),
+    linkedin: toText(data?.linkedin ?? user.linkedin),
+    objective: toText(data?.objetivoNoApp ?? user.objetivoNoApp),
+  };
+  const form = { ...baseline, ...changes };
+  const editedFields = (Object.keys(changes) as (keyof ProfileFormState)[])
+    .filter((field) => form[field].trim() !== baseline[field]);
 
   const setField =
     (field: keyof ProfileFormState) =>
     (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      setForm((current) => ({ ...current, [field]: event.target.value }));
+      setChanges((current) => ({ ...current, [field]: event.target.value }));
+      setMessage('');
+      setError('');
     };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!userId) {
-      setError('Usuário não identificado.');
-      return;
-    }
-    setLoading(true);
+    if (pending.current || !editedFields.length) return;
     setMessage('');
     setError('');
-    const payload: Record<string, unknown> = {
-      display_name: form.displayName.trim(),
-      displayName: form.displayName.trim(),
-      phone_number: form.phone.trim(),
-      phoneNumber: form.phone.trim(),
-      bio: form.bio.trim(),
-      cidade: form.cidade.trim(),
-      city: form.cidade.trim(),
-      estado: form.estado.trim(),
-      uf: form.estado.trim(),
-      state: form.estado.trim(),
-    };
-    if (includeProfessionalFields) {
-      payload.especializacao = form.especializacao.trim();
-      payload.cref = form.cref.trim();
-      payload.instagram = form.instagram.trim();
-      payload.linkedin = form.linkedin.trim();
+    if (!navigator.onLine) {
+      setError('Sem conexão. Reconecte-se para salvar as alterações.');
+      return;
     }
+    const payload = Object.fromEntries(editedFields.flatMap((field) =>
+      fields[field].map((alias) => [alias, form[field].trim()])));
+    pending.current = true;
+    setLoading(true);
     try {
-      await updateDoc(doc(db, 'users', userId), payload);
+      await updateDoc(doc(db, 'users', user.uid), payload);
+      setChanges({});
       setMessage('Informações atualizadas com sucesso.');
     } catch (saveError) {
       console.error('Erro ao salvar perfil:', saveError);
       setError('Não foi possível salvar agora. Tente novamente.');
     } finally {
+      pending.current = false;
       setLoading(false);
     }
   };
@@ -152,113 +154,111 @@ export default function ProfileInfoEditor({
         </div>
       )}
 
+      {profileError && (
+        <div role="status">
+          <p className="subtle">Não foi possível atualizar os dados do perfil.</p>
+          <button type="button" className="button secondary" onClick={refresh}>Tentar consultar novamente</button>
+        </div>
+      )}
       <form className={styles.form} onSubmit={handleSubmit}>
-        {showPersonalTab && (
-          <section className={styles.section}>
-            <h3>Informações do usuário</h3>
-            <div className={styles.fieldGrid}>
+        <fieldset className={styles.fields} disabled={loading}>
+          {showPersonalTab && (
+            <section className={styles.section}>
+              <h3>Informações do usuário</h3>
+              <div className={styles.fieldGrid}>
+                {!additionalFields && (
+                  <>
+                    <label className={styles.field}>
+                      <span>Nome completo</span>
+                      <input type="text" value={form.displayName} onChange={setField('displayName')} placeholder="Seu nome" autoComplete="name" />
+                    </label>
+                    <label className={styles.field}>
+                      <span>Telefone</span>
+                      <input type="tel" inputMode="tel" autoComplete="tel" value={form.phone} onChange={setField('phone')} placeholder="(11) 99999-9999" />
+                    </label>
+                  </>
+                )}
+                <label className={styles.field}>
+                  <span>Cidade</span>
+                  <input
+                    type="text"
+                    autoComplete="address-level2"
+                    value={form.cidade}
+                    onChange={setField('cidade')}
+                    placeholder="São Paulo"
+                  />
+                </label>
+                <label className={styles.field}>
+                  <span>Estado</span>
+                  <input
+                    type="text"
+                    autoComplete="address-level1"
+                    value={form.estado}
+                    onChange={setField('estado')}
+                    placeholder="SP"
+                  />
+                </label>
+              </div>
               <label className={styles.field}>
-                <span>Nome completo</span>
-                <input
-                  type="text"
-                  value={form.displayName}
-                  onChange={setField('displayName')}
-                  placeholder="Seu nome"
-                  autoComplete="name"
+                <span>{additionalFields ? 'Objetivo' : 'Bio'}</span>
+                <textarea
+                  rows={4}
+                  value={additionalFields ? form.objective : form.bio}
+                  onChange={setField(additionalFields ? 'objective' : 'bio')}
+                  placeholder={additionalFields ? 'O que você quer alcançar?' : 'Conte um pouco sobre você'}
                 />
               </label>
-              <label className={styles.field}>
-                <span>Telefone</span>
-                <input
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  value={form.phone}
-                  onChange={setField('phone')}
-                  placeholder="(11) 99999-9999"
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Cidade</span>
-                <input
-                  type="text"
-                  autoComplete="address-level2"
-                  value={form.cidade}
-                  onChange={setField('cidade')}
-                  placeholder="São Paulo"
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Estado</span>
-                <input
-                  type="text"
-                  autoComplete="address-level1"
-                  value={form.estado}
-                  onChange={setField('estado')}
-                  placeholder="SP"
-                />
-              </label>
-            </div>
-            <label className={styles.field}>
-              <span>Bio</span>
-              <textarea
-                rows={4}
-                value={form.bio}
-                onChange={setField('bio')}
-                placeholder="Conte um pouco sobre você"
-              />
-            </label>
-          </section>
-        )}
-
-        {showProfessionalTab && (
-          <section className={styles.section}>
-            <h3>Dados profissionais</h3>
-            <div className={styles.fieldGrid}>
-              <label className={styles.field}>
-                <span>Especialidade</span>
-                <input
-                  type="text"
-                  value={form.especializacao}
-                  onChange={setField('especializacao')}
-                  placeholder="Hipertrofia, emagrecimento..."
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Registro profissional</span>
-                <input
-                  type="text"
-                  value={form.cref}
-                  onChange={setField('cref')}
-                  placeholder="CREF 000000"
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Instagram</span>
-                <input
-                  type="text"
-                  value={form.instagram}
-                  onChange={setField('instagram')}
-                  placeholder="@seuusuario"
-                />
-              </label>
-              <label className={styles.field}>
-                <span>LinkedIn</span>
-                <input
-                  type="text"
-                  value={form.linkedin}
-                  onChange={setField('linkedin')}
-                  placeholder="linkedin.com/in/seuusuario"
-                />
-              </label>
-            </div>
-          </section>
-        )}
+            </section>
+          )}
+          {showProfessionalTab && (
+            <section className={styles.section}>
+              <h3>Dados profissionais</h3>
+              <div className={styles.fieldGrid}>
+                <label className={styles.field}>
+                  <span>Especialidade</span>
+                  <input
+                    type="text"
+                    value={form.especializacao}
+                    onChange={setField('especializacao')}
+                    placeholder="Hipertrofia, emagrecimento..."
+                  />
+                </label>
+                <label className={styles.field}>
+                  <span>Registro profissional</span>
+                  <input
+                    type="text"
+                    value={form.cref}
+                    onChange={setField('cref')}
+                    placeholder="CREF 000000"
+                  />
+                </label>
+                <label className={styles.field}>
+                  <span>Instagram</span>
+                  <input
+                    type="text"
+                    value={form.instagram}
+                    onChange={setField('instagram')}
+                    placeholder="@seuusuario"
+                  />
+                </label>
+                <label className={styles.field}>
+                  <span>LinkedIn</span>
+                  <input
+                    type="text"
+                    value={form.linkedin}
+                    onChange={setField('linkedin')}
+                    placeholder="linkedin.com/in/seuusuario"
+                  />
+                </label>
+              </div>
+            </section>
+          )}
+        </fieldset>
 
         {message ? <p className={styles.success} role="status">{message}</p> : null}
         {error ? <p className={styles.error} role="alert">{error}</p> : null}
         <div className={styles.actions}>
-          <button className="button" type="submit" disabled={loading}>
+          <button className="button" type="submit" disabled={loading || !editedFields.length}>
             {loading ? 'Salvando…' : 'Salvar alterações'}
           </button>
         </div>

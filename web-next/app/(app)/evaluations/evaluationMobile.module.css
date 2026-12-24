@@ -9,3 +9,189 @@
     line-height: 1.4;
   }
 }
+.questionForm,
+.questionForm fieldset,
+.questionForm label {
+  display: grid;
+  gap: 10px;
+}
+
+.questionForm {
+  margin-top: 14px;
+}
+
+.questionForm fieldset {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.questionForm legend {
+  margin-bottom: 10px;
+  font-weight: 700;
+}
+
+.questionForm :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-strong);
+  color: var(--text-primary);
+  font-size: 1rem;
+}
+
+.questionForm small {
+  color: var(--text-secondary);
+}
+
+.questionForm button {
+  min-height: 48px;
+}
+
+.review {
+  display: grid;
+  gap: 5px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.review > :is(h4, p) {
+  margin: 0;
+}
+
+.review p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.historyScope {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin-bottom: 16px;
+}
+
+.historyScope > :global(.card),
+.historyRoster {
+  width: 100%;
+  min-width: 0;
+}
+
+.historyRoster label {
+  display: grid;
+  gap: 6px;
+}
+
+.historyRoster select {
+  width: 100%;
+  min-width: 0;
+}
+
+.historyActions,
+.historyFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.historyActions > a,
+.historyFilters > button {
+  min-height: 44px;
+}
+
+.historyList {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.historyList h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.historyList :global(.portal-list-body) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.historySync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border: 1px solid var(--portal-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: var(--portal-muted);
+}
+
+.historySync p {
+  margin: 0;
+}
+
+.historySync button {
+  min-height: 44px;
+}
+
+.filterCount {
+  margin-inline-start: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.historyTools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.historyTools summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.shortcutList {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.shortcutList > a {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.shortcutList > a > span {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.physicalTests {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.physicalTests li {
+  display: grid;
+  gap: 3px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}

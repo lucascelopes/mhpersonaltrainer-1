@@ -1,39 +1,44 @@
-﻿import React, { useEffect, useState } from 'react';
+﻿import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAuthStore } from '../../src/store/authStore';
-import { fetchAerobicWorkoutById } from '../../src/services/workouts';
-import { AerobicWorkout } from '../../src/types/workout';
+import { listenToAerobicWorkout } from '../../src/services/workouts';
+import type { AerobicWorkout, AerobicWorkoutItem } from '../../src/types/workout';
 import { Button, Loading } from '../../src/components/common';
 import { spacing, borderRadius } from '../../src/theme';
+
+const formatMinutes = new Intl.NumberFormat('pt-BR');
 
 export default function AerobicoDetailScreen() {
   const { colors } = useTheme();
   const { user, role } = useAuthStore();
   const { id, studentId } = useLocalSearchParams<{ id: string; studentId?: string }>();
-  const [workout, setWorkout] = useState<AerobicWorkout | null>(null);
-  const [loading, setLoading] = useState(true);
-
   const isPersonal = role === 'personal' || role === 'professor';
-  const targetUserId = studentId || user?.uid;
+  const targetUserId = !role ? null : role === 'aluno' ? user?.uid : studentId || user?.uid;
+  const scope = JSON.stringify([user?.uid, targetUserId, id]);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    scope: string;
+    attempt: number;
+    workout: AerobicWorkout | null;
+    failed: boolean;
+  } | null>(null);
+  const current = result?.scope === scope && result.attempt === attempt ? result : null;
+  const workout = current?.workout;
+  const loading = Boolean(id && targetUserId && !current);
 
-  useEffect(() => {
-    const loadWorkout = async () => {
-      if (!id || !targetUserId) {
-        setLoading(false);
-        return;
-      }
-      const result = await fetchAerobicWorkoutById(targetUserId, id);
-      if (result.data) {
-        setWorkout(result.data);
-      }
-      setLoading(false);
-    };
-    loadWorkout();
-  }, [id, targetUserId]);
+  useFocusEffect(React.useCallback(() => {
+    if (!id || !targetUserId) return;
+    return listenToAerobicWorkout(
+      targetUserId,
+      id,
+      (updated) => setResult({ scope, attempt, workout: updated, failed: false }),
+      () => setResult({ scope, attempt, workout: null, failed: true }),
+    );
+  }, [attempt, id, scope, targetUserId]));
 
   const handleEdit = () => {
     if (!id || !targetUserId) return;
@@ -53,14 +58,17 @@ export default function AerobicoDetailScreen() {
       <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={styles.emptyState}>
           <Ionicons name="alert-circle-outline" size={64} color={colors.error} />
-          <Text style={[styles.emptyText, { color: colors.text }]}>Treino aeróbico não encontrado</Text>
+          <Text style={[styles.emptyText, { color: colors.text }]}>
+            {current?.failed ? 'Não foi possível abrir o treino aeróbico' : 'Treino aeróbico não encontrado'}
+          </Text>
+          {current?.failed && <Button title="Tentar novamente" onPress={() => setAttempt((value) => value + 1)} />}
           <Button title="Voltar" onPress={() => router.back()} variant="outline" />
         </View>
       </SafeAreaView>
     );
   }
 
-  const items = workout.items?.length
+  const items: AerobicWorkoutItem[] = workout.items?.length
     ? workout.items
     : workout.treinos?.length
     ? workout.treinos.map((nome) => ({ nome }))
@@ -96,13 +104,24 @@ export default function AerobicoDetailScreen() {
             <Text style={[styles.cardText, { color: colors.textSecondary }]}>Sem atividades cadastradas.</Text>
           ) : (
             items.map((item, index) => {
+              const metrics = [
+                item.duracaoMin !== undefined ? `${formatMinutes.format(item.duracaoMin)} min` : '',
+                item.intensidade,
+                item.series !== undefined ? `${item.series} séries` : '',
+                item.repeticoes !== undefined ? `${item.repeticoes} repetições` : '',
+                item.carga !== undefined ? `${item.carga} kg` : '',
+              ].filter(Boolean);
               return (
-                <Text
-                  key={`${item.nome}-${index}`}
-                  style={[styles.listItem, { color: colors.textSecondary }]}
-                >
-                  {index + 1}. {item.nome}
-                </Text>
+                <View key={`${item.nome}-${index}`}>
+                  <Text style={[styles.listItem, { color: colors.text }]}>
+                    {index + 1}. {item.nome}
+                  </Text>
+                  {metrics.length > 0 && (
+                    <Text style={[styles.cardText, { color: colors.textSecondary }]}>
+                      {metrics.join(' · ')}
+                    </Text>
+                  )}
+                </View>
               );
             })
           )}

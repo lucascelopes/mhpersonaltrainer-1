@@ -37,6 +37,7 @@ export interface UserWorkout {
   id: string;
   nomeDoTreino: string;
   obsInstrucao?: string;
+  duracao?: string;
   treino: string[];
   seriesRep?: WorkoutMetricValue[];
   repeticoes?: WorkoutMetricValue[];
@@ -74,6 +75,8 @@ export interface AerobicWorkout {
 
 export interface AerobicWorkoutItem {
   nome: string;
+  duracaoMin?: number;
+  intensidade?: string;
   series?: number;
   repeticoes?: number;
   carga?: number;

@@ -1,26 +1,22 @@
 const functions = require("firebase-functions/v1");
-const admin = require("firebase-admin");
+const { getApps, initializeApp } = require("firebase-admin/app");
+const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const { getConfigValue } = require("./runtime_config");
+const { createBillingClient } = require("./billing_client");
+const { WEB_SUBSCRIPTION_SOURCE } = require("./web_subscription_checkout");
 
-if (!admin.apps.length) {
-  admin.initializeApp();
+if (!getApps().length) {
+  initializeApp();
 }
 
-const firestore = admin.firestore();
-
-const stripeSecret =
-  process.env.STRIPE_SECRET_KEY ||
-  getConfigValue(["stripe", "secret"], "") ||
-  "";
+const firestore = getFirestore();
 
 const stripeWebhookSecret =
   process.env.STRIPE_WEBHOOK_SECRET ||
   getConfigValue(["stripe", "webhook_secret"], "") ||
   "";
 
-const stripe = require("stripe")(stripeSecret, {
-  apiVersion: "2022-11-15",
-});
+const stripe = createBillingClient();
 
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing", "past_due"]);
 
@@ -100,7 +96,7 @@ const storeWebhookAudit = async (event, status, details) => {
         livemode: Boolean(event.livemode),
         status,
         details: details || null,
-        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
       },
       { merge: true }
     );
@@ -128,20 +124,19 @@ const updateConnectStatusOnUsers = async ({ userRefs, account, source }) => {
     stripeDisabledReason: requirements.disabled_reason || null,
     stripeCurrentDeadline: requirements.current_deadline || null,
     stripeLastWebhookEvent: source || "account.updated",
-    stripeUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    stripeUpdatedAt: FieldValue.serverTimestamp(),
   };
 
   await Promise.all(userRefs.map((ref) => ref.set(payload, { merge: true })));
 };
 
-const updateSubscriptionOnUsers = async ({ userRefs, subscription, source }) => {
-  if (!userRefs.length || !subscription) return;
+const subscriptionFields = (subscription, source) => {
 
   const item = subscription?.items?.data?.[0];
   const price = item?.price || null;
   const status = String(subscription?.status || "").toLowerCase();
   const isActive = ACTIVE_SUBSCRIPTION_STATUSES.has(status);
-  const payload = {
+  return {
     customer: subscription.customer || null,
     customerId: subscription.customer || null,
     subscribeId: subscription.id || null,
@@ -156,41 +151,68 @@ const updateSubscriptionOnUsers = async ({ userRefs, subscription, source }) => 
     stripeCurrentPeriodEnd: subscription.current_period_end || null,
     stripeCancelAtPeriodEnd: Boolean(subscription.cancel_at_period_end),
     stripeSyncedFromWebhook: source || "unknown",
-    stripeUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    stripeUpdatedAt: FieldValue.serverTimestamp(),
   };
-
-  await Promise.all(userRefs.map((ref) => ref.set(payload, { merge: true })));
 };
+
+const updateSubscriptionOnUsers = async ({ userRefs, subscription, source }) => {
+  if (!userRefs.length || !subscription) return;
+  const fields = subscriptionFields(subscription, source);
+  await Promise.all(userRefs.map((ref) => ref.set(fields, { merge: true })));
+};
+
+const updateWebSubscription = async (subscription, source, session) => {
+  const { userId, attemptId } = subscription.metadata || {};
+  if (!userId || !attemptId) return;
+  const userRef = firestore.doc(`users/${userId}`);
+  await firestore.runTransaction(async (transaction) => {
+    const profile = (await transaction.get(userRef)).data();
+    if (!profile) return;
+    if (session) {
+      const attempt = (await transaction.get(firestore.doc(`web_subscription_checkout/${userId}`))).data();
+      if (attempt?.id !== attemptId || attempt.sessionId !== session.id ||
+          session.customer !== subscription.customer ||
+          attempt.priceId !== subscription.items?.data?.[0]?.price?.id) return;
+    } else if ((profile.subscribeId || profile.subscriptionId) !== subscription.id) {
+      return;
+    }
+    transaction.update(userRef, subscriptionFields(subscription, source));
+  });
+};
+
+const isCheckoutSettled = (status) => status === "paid" || status === "no_payment_required";
 
 const markInvoicePaymentAsPaid = async ({ studentId, paymentId, stripeStatus, sessionId, paymentIntentId }) => {
-  if (!studentId || !paymentId) return;
+  if (!studentId || !paymentId || !sessionId) return;
   const ref = firestore.doc(`users/${studentId}/pagamentos/${paymentId}`);
-  const snap = await ref.get();
-  if (!snap.exists) return;
-
-  await ref.set(
-    {
+  await firestore.runTransaction(async (transaction) => {
+    const payment = (await transaction.get(ref)).data();
+    if (!payment || (payment.stripeSessionId === sessionId &&
+        (payment.Pago === true || payment.pago === true) &&
+        isCheckoutSettled(payment.stripeStatus))) return;
+    transaction.update(ref, {
       Pago: true,
       pago: true,
-      stripeStatus: stripeStatus || "paid",
-      stripeSessionId: sessionId || null,
+      stripeStatus,
+      stripeSessionId: sessionId,
       stripePaymentIntentId: paymentIntentId || null,
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      datas: admin.firestore.FieldValue.arrayUnion(new Date()),
-    },
-    { merge: true }
-  );
+      updatedAt: FieldValue.serverTimestamp(),
+      datas: FieldValue.arrayUnion(new Date()),
+    });
+  });
 };
 
-const handleCheckoutSessionCompleted = async (session) => {
+const handleCheckoutSessionCompleted = async (session, source) => {
   const mode = String(session?.mode || "").toLowerCase();
+  const settled = isCheckoutSettled(session?.payment_status);
 
   if (mode === "payment") {
+    if (!settled) return;
     const metadata = session?.metadata || {};
     await markInvoicePaymentAsPaid({
       studentId: metadata.studentId,
       paymentId: metadata.paymentId,
-      stripeStatus: session?.payment_status || session?.status || "paid",
+      stripeStatus: session.payment_status,
       sessionId: session?.id,
       paymentIntentId: session?.payment_intent || null,
     });
@@ -198,6 +220,9 @@ const handleCheckoutSessionCompleted = async (session) => {
   }
 
   if (mode !== "subscription") return;
+  const webCheckout = session.metadata?.source === WEB_SUBSCRIPTION_SOURCE;
+  if (webCheckout && !settled) return;
+  if (!webCheckout && source !== "checkout.session.completed") return;
 
   const subscriptionId = session?.subscription || null;
   const customerId = session?.customer || null;
@@ -209,16 +234,30 @@ const handleCheckoutSessionCompleted = async (session) => {
     expand: ["items.data.price"],
   });
 
+  if (webCheckout) {
+    const metadata = subscription.metadata || {};
+    if (metadata.source !== WEB_SUBSCRIPTION_SOURCE || metadata.userId !== userId ||
+        metadata.attemptId !== session.metadata.attemptId) return;
+    await updateWebSubscription(subscription, source, session);
+    return;
+  }
   const userRefs = await findUsersForStripe({ userId, email, customerId });
   await updateSubscriptionOnUsers({
     userRefs,
     subscription,
-    source: "checkout.session.completed",
+    source,
   });
 };
 
-const handleSubscriptionEvent = async (subscription, source) => {
+const handleSubscriptionEvent = async (subscription, source, current = false) => {
   if (!subscription?.id) return;
+  if (subscription.metadata?.source === WEB_SUBSCRIPTION_SOURCE) {
+    const latest = current ? subscription : await stripe.subscriptions.retrieve(subscription.id, {
+      expand: ["items.data.price"],
+    });
+    await updateWebSubscription(latest, source);
+    return;
+  }
   const customerId = subscription?.customer || null;
   const userRefs = await findUsersForStripe({ customerId });
   await updateSubscriptionOnUsers({ userRefs, subscription, source });
@@ -231,7 +270,7 @@ const handleInvoiceEvent = async (invoice, source) => {
   const subscription = await stripe.subscriptions.retrieve(subscriptionId, {
     expand: ["items.data.price"],
   });
-  await handleSubscriptionEvent(subscription, source);
+  await handleSubscriptionEvent(subscription, source, true);
 };
 
 const handleConnectedAccountEvent = async (event, source) => {
@@ -274,7 +313,7 @@ exports.stripeWebhook = functions
       return res.status(405).send("Method not allowed");
     }
 
-    if (!stripeSecret || !stripeWebhookSecret) {
+    if (!stripe || !stripeWebhookSecret) {
       return res.status(500).json({
         error: "Stripe webhook nao configurado",
         details:
@@ -302,7 +341,8 @@ exports.stripeWebhook = functions
     try {
       switch (event.type) {
         case "checkout.session.completed":
-          await handleCheckoutSessionCompleted(event.data.object);
+        case "checkout.session.async_payment_succeeded":
+          await handleCheckoutSessionCompleted(event.data.object, event.type);
           break;
         case "customer.subscription.created":
         case "customer.subscription.updated":

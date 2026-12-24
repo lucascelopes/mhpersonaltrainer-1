@@ -1,4 +1,6 @@
 import { EvaluationType } from '../types/evaluation';
+import { connectFunctionsEmulator, getFunctions, httpsCallable } from 'firebase/functions';
+import { getFirebaseApp } from './firebase';
 import { refundAiCredit, reserveAiCredit } from './aiAccess';
 
 const OPENROUTER_API_URL =
@@ -389,7 +391,30 @@ export async function chatWithAI(
     responseFormat: { type: 'json_object' },
   });
 
-  const raw = data?.choices?.[0]?.message?.content ?? '';
+  return parseAssistantReply(data?.choices?.[0]?.message?.content ?? '');
+}
+
+let webAssistantEmulatorConnected = false;
+
+async function callWebAssistant(prompt: string, task?: 'studentEvolution') {
+  const app = getFirebaseApp();
+  const functions = getFunctions(app, 'southamerica-east1');
+  if (typeof window !== 'undefined' && process.env.NODE_ENV === 'development' &&
+      process.env.NEXT_PUBLIC_FIREBASE_EMULATORS === 'true' && app.options.projectId === 'demo-mhportal-qa' &&
+      !webAssistantEmulatorConnected) {
+    connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+    webAssistantEmulatorConnected = true;
+  }
+  const ask = httpsCallable<{ prompt: string; task?: 'studentEvolution' }, { text: string }>(functions, 'webAssistantReply', { timeout: 55000 });
+  const { data } = await ask(task ? { prompt, task } : { prompt });
+  return data.text;
+}
+
+export async function askWebAssistant(prompt: string) {
+  return parseAssistantReply(await callWebAssistant(prompt));
+}
+
+function parseAssistantReply(raw: string): { text: string; workout?: AIWorkoutResponse; evaluation?: AIEvaluationResponse } {
   const sanitized = stripCodeFences(raw);
   const parsed =
     (extractFirstJsonObject(sanitized) as AIResponse | null) ||
@@ -735,41 +760,21 @@ const normalizePieSegments = (raw: any) => {
 export async function generateStudentEvolutionInsights(params: {
   context: string;
 }): Promise<StudentEvolutionInsights> {
-  const prompt = [
-    'Voce vai analisar a evolucao completa de um aluno (avaliacoes online, fisica, postural e personalizada).',
-    'Use os dados para resumir progresso, pontos de atencao e proximos passos.',
-    '',
-    'Dados estruturados:',
-    params.context,
-    '',
-    'Retorne APENAS JSON valido com:',
-    '- resumo (string curta)',
-    '- destaques (array 3-5 itens)',
-    '- alertas (array 0-3 itens)',
-    '- proximosPassos (array 3-5 itens)',
-    '- graficos (array 3-5 itens com { label, value } em 0-100)',
-    '- pizza (array 2-4 itens com { label, value } em 0-100)',
-  ].join('\n');
-
-  const data = await chatCompletions({
-    messages: [
-      {
-        role: 'system',
-        content: [
-          'Voce e um personal trainer e analista de evolucao fisica.',
-          'Responda sempre em portugues brasileiro.',
-          'Evite diagnosticos medicos e use tom educativo.',
-          'Responda apenas com JSON valido.',
-        ].join('\n'),
-      },
-      { role: 'user', content: prompt },
-    ],
-    temperature: 0.5,
-    responseFormat: { type: 'json_object' },
-  });
-
-  const raw = data?.choices?.[0]?.message?.content ?? '';
-  const parsed = extractFirstJsonObject(raw) || {};
+  let reply: string;
+  try {
+    reply = await callWebAssistant(params.context.slice(0, 4500), 'studentEvolution');
+  } catch (error) {
+    const code = (error as { code?: string })?.code;
+    if (code === 'functions/resource-exhausted') throw new Error('Seus créditos de IA de hoje acabaram.');
+    if (code === 'functions/permission-denied' || code === 'functions/unauthenticated') {
+      throw new Error('Sua conta precisa estar ativa e conectada para gerar o resumo.');
+    }
+    throw new Error('Não foi possível gerar o resumo agora. Tente novamente.');
+  }
+  const parsed = extractFirstJsonObject(reply);
+  if (typeof parsed?.resumo !== 'string' || !parsed.resumo.trim()) {
+    throw new Error('A IA não retornou um resumo válido. Tente novamente.');
+  }
   const normalized = normalizeEvaluationInsights(parsed);
   return {
     ...normalized,

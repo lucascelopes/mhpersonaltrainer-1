@@ -98,7 +98,7 @@ export default function RegisterPage() {
         <p className="auth-kicker">Cadastro profissional</p>
         <h1>Crie sua conta de personal</h1>
         <p className="subtle">
-          Cadastro para personal trainer. Alunos podem criar a conta pelo celular.
+          Cadastro para personal trainer. Alunos têm um cadastro próprio no portal.
         </p>
       </div>
       {personalCode && (

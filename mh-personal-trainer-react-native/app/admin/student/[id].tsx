@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { showAlert } from '@utils/alert';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useTranslation } from 'react-i18next';
-import { doc, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { doc, getDocFromServer } from 'firebase/firestore';
 import { db } from '../../../src/services/firebase';
 import { Card, Avatar, Loading, Button } from '../../../src/components/common';
+import { isEnabledProfileFlag, isStudentDirectoryProfile } from '../../../src/utils/profileRole';
 import { useTheme } from '../../../src/hooks/useTheme';
 import { spacing, borderRadius } from '../../../src/theme';
 
@@ -18,6 +17,7 @@ interface StudentDetail {
   phoneNumber?: string;
   photoUrl?: string;
   assinatura?: boolean;
+  acessoSuspenso: boolean;
   tipoDeAssinatura?: string;
   objetivoNoApp?: string;
   experiencia?: string;
@@ -25,76 +25,47 @@ interface StudentDetail {
   peso?: string;
   altura?: string;
   birthday?: string;
-  createdAt?: Date;
 }
 
 export default function StudentDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { t } = useTranslation();
+  const params = useLocalSearchParams<{ id: string }>();
+  const id = typeof params.id === 'string' && !params.id.includes('/') ? params.id : '';
   const { colors } = useTheme();
-  const [loading, setLoading] = useState(true);
-  const [student, setStudent] = useState<StudentDetail | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ id: string; attempt: number; student: StudentDetail | null; error: boolean } | null>(null);
+  const current = result?.id === id && result.attempt === attempt ? result : null;
+  const student = current?.student;
+  const loading = Boolean(id && !current);
+  const goBack = () => router.canGoBack() ? router.back() : router.replace('/admin/manage-students');
 
   useEffect(() => {
-    loadStudent();
-  }, [id]);
-
-  const loadStudent = async () => {
     if (!id) return;
-
-    try {
-      const studentDoc = await getDoc(doc(db, 'users', id));
-      
-      if (studentDoc.exists()) {
-        const data = studentDoc.data();
-        setStudent({
-          uid: studentDoc.id,
-          displayName: data.display_name || data.email,
-          email: data.email,
-          phoneNumber: data.phone_number,
-          photoUrl: data.photo_url,
-          assinatura: data.assinatura,
-          tipoDeAssinatura: data.tipoDeAssinatura,
-          objetivoNoApp: data.objetivoNoApp,
-          experiencia: data.expericencia,
-          limitacao: data.limitacao,
-          peso: data.peso,
-          altura: data.altura,
-          birthday: data.birthday,
-          createdAt: data.created_at?.toDate(),
-        });
-      }
-    } catch (error) {
-      console.error('Error loading student:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleRemoveStudent = () => {
-    showAlert(
-      'Remover Aluno',
-      `Tem certeza que deseja remover ${student?.displayName} da sua lista de alunos?`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Remover',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await updateDoc(doc(db, 'users', id!), {
-                personal_id: null,
-              });
-              showAlert('Sucesso', 'Aluno removido da sua lista');
-              router.back();
-            } catch (error) {
-              showAlert('Erro', 'Não foi possível remover o aluno');
-            }
-          },
-        },
-      ]
-    );
-  };
+    let active = true;
+    getDocFromServer(doc(db, 'users', id)).then((snapshot) => {
+      if (!active) return;
+      const data = snapshot.data();
+      const student = data && isStudentDirectoryProfile(data) ? {
+        uid: snapshot.id,
+        displayName: data.displayName || data.display_name || data.email || 'Aluno sem nome',
+        email: data.email || '',
+        phoneNumber: data.phoneNumber || data.phone_number,
+        photoUrl: data.photoUrl || data.photo_url,
+        assinatura: isEnabledProfileFlag(data.assinatura),
+        acessoSuspenso: isEnabledProfileFlag(data.acessoSuspenso),
+        tipoDeAssinatura: data.tipoDeAssinatura,
+        objetivoNoApp: data.objetivoNoApp,
+        experiencia: data.experiencia || data.expericencia,
+        limitacao: data.limitacao,
+        peso: data.peso,
+        altura: data.altura,
+        birthday: data.birthday,
+      } : null;
+      setResult({ id, attempt, student, error: false });
+    }).catch(() => {
+      if (active) setResult({ id, attempt, student: null, error: true });
+    });
+    return () => { active = false; };
+  }, [attempt, id]);
 
   if (loading) {
     return (
@@ -108,14 +79,15 @@ export default function StudentDetailScreen() {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()}>
+          <TouchableOpacity accessibilityLabel="Voltar" onPress={goBack}>
             <Ionicons name="arrow-back" size={24} color={colors.text} />
           </TouchableOpacity>
         </View>
         <View style={styles.errorContainer}>
           <Text style={[styles.errorText, { color: colors.textSecondary }]}>
-            Aluno não encontrado
+            {current?.error ? 'Não foi possível abrir a ficha do aluno.' : 'Aluno não encontrado'}
           </Text>
+          {current?.error && <Button title="Tentar novamente" onPress={() => setAttempt((value) => value + 1)} />}
         </View>
       </SafeAreaView>
     );
@@ -124,15 +96,13 @@ export default function StudentDetailScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity accessibilityLabel="Voltar" onPress={goBack}>
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={[styles.title, { color: colors.text }]}>
           Detalhes do Aluno
         </Text>
-        <TouchableOpacity onPress={handleRemoveStudent}>
-          <Ionicons name="trash-outline" size={24} color={colors.error} />
-        </TouchableOpacity>
+        <View style={{ width: 24 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
@@ -143,6 +113,9 @@ export default function StudentDetailScreen() {
           </Text>
           <Text style={[styles.studentEmail, { color: colors.textSecondary }]}>
             {student.email}
+          </Text>
+          <Text style={{ color: student.acessoSuspenso ? colors.error : colors.success }}>
+            {student.acessoSuspenso ? 'Acesso suspenso' : 'Acesso ativo'}
           </Text>
           <View style={[
             styles.statusBadge,
@@ -176,7 +149,7 @@ export default function StudentDetailScreen() {
           
           <TouchableOpacity
             style={[styles.actionBtn, { backgroundColor: colors.accent1 || colors.tertiary }]}
-            onPress={() => router.push(`/chat/${id}`)}
+            onPress={() => router.push({ pathname: '/chat/[id]', params: { id: student.uid, target: 'contact', name: student.displayName || 'Aluno' } })}
           >
             <Ionicons name="chatbubbles" size={22} color="#fff" />
             <Text style={styles.actionBtnText}>Mensagem</Text>

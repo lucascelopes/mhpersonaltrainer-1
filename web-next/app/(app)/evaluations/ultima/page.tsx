@@ -2,11 +2,15 @@
 
 import Link from 'next/link';
 import { useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { useAuth } from '@/lib/auth';
 import { useCollectionData, useUserScope } from '@/lib/firestoreHooks';
-import type { EvaluationStatus, EvaluationType } from '@/lib/types/evaluation';
+import { usePersonalStudentRoster } from '@/lib/hooks/usePersonalStudentOptions';
+import { resolveEvaluationStatus } from '@/lib/evaluationStatus';
+import { getEvaluationStatusColor, getEvaluationStatusLabel } from '@/lib/services/evaluations';
+import type { EvaluationType } from '@/lib/types/evaluation';
 import mobileStyles from '../evaluationMobile.module.css';
 
 interface EvaluationRow {
@@ -44,26 +48,6 @@ const typeLabels: Record<EvaluationType, string> = {
   fisica: 'Física',
 };
 
-const statusLabels: Record<EvaluationStatus, string> = {
-  pendente: 'Pendente',
-  agendada: 'Agendada',
-  em_andamento: 'Em andamento',
-  concluida: 'Concluída',
-  cancelada: 'Cancelada',
-  nao_realizada: 'Não realizada',
-};
-
-const statusColors: Record<EvaluationStatus, string> = {
-  pendente: '#6c757d',
-  agendada: '#5bc0de',
-  em_andamento: '#4361ee',
-  concluida: '#2f855a',
-  cancelada: '#d9534f',
-  nao_realizada: '#b7791f',
-};
-
-const evaluationStatuses = Object.keys(statusLabels) as EvaluationStatus[];
-
 function toDate(value: unknown): Date | null {
   if (value && typeof (value as { toDate?: unknown }).toDate === 'function') {
     const result = (value as { toDate: () => Date }).toDate();
@@ -94,8 +78,14 @@ function formatMetric(value: number, unit: string): string {
 }
 
 export default function UltimaAvaliacaoPage() {
-  const { userId } = useUserScope();
-  const { role } = useAuth();
+  const { userId: ownScope } = useUserScope();
+  const { role, user } = useAuth();
+  const requestedId = useSearchParams().get('studentId') || '';
+  const isPersonal = role === 'personal' || role === 'professor';
+  const roster = usePersonalStudentRoster(isPersonal ? user?.uid || '' : '', true);
+  const userId = isPersonal
+    ? roster.students.find((student) => student.id === requestedId)?.id || ''
+    : role === 'admin' && requestedId && !requestedId.includes('/') ? requestedId : ownScope;
   const emptyConstraints = useMemo(() => [], []);
   const onlinePath = useMemo(() => ['users', userId, 'avaliacaoOnline'], [userId]);
   const posturalPath = useMemo(() => ['users', userId, 'avaliacaoPostural'], [userId]);
@@ -127,9 +117,7 @@ export default function UltimaAvaliacaoPage() {
   const latest = evaluations[0];
   const loading = online.loading || postural.loading || personalizada.loading || fisica.loading;
   const error = online.error || postural.error || personalizada.error || fisica.error;
-  const status = latest && evaluationStatuses.includes(latest.status as EvaluationStatus)
-    ? latest.status as EvaluationStatus
-    : null;
+  const status = latest ? resolveEvaluationStatus(latest.type, latest) : null;
   const bodyComposition = latest?.composicaoCorporal;
   const metrics = latest ? [
     { label: 'Peso', value: metricValue(latest.peso, bodyComposition?.peso), unit: 'kg' },
@@ -155,7 +143,7 @@ export default function UltimaAvaliacaoPage() {
       description="Resumo do registro mais recente deste perfil."
       breadcrumbs={[{ label: 'Avaliações', href: '/evaluations' }]}
     >
-      <UserScopePicker />
+      {role === 'admin' && requestedId ? <Link className="button secondary" href="/evaluations/ultima">Trocar aluno</Link> : <UserScopePicker />}
       <div className={`student-evaluation-detail ${mobileStyles.evaluationContent}`}>
         <section className="card student-eval-detail-content">
           <div className="student-eval-detail-section-header">
@@ -163,9 +151,9 @@ export default function UltimaAvaliacaoPage() {
             {status && latest && (
               <span
                 className="student-eval-status"
-                style={{ backgroundColor: `${statusColors[status]}1F`, color: statusColors[status] }}
+                style={{ backgroundColor: `${getEvaluationStatusColor(status)}1F`, color: getEvaluationStatusColor(status) }}
               >
-                {statusLabels[status]}
+                {getEvaluationStatusLabel(status)}
               </span>
             )}
           </div>
@@ -178,7 +166,7 @@ export default function UltimaAvaliacaoPage() {
             </p>
           ) : !userId ? (
             <div className="student-empty-state">
-              <p>{role === 'admin' ? 'Informe o UID de um aluno para consultar as avaliações.' : 'Não foi possível identificar o perfil atual.'}</p>
+              <p>{role === 'admin' ? 'Selecione um aluno para consultar as avaliações.' : 'Não foi possível identificar o perfil atual.'}</p>
             </div>
           ) : !latest ? (
             <div className="student-empty-state">

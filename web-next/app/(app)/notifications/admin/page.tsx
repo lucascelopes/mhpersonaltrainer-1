@@ -5,12 +5,13 @@ import { useSearchParams } from 'next/navigation';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import DataTable from '@/components/data/DataTable';
-import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
+import { formatDate, useCollectionData, useDocumentData } from '@/lib/firestoreHooks';
 import { useAuth } from '@/lib/auth';
 import { isPremiumUserRecord } from '@/lib/services/aiAccess';
 import { createNotification } from '@/lib/services/notificationCenter';
-import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDocFromServer, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebaseClient';
+import { clearNotificationDraft, readNotificationDraft, rememberNotificationDraft, type NotificationDraft } from '@/lib/notificationDraft';
 
 interface NotificationRow {
   id: string;
@@ -48,18 +49,11 @@ interface AssistantSmartState {
 interface AssistantSettingsDoc {
   assistantEnabled?: boolean;
   assistantSmart?: boolean;
-  assistantPremiumOnly?: boolean;
-  assistantEngine?: string;
   smartState?: AssistantSmartState;
 }
 
-const audienceOptions = [
-  { value: 'Todos', label: 'Todos' },
-  { value: 'Alunos', label: 'Alunos' },
-  { value: 'Personals', label: 'Personals' },
-  { value: 'Academias', label: 'Academias' },
-  { value: 'Direto', label: 'Direto' },
-];
+type AssistantPreferences = { assistantEnabled: boolean; assistantSmart: boolean };
+const assistantSettingsPath = ['adminSettings', 'notificationsAssistant'];
 
 const campaignOptions = [
   { value: 'Sistema', label: 'Sistema' },
@@ -127,35 +121,52 @@ const assistantDrafts: AssistantDraft[] = [
 ];
 
 type TableScope = 'all' | 'broadcast' | 'direct';
+type NotificationRecipient = { kind: 'all' } | { kind: 'user'; uid: string; name: string; email: string };
 
 export default function AdminNotificationsPage() {
+  return (
+    <PageShell title="Notificações admin" breadcrumbs={[{ label: 'Notificações', href: '/notifications' }]}>
+      <AdminGate>
+        <NotificationComposerRoute />
+      </AdminGate>
+    </PageShell>
+  );
+}
+
+function NotificationComposerRoute() {
   const { user } = useAuth();
-  const searchParams = useSearchParams();
-  const { data, loading } = useCollectionData<NotificationRow>(['notificacao']);
-  const [isThemeDark, setIsThemeDark] = useState(false);
-  const [titulo, setTitulo] = useState('');
-  const [descricao, setDescricao] = useState('');
-  const [para, setPara] = useState('');
-  const [paraTodos, setParaTodos] = useState(true);
-  const [publico, setPublico] = useState('Todos');
-  const [tipo, setTipo] = useState('Sistema');
+  const linkedUserId = useSearchParams().get('userId')?.trim() || '';
+  const draftKey = JSON.stringify([user?.uid, linkedUserId]);
+  return user?.uid ? <NotificationComposer key={draftKey} draftKey={draftKey} linkedUserId={linkedUserId} /> : null;
+}
+
+function NotificationComposer({ draftKey, linkedUserId }: { draftKey: string; linkedUserId: string }) {
+  const { user } = useAuth();
+  const { data, loading, error: historyError } = useCollectionData<NotificationRow>(['notificacao']);
+  const [emptyDraft] = useState<NotificationDraft>(() => ({
+    titulo: '', descricao: '', para: linkedUserId, paraTodos: false, tipo: 'Sistema', attempts: [],
+  }));
+  const [draft, setDraft] = useState(() => readNotificationDraft(draftKey) ?? emptyDraft);
+  const { titulo, descricao, para, paraTodos, tipo } = draft;
   const [saving, setSaving] = useState(false);
+  const [review, setReview] = useState<NotificationRecipient | null>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const sending = useRef(false);
+  const [sendFeedback, setSendFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [search, setSearch] = useState('');
   const [tableScope, setTableScope] = useState<TableScope>('all');
-  const [assistantEnabled, setAssistantEnabled] = useState(false);
-  const [assistantSmart, setAssistantSmart] = useState(false);
-  const [assistantPremiumOnly, setAssistantPremiumOnly] = useState(true);
-  const [smartState, setSmartState] = useState<AssistantSmartState | null>(null);
-  const assistantSettingsLoadedRef = useRef(false);
-  const applyingRemoteSettingsRef = useRef(false);
-  const assistantSettingsRef = useMemo(
-    () => doc(db, 'adminSettings', 'notificationsAssistant'),
-    []
-  );
-
-  const assistantAiReady = Boolean(
-    process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
-  );
+  const settings = useDocumentData<AssistantSettingsDoc>(assistantSettingsPath);
+  const [assistantDraft, setAssistantDraft] = useState<AssistantPreferences | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const settingsWrite = useRef(false);
+  const [settingsFeedback, setSettingsFeedback] = useState<{ text: string; error: boolean } | null>(null);
+  const savedEnabled = settings.data?.assistantEnabled === true;
+  const savedSmart = savedEnabled && settings.data?.assistantSmart === true;
+  const assistantEnabled = assistantDraft?.assistantEnabled ?? savedEnabled;
+  const assistantSmart = assistantDraft?.assistantSmart ?? savedSmart;
+  const settingsChanged = assistantEnabled !== savedEnabled || assistantSmart !== savedSmart;
+  const settingsUnavailable = !settings.hasSnapshot || Boolean(settings.error);
+  const smartState = settings.data?.smartState;
 
   const hasPremium = useMemo(() => {
     const isAdmin = Boolean((user as any)?.admin);
@@ -175,114 +186,8 @@ export default function AdminNotificationsPage() {
   }, []);
 
   useEffect(() => {
-    const userId = searchParams.get('userId');
-    if (userId) {
-      setPara(userId);
-      setParaTodos(false);
-      setPublico('Direto');
-    }
-  }, [searchParams]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const syncTheme = () => {
-      const datasetTheme = root.dataset.theme;
-      if (datasetTheme === 'dark' || datasetTheme === 'light') {
-        setIsThemeDark(datasetTheme === 'dark');
-        return;
-      }
-
-      const storedTheme = localStorage.getItem('mh-theme');
-      if (storedTheme === 'dark' || storedTheme === 'light') {
-        setIsThemeDark(storedTheme === 'dark');
-        return;
-      }
-
-      setIsThemeDark(window.matchMedia('(prefers-color-scheme: dark)').matches);
-    };
-
-    syncTheme();
-    const observer = new MutationObserver(syncTheme);
-    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
-
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onMediaChange = () => syncTheme();
-    media.addEventListener('change', onMediaChange);
-
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === 'mh-theme') {
-        syncTheme();
-      }
-    };
-    window.addEventListener('storage', onStorage);
-
-    return () => {
-      observer.disconnect();
-      media.removeEventListener('change', onMediaChange);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!assistantEnabled) {
-      setAssistantSmart(false);
-    }
-  }, [assistantEnabled]);
-
-  useEffect(() => {
-    const unsubscribe = onSnapshot(
-      assistantSettingsRef,
-      (snapshot) => {
-        if (!snapshot.exists()) {
-          assistantSettingsLoadedRef.current = true;
-          return;
-        }
-        const data = (snapshot.data() || {}) as AssistantSettingsDoc;
-        applyingRemoteSettingsRef.current = true;
-        setAssistantEnabled(Boolean(data.assistantEnabled));
-        setAssistantSmart(Boolean(data.assistantSmart));
-        setAssistantPremiumOnly(data.assistantPremiumOnly !== false);
-        setSmartState(data.smartState || null);
-        assistantSettingsLoadedRef.current = true;
-        setTimeout(() => {
-          applyingRemoteSettingsRef.current = false;
-        }, 0);
-      },
-      (error) => {
-        console.error('Erro ao carregar configuracoes do assistente:', error);
-        assistantSettingsLoadedRef.current = true;
-      }
-    );
-
-    return () => unsubscribe();
-  }, [assistantSettingsRef]);
-
-  useEffect(() => {
-    if (!assistantSettingsLoadedRef.current || applyingRemoteSettingsRef.current) return;
-    void setDoc(
-      assistantSettingsRef,
-      {
-        assistantEnabled,
-        assistantSmart,
-        assistantPremiumOnly,
-        assistantEngine: 'cloud-v1',
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-  }, [assistantEnabled, assistantPremiumOnly, assistantSmart, assistantSettingsRef]);
-
-  useEffect(() => {
-    if (!hasPremium && assistantSmart) {
-      setAssistantSmart(false);
-    }
-  }, [assistantSmart, hasPremium]);
-
-  useEffect(() => {
-    if (paraTodos && publico === 'Direto') {
-      setPublico('Todos');
-    }
-  }, [paraTodos, publico]);
+    if (review) reviewHeading.current?.focus();
+  }, [review]);
 
   const recentCutoff = useMemo(() => {
     const date = new Date();
@@ -345,37 +250,49 @@ export default function AdminNotificationsPage() {
     });
   }, [sortedRows, search, tableScope]);
 
-  const handleApplyDraft = (draft: AssistantDraft) => {
-    setTitulo(draft.titulo);
-    setDescricao(draft.descricao);
-    setPublico(draft.publico);
-    setTipo(draft.tipo);
+  const changeDraft = (patch: Partial<NotificationDraft>) => {
+    const next = { ...draft, ...patch };
+    rememberNotificationDraft(draftKey, next);
+    setDraft(next);
   };
 
-  const handleAssistantEnabledChange = (checked: boolean) => {
-    if (!hasPremium) return;
-    setAssistantEnabled(checked);
+  const handleApplyDraft = (example: AssistantDraft) => {
+    if (review || sending.current) return;
+    changeDraft({ titulo: example.titulo, descricao: example.descricao, tipo: example.tipo });
+    setSendFeedback(null);
   };
 
-  const handleAssistantSmartChange = (checked: boolean) => {
-    if (!hasPremium) return;
-    setAssistantSmart(checked);
+  const changeAssistantPreferences = (enabled: boolean, smart: boolean) => {
+    setAssistantDraft({ assistantEnabled: enabled, assistantSmart: enabled && smart });
+    setSettingsFeedback(null);
   };
 
-  const handlePublicoChange = (value: string) => {
-    setPublico(value);
-    if (value === 'Direto') {
-      setParaTodos(false);
+  const saveAssistantPreferences = async () => {
+    if (!hasPremium || settingsWrite.current || settingsUnavailable || !settings.online || !settingsChanged) return;
+    settingsWrite.current = true;
+    setSavingSettings(true);
+    setSettingsFeedback(null);
+    try {
+      await setDoc(doc(db, 'adminSettings', 'notificationsAssistant'), {
+        assistantEnabled,
+        assistantSmart,
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+      setAssistantDraft(null);
+      setSettingsFeedback({ text: 'Preferências salvas.', error: false });
+    } catch {
+      setSettingsFeedback({ text: 'Não foi possível salvar. Suas alterações continuam nesta tela.', error: true });
+    } finally {
+      settingsWrite.current = false;
+      setSavingSettings(false);
     }
   };
 
   const handleClear = () => {
-    setTitulo('');
-    setDescricao('');
-    setPara('');
-    setParaTodos(true);
-    setPublico('Todos');
-    setTipo('Sistema');
+    clearNotificationDraft(draftKey);
+    setDraft(emptyDraft);
+    setReview(null);
+    setSendFeedback(null);
   };
 
   const formatSmartTime = useCallback((date: Date) => {
@@ -394,6 +311,8 @@ export default function AdminNotificationsPage() {
   }, []);
 
   const smartStatus = smartState?.status || 'idle';
+  const nextAutoAt = toDate(smartState?.nextRunAt);
+  const lastAutoAt = toDate(smartState?.lastSentAt);
   const smartStatusLabel =
     smartStatus === 'running'
       ? 'Disparando'
@@ -401,50 +320,88 @@ export default function AdminNotificationsPage() {
       ? 'Pausado'
       : smartStatus === 'error'
       ? 'Erro'
-      : 'Agendado';
-  const nextAutoAt = toDate(smartState?.nextRunAt);
-  const lastAutoAt = toDate(smartState?.lastSentAt);
+      : nextAutoAt ? 'Agendado' : 'Aguardando agenda';
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleReview = async (event: FormEvent) => {
     event.preventDefault();
-    if (!hasPremium) return;
-    if (!titulo || !descricao) return;
-    if (!paraTodos && !para) return;
+    if (!hasPremium || sending.current || review) return;
+    if (!titulo.trim() || !descricao.trim() || (!paraTodos && !para.trim())) return;
+    setSendFeedback(null);
+    if (paraTodos) {
+      setReview({ kind: 'all' });
+      return;
+    }
+    const uid = para.trim();
+    if (uid.includes('/') || uid === '.' || uid === '..') {
+      setSendFeedback({ text: 'Informe um UID de usuário válido.', error: true });
+      return;
+    }
+    sending.current = true;
     setSaving(true);
-    await createNotification({
-      titulo,
-      descricao,
-      para: paraTodos ? undefined : para || undefined,
-      paraTodos,
-      tipo,
-      publico,
-    });
-    handleClear();
-    setSaving(false);
+    try {
+      const snapshot = await getDocFromServer(doc(db, 'users', uid));
+      const profile = snapshot.data();
+      if (!profile || snapshot.metadata.hasPendingWrites) {
+        setSendFeedback({ text: 'Não foi possível confirmar esse usuário. Confira o UID do destinatário.', error: true });
+        return;
+      }
+      const name = [profile.display_name, profile.displayName].find((value) => typeof value === 'string' && value.trim());
+      const email = typeof profile.email === 'string' ? profile.email.trim() : '';
+      setReview({ kind: 'user', uid, name: name?.trim() || 'Usuário sem nome', email });
+    } catch {
+      setSendFeedback({ text: 'Não foi possível consultar o cadastro agora. O rascunho foi mantido.', error: true });
+    } finally {
+      sending.current = false;
+      setSaving(false);
+    }
+  };
+
+  const handleSend = async () => {
+    if (!hasPremium || sending.current || !review) return;
+    const broadcast = review.kind === 'all';
+    sending.current = true;
+    setSaving(true);
+    setSendFeedback(null);
+    try {
+      if (!navigator.onLine) {
+        setSendFeedback({ text: 'Sem conexão. Reconecte-se para registrar o comunicado.', error: true });
+        return;
+      }
+      const payload = {
+        titulo: titulo.trim(),
+        descricao: descricao.trim(),
+        para: review.kind === 'user' ? review.uid : undefined,
+        paraTodos: broadcast,
+        tipo,
+        publico: broadcast ? 'Todos' : 'Direto',
+      };
+      const signature = JSON.stringify(payload);
+      const savedAttempt = draft.attempts.find((attempt) => attempt.signature === signature);
+      const notificationId = savedAttempt?.id ?? crypto.randomUUID();
+      if (!savedAttempt) changeDraft({ attempts: [...draft.attempts, { signature, id: notificationId }].slice(-8) });
+      const result = await createNotification(payload, notificationId);
+      if (!result.data || result.error) throw new Error(result.error || 'Envio não registrado');
+      handleClear();
+      setSendFeedback({
+        text: broadcast ? 'Comunicado para todos registrado na central.' : 'Notificação individual registrada na central.',
+        error: false,
+      });
+    } catch {
+      setSendFeedback({ text: 'Não foi possível registrar a notificação. O rascunho continua nesta tela.', error: true });
+    } finally {
+      sending.current = false;
+      setSaving(false);
+    }
   };
 
   return (
-    <PageShell
-      title="Notificacoes admin"
-      description="Central de comunicados, campanhas e historico de envio."
-      breadcrumbs={[{ label: 'Notificacoes', href: '/notifications' }]}
-    >
-      <AdminGate>
-        <section className={`notifications-admin${isThemeDark ? ' is-theme-dark' : ''}`}>
+        <section className="notifications-admin">
           <header className="notifications-admin-hero">
             <div className="notifications-admin-hero-copy">
-              <span className="notifications-admin-kicker">Central de comunicados</span>
-              <h2>Notifique a base com campanhas mais inteligentes.</h2>
+              <h2>Comunicados</h2>
               <p className="subtle">
-                Organize publico, estilo e frequencia. Use rascunhos do assistente e acompanhe o
-                historico de envios no painel.
+                Envie um aviso para um usuário ou para todas as contas.
               </p>
-              <div className="notifications-admin-pill-row">
-                <span className="notifications-admin-pill">Push</span>
-                <span className="notifications-admin-pill">In-app</span>
-                <span className="notifications-admin-pill">Operacional</span>
-                <span className="notifications-admin-pill">Promocoes</span>
-              </div>
             </div>
             <div className="notifications-admin-hero-stats">
               <div className="notifications-admin-stat is-primary">
@@ -491,43 +448,24 @@ export default function AdminNotificationsPage() {
               >
                 <div className="notifications-admin-card-header">
                   <div>
-                    <h3>Nova notificacao</h3>
-                    <p className="subtle">Defina titulo, mensagem e publico alvo.</p>
+                    <h3>Nova notificação</h3>
                   </div>
-                  <span className="notifications-admin-pill">Envio rapido</span>
                 </div>
-                <form className="notifications-admin-form" onSubmit={handleSubmit}>
+                <form className="notifications-admin-form" onSubmit={handleReview}>
                   <fieldset
-                    disabled={!hasPremium || saving}
-                    style={{ border: 0, margin: 0, padding: 0, minInlineSize: 0 }}
+                    className="notifications-admin-fields"
+                    disabled={!hasPremium || saving || review !== null}
                   >
-                  <div className="notifications-admin-row">
                     <label className="notifications-admin-field">
-                      Titulo
+                      Título
                       <input
                         className="notifications-admin-input"
                         type="text"
                         value={titulo}
-                        onChange={(event) => setTitulo(event.target.value)}
+                        onChange={(event) => changeDraft({ titulo: event.target.value })}
                         placeholder="Ex: Treino liberado hoje"
                       />
                     </label>
-                    <label className="notifications-admin-field">
-                      Publico (tag)
-                      <div className="notifications-admin-chips">
-                        {audienceOptions.map((option) => (
-                          <button
-                            key={option.value}
-                            type="button"
-                            className={`notifications-admin-chip ${publico === option.value ? 'is-active' : ''}`}
-                            onClick={() => handlePublicoChange(option.value)}
-                          >
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
-                    </label>
-                  </div>
 
                   <label className="notifications-admin-field">
                     Mensagem
@@ -535,66 +473,69 @@ export default function AdminNotificationsPage() {
                       className="notifications-admin-textarea"
                       rows={4}
                       value={descricao}
-                      onChange={(event) => setDescricao(event.target.value)}
+                      onChange={(event) => changeDraft({ descricao: event.target.value })}
                       placeholder="Explique rapidamente o que muda ou qual acao o usuario precisa tomar."
                     />
                   </label>
 
                   <div className="notifications-admin-row">
-                    <label className="notifications-admin-field">
-                      Campanha
-                      <div className="notifications-admin-chips">
+                    <div className="notifications-admin-field">
+                      <span>Campanha</span>
+                      <div className="notifications-admin-chips" role="group" aria-label="Campanha">
                         {campaignOptions.map((option) => (
                           <button
                             key={option.value}
                             type="button"
                             className={`notifications-admin-chip ${tipo === option.value ? 'is-active' : ''}`}
-                            onClick={() => setTipo(option.value)}
+                            aria-pressed={tipo === option.value}
+                            onClick={() => changeDraft({ tipo: option.value })}
                           >
                             {option.label}
                           </button>
                         ))}
                       </div>
-                    </label>
-                    <label className="notifications-admin-field">
-                      Destino real
-                      <div className="notifications-admin-toggle">
+                    </div>
+                    <div className="notifications-admin-field">
+                      <span>Destinatário</span>
+                      <div className="notifications-admin-toggle" role="group" aria-label="Destinatário">
                         <button
                           type="button"
                           className={paraTodos ? 'is-active' : ''}
-                          onClick={() => setParaTodos(true)}
+                          aria-pressed={paraTodos}
+                          onClick={() => changeDraft({ paraTodos: true })}
                         >
                           Para todos
                         </button>
                         <button
                           type="button"
                           className={!paraTodos ? 'is-active' : ''}
-                          onClick={() => setParaTodos(false)}
+                          aria-pressed={!paraTodos}
+                          onClick={() => changeDraft({ paraTodos: false })}
                         >
-                          UID unico
+                          Um usuário
                         </button>
                       </div>
-                    </label>
+                    </div>
                   </div>
 
-                  <label className="notifications-admin-field">
-                    UID do usuario (opcional)
+                  {!paraTodos && <label className="notifications-admin-field">
+                    UID do destinatário
                     <input
                       className="notifications-admin-input"
                       type="text"
                       value={para}
-                      onChange={(event) => setPara(event.target.value)}
-                      disabled={paraTodos}
-                      placeholder="Cole o UID do usuario"
+                      onChange={(event) => changeDraft({ para: event.target.value })}
+                      required
+                      placeholder="Cole o UID do usuário"
                     />
                     <span className="notifications-admin-hint">
-                      Selecione UID unico para envio individual.
+                      Abra a opção Mensagem na lista de usuários para preencher este campo automaticamente.
                     </span>
-                  </label>
+                  </label>}
 
-                  <div className="notifications-admin-actions">
-                    <button className="button" type="submit" disabled={saving || !hasPremium}>
-                      {saving ? 'Enviando...' : 'Enviar notificacao'}
+                  {!review && <div className="notifications-admin-actions">
+                    <button className="button" type="submit" disabled={saving || !hasPremium || !titulo.trim() || !descricao.trim() || (!paraTodos && !para.trim())}>
+                      {saving ? 'Conferindo destinatário…' : 'Revisar envio'}
                     </button>
                     <button
                       className="button secondary"
@@ -604,8 +545,28 @@ export default function AdminNotificationsPage() {
                     >
                       Limpar
                     </button>
-                  </div>
+                  </div>}
                   </fieldset>
+                  {review && (
+                    <section className="card notifications-admin-review" aria-labelledby="notification-review-heading">
+                      <h4 id="notification-review-heading" tabIndex={-1} ref={reviewHeading}>Confirme o destinatário</h4>
+                      {review.kind === 'all' ? (
+                        <p>Este aviso aparecerá na central de todas as contas.</p>
+                      ) : (
+                        <p><strong>{review.name}</strong> · {review.email || review.uid}</p>
+                      )}
+                      <div className="notifications-admin-actions">
+                        <button className="button" type="button" disabled={saving} onClick={() => void handleSend()}>
+                          {saving ? 'Enviando…' : review.kind === 'all' ? 'Confirmar envio para todos' : 'Confirmar envio individual'}
+                        </button>
+                        <button className="button secondary" type="button" disabled={saving} onClick={() => {
+                          setReview(null);
+                          setSendFeedback(null);
+                        }}>Voltar à edição</button>
+                      </div>
+                    </section>
+                  )}
+                  {sendFeedback && <p role={sendFeedback.error ? 'alert' : 'status'}>{sendFeedback.text}</p>}
                 </form>
               </div>
 
@@ -650,7 +611,8 @@ export default function AdminNotificationsPage() {
                     </div>
                   </div>
                 </div>
-                <DataTable
+                  {historyError && <p role="alert">Não foi possível atualizar o histórico de envios.</p>}
+                  {(!historyError || filteredRows.length > 0) && <DataTable
                   rows={filteredRows}
                   columns={[
                     {
@@ -659,7 +621,7 @@ export default function AdminNotificationsPage() {
                       render: (row) => (
                         <div className="notifications-admin-title">
                           <strong>{row.titulo || 'Notificacao'}</strong>
-                          <span>{row.publico || (row.paraTodos ? 'Todos' : 'Direto')}</span>
+                          <span>{row.paraTodos ? 'Para todos' : row.para ? 'Individual' : 'Destinatário indisponível'}</span>
                         </div>
                       ),
                     },
@@ -683,8 +645,8 @@ export default function AdminNotificationsPage() {
                       render: (row) => formatDate(row.date || row.data),
                     },
                   ]}
-                  emptyMessage={loading ? 'Carregando...' : 'Nenhuma notificacao encontrada.'}
-                />
+                  emptyMessage={loading ? 'Consultando histórico…' : 'Nenhuma notificação encontrada.'}
+                />}
               </div>
             </div>
 
@@ -695,32 +657,31 @@ export default function AdminNotificationsPage() {
               >
                 <div className="notifications-admin-card-header">
                   <div>
-                    <h3>Assistente</h3>
+                    <h3>Automação de comunicados</h3>
                     <p className="subtle">
-                      Rascunhos com IA e auto-disparo diario segmentado por tipo de usuario.
+                      Configure os envios automáticos e acompanhe o próximo horário informado pelo serviço.
                     </p>
                   </div>
-                  <span className={`notifications-admin-pill ${assistantAiReady ? 'is-active' : 'is-pending'}`}>
-                    {assistantAiReady ? 'IA online' : 'Modo fallback'}
-                  </span>
                 </div>
 
+                {settings.loading && <p role="status">Consultando preferências…</p>}
+                {settings.error && (
+                  <p role="alert">Não foi possível consultar as preferências. <button className="button secondary" type="button" onClick={settings.refresh}>Tentar novamente</button></p>
+                )}
+                {!settings.online && <p role="status">Reconecte-se para salvar alterações na automação.</p>}
                 <div className="notifications-admin-switches">
                   <label className="notifications-admin-switch">
                     <span className="notifications-admin-switch-control">
                       <input
                         type="checkbox"
                         checked={assistantEnabled}
-                        onChange={(event) => handleAssistantEnabledChange(event.target.checked)}
-                        disabled={!hasPremium}
+                        onChange={(event) => changeAssistantPreferences(event.target.checked, assistantSmart)}
+                        disabled={!hasPremium || settingsUnavailable || savingSettings}
                       />
                       <span className="notifications-admin-switch-slider" />
                     </span>
                     <span className="notifications-admin-switch-text">
-                      <strong>Assistente criar notificacoes</strong>
-                      <span className="subtle">
-                        Gera rascunhos completos e chamadas pro app sob demanda.
-                      </span>
+                      <strong>Habilitar assistente na nuvem</strong>
                     </span>
                   </label>
                   <label className={`notifications-admin-switch ${assistantEnabled ? '' : 'is-disabled'}`}>
@@ -728,20 +689,27 @@ export default function AdminNotificationsPage() {
                       <input
                         type="checkbox"
                         checked={assistantSmart}
-                        onChange={(event) => handleAssistantSmartChange(event.target.checked)}
-                        disabled={!assistantEnabled || !hasPremium}
+                        onChange={(event) => changeAssistantPreferences(assistantEnabled, event.target.checked)}
+                        disabled={!assistantEnabled || !hasPremium || settingsUnavailable || savingSettings}
                       />
                       <span className="notifications-admin-switch-slider" />
                     </span>
                     <span className="notifications-admin-switch-text">
-                      <strong>Assistente inteligente (auto-disparo)</strong>
+                      <strong>Enviar comunicados automaticamente</strong>
                       <span className="subtle">
-                        Dispara em nuvem, diariamente, com segmentacao separada para alunos, personais
-                        e academias usando horarios de maior engajamento.
+                        O serviço pode enviar avisos diários a alunos, personais e academias.
                       </span>
                     </span>
                   </label>
                 </div>
+                <div className="notifications-admin-actions">
+                  <button className="button secondary" type="button"
+                    disabled={!hasPremium || settingsUnavailable || !settings.online || !settingsChanged || savingSettings}
+                    onClick={() => void saveAssistantPreferences()}>
+                    {savingSettings ? 'Salvando…' : 'Salvar preferências'}
+                  </button>
+                </div>
+                {settingsFeedback && <p role={settingsFeedback.error ? 'alert' : 'status'}>{settingsFeedback.text}</p>}
 
                 {!hasPremium && (
                   <p className="subtle" style={{ marginTop: 10 }}>
@@ -751,8 +719,8 @@ export default function AdminNotificationsPage() {
 
                 <div className="notifications-admin-drafts">
                   <div className="notifications-admin-drafts-header">
-                    <strong>Sugestoes do assistente</strong>
-                    <span className="subtle">Clique para aplicar no formulario.</span>
+                    <strong>Modelos de comunicado</strong>
+                    <span className="subtle">Escolha um modelo para preencher o formulário.</span>
                   </div>
                   <div className="notifications-admin-drafts-grid">
                     {assistantDrafts.map((draft) => (
@@ -761,7 +729,7 @@ export default function AdminNotificationsPage() {
                         type="button"
                         className="notifications-admin-draft"
                         onClick={() => handleApplyDraft(draft)}
-                        disabled={!assistantEnabled || !hasPremium}
+                        disabled={!hasPremium || saving || review !== null}
                       >
                         <div className="notifications-admin-draft-copy">
                           <strong>{draft.titulo}</strong>
@@ -776,10 +744,10 @@ export default function AdminNotificationsPage() {
                   </div>
                 </div>
 
-                {assistantSmart && (
+                {!settingsUnavailable && savedSmart && (
                   <div className="notifications-admin-smart">
                     <div className="notifications-admin-smart-header">
-                      <strong>Auto-disparo ativo</strong>
+                      <strong>Envio automático configurado</strong>
                       <span
                         className={`notifications-admin-smart-badge ${smartStatus === 'running' ? 'is-live' : ''}`}
                       >
@@ -825,25 +793,20 @@ export default function AdminNotificationsPage() {
               >
                 <div className="notifications-admin-card-header">
                   <div>
-                    <h3>Preview</h3>
-                    <p className="subtle">Como chega no app.</p>
+                    <h3>Prévia do aviso</h3>
                   </div>
-                  <span className="notifications-admin-pill">Simulacao</span>
                 </div>
                 <div className="notifications-admin-preview-card">
                   <span className="notifications-admin-preview-type">{tipo || 'Sistema'}</span>
-                  <h4>{titulo || 'Titulo da notificacao'}</h4>
-                  <p>{descricao || 'Mensagem principal da notificacao aparece aqui.'}</p>
+                  <h4>{titulo || 'Título da notificação'}</h4>
+                  <p>{descricao || 'Mensagem da notificação'}</p>
                   <div className="notifications-admin-preview-meta">
-                    <span>{publico || 'Todos'}</span>
-                    <span>{paraTodos ? 'Para todos' : 'UID unico'}</span>
+                    <span>{paraTodos ? 'Para todas as contas' : 'Envio individual'}</span>
                   </div>
                 </div>
               </div>
             </div>
           </div>
         </section>
-      </AdminGate>
-    </PageShell>
   );
 }

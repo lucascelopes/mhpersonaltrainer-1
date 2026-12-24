@@ -1,34 +1,65 @@
-.progress {
-  min-width: 0;
-}
-
-.progress :global(.student-list-item > div:first-child) {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-@media (max-width: 720px) {
-  .progress :global(.student-workout-detail-header) {
-    grid-template-columns: 48px minmax(0, 1fr) 48px;
-  }
-
-  .progress :global(.student-workout-back),
-  .progress :global(.student-workout-header-spacer) {
-    min-width: 48px;
-    min-height: 48px;
-  }
-
-  .progress :global(.student-section-header .student-link) {
-    display: inline-flex;
-    min-height: 48px;
-    align-items: center;
-    justify-content: flex-end;
-    padding: 0 8px;
-    white-space: nowrap;
-  }
-
-  .progress :global(.student-inline-button) {
-    min-height: 48px;
-  }
-}
+.progress { min-width: 0; display: grid; gap: 20px; padding-bottom: 28px; }
+.studentHeader { display: flex; align-items: center; gap: 12px; }
+.studentHeader h1 { margin: 0; font-size: clamp(1.5rem, 3vw, 2rem); color: #112b46; }
+.studentHeader p, .selectorCard p, .sectionHeading p { margin: 4px 0 0; color: #637589; }
+.back { width: 48px; height: 48px; border: 1px solid #d5e0e9; border-radius: 14px; background: #fff; color: #183a59; font-size: 2rem; line-height: 1; cursor: pointer; }
+.selectorCard, .card, .emptyCard { background: #fff; border: 1px solid #dae4ec; border-radius: 20px; box-shadow: 0 8px 24px rgba(24, 58, 89, .04); }
+.selectorCard { padding: 24px; display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; }
+.selectorCard h2, .card h2 { font-size: 1.2rem; margin: 0; color: #142e48; }
+.selectLabel { display: grid; gap: 7px; min-width: min(100%, 290px); font-weight: 700; color: #183a59; }
+.selectLabel select { min-height: 48px; padding: 0 14px; border: 1px solid #b8cbd9; border-radius: 12px; background: #fff; color: #142e48; font: inherit; }
+.summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.summary > div { display: grid; align-content: center; gap: 5px; min-height: 105px; padding: 18px 22px; border: 1px solid #d9e6f0; border-radius: 18px; background: #eff6fa; }
+.summary strong { font-size: clamp(1.4rem, 2.5vw, 1.8rem); color: #153c60; line-height: 1.2; }
+.summary span { color: #536d81; font-size: .92rem; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.card { padding: 22px; min-width: 0; }
+.sectionHeading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; margin-bottom: 16px; }
+.textButton { color: #125c85; background: none; border: 0; padding: 8px 2px; font: inherit; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.textButton:hover { text-decoration: underline; }
+.list { display: grid; }
+.listItem { display: flex; justify-content: space-between; align-items: center; gap: 18px; min-height: 70px; padding: 12px 0; border-top: 1px solid #e6edf2; text-decoration: none; color: #173650; }
+.listItem:hover { color: #095c89; }
+.listItem > span:first-child { min-width: 0; }
+.listItem strong { display: block; overflow-wrap: anywhere; }
+.listItem small { display: block; margin-top: 4px; color: #637589; font-size: .85rem; }
+.listMeta { text-align: right; font-size: .84rem; color: #506a80; max-width: 46%; }
+.status { flex: none; max-width: 50%; padding: 6px 10px; border-radius: 999px; background: #e7f2f8; color: #174e70; font-weight: 700; font-size: .82rem; text-align: center; }
+.empty { margin: 0; color: #627689; line-height: 1.5; }
+.empty p { margin: 0 0 8px; }
+.emptyCard { padding: 30px; color: #536d81; }
+.error { padding: 12px 16px; border-radius: 12px; background: #fff0ee; color: #972c2c; }
+.error p { margin: 0; }
+.weightValue { color: #153c60; font-size: 2rem; font-weight: 800; }
+.detail { color: #536d81; margin: 6px 0 0; line-height: 1.5; }
+.weightComparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--portal-border, #dae4ec); color: var(--portal-ink, #142e48); }
+.weightComparison dt, .weightComparison small { color: var(--portal-muted, #536d81); font-size: .85rem; }
+.weightComparison dd { margin: 4px 0; font-weight: 700; overflow-wrap: anywhere; }
+.weightNotice { display: grid; gap: 4px; margin: 0 0 12px; padding: 12px; border-radius: 12px; background: #fff4db; color: #694510; line-height: 1.45; }
+:global(:root[data-theme='dark']) .weightNotice { background: #493920; color: #ffe9b6; }
+@media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 620px) { .progress { gap: 14px; } .selectorCard { display: grid; padding: 18px; } .selectLabel { width: 100%; } .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .summary > div:last-child { grid-column: 1 / -1; } .summary > div { padding: 15px; min-height: 88px; } .card { padding: 18px; } .sectionHeading { align-items: flex-start; } }
+:global(:root[data-theme='dark']) .progress .studentHeader h1,
+:global(:root[data-theme='dark']) .progress .selectorCard h2,
+:global(:root[data-theme='dark']) .progress .card h2,
+:global(:root[data-theme='dark']) .progress .listItem,
+:global(:root[data-theme='dark']) .progress .weightValue,
+:global(:root[data-theme='dark']) .progress .selectLabel,
+:global(:root[data-theme='dark']) .progress .summary strong { color: #e8f4fc; }
+:global(:root[data-theme='dark']) .progress .selectorCard,
+:global(:root[data-theme='dark']) .progress .card,
+:global(:root[data-theme='dark']) .progress .emptyCard,
+:global(:root[data-theme='dark']) .progress .back { background: #172a3b; border-color: #335069; color: #e8f4fc; }
+:global(:root[data-theme='dark']) .progress .summary > div { background: #1b344a; border-color: #335069; }
+:global(:root[data-theme='dark']) .progress .selectLabel select { background: #1b344a; color: #e8f4fc; border-color: #42637b; }
+:global(:root[data-theme='dark']) .progress .listItem { border-color: #335069; }
+:global(:root[data-theme='dark']) .progress .status { background: #25465b; color: #cceafa; }
+:global(:root[data-theme='dark']) .progress .textButton { color: #8acded; }
+:global(:root[data-theme='dark']) .progress .studentHeader p,
+:global(:root[data-theme='dark']) .progress .selectorCard p,
+:global(:root[data-theme='dark']) .progress .sectionHeading p,
+:global(:root[data-theme='dark']) .progress .summary span,
+:global(:root[data-theme='dark']) .progress .listItem small,
+:global(:root[data-theme='dark']) .progress .listMeta,
+:global(:root[data-theme='dark']) .progress .empty,
+:global(:root[data-theme='dark']) .progress .detail { color: #b4c7d4; }

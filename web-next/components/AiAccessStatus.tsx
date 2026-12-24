@@ -47,15 +47,15 @@ export default function AiAccessStatus({
       </div>
 
       <strong className="ai-access-title">
-        {access.premium ? 'Todos os recursos de IA liberados' : 'Recursos de IA com credito diario'}
+        {access.premium ? 'Todos os recursos de IA liberados' : 'Créditos de IA'}
       </strong>
       <p className="ai-access-text">
         {access.premium
           ? 'Sua conta Premium tem uso ilimitado dos recursos com IA.'
-          : `${access.usedToday}/${access.dailyLimit} creditos usados hoje.`}
+          : access.loading ? 'Consultando o uso de hoje…' : `${access.usedToday}/${access.dailyLimit} créditos usados hoje.`}
       </p>
 
-      {!access.premium && (
+      {!access.premium && !access.loading && (
         <div className="ai-access-meter" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
           <span style={{ width: `${progress}%` }} />
         </div>

@@ -6,8 +6,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useTheme } from '../../src/hooks/useTheme';
 import { useAdminDashboardData } from '../../src/hooks/useAdminDashboardData';
+import { directoryProfileLabels } from '../../src/utils/profileRole';
 import type { AdminUserSummary } from '../../src/services/firestoreService';
-import { Card, Loading, Button } from '../../src/components/common';
+import { Card, Button } from '../../src/components/common';
 import { spacing, borderRadius } from '../../src/theme';
 
 export default function AdminDashboardScreen() {
@@ -16,7 +17,7 @@ export default function AdminDashboardScreen() {
 
   const handleRecentUserPress = (user: AdminUserSummary) => {
     if (user.role === 'aluno') {
-      router.push(`/admin/student/${user.id}` as any);
+      router.push({ pathname: '/admin/student/[id]', params: { id: user.id } });
       return;
     }
 
@@ -37,68 +38,74 @@ export default function AdminDashboardScreen() {
     }
 
     showAlert(
-      'Perfil indisponivel',
-      'Ainda nao existe uma tela de visualizacao para perfis admin.'
+      'Perfil indisponível',
+      'Consulte este cadastro na lista de usuários.'
     );
   };
-
-  if (loading) {
-    return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-        <Loading />
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
+        <TouchableOpacity accessibilityLabel="Voltar" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}>
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={[styles.title, { color: colors.text }]}>Admin dashboard</Text>
-        <TouchableOpacity onPress={refresh}>
+        <Text style={[styles.title, { color: colors.text }]}>Painel administrativo</Text>
+        <TouchableOpacity accessibilityLabel="Atualizar painel" onPress={refresh} disabled={loading}>
           <Ionicons name="refresh" size={22} color={colors.primary} />
         </TouchableOpacity>
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        {loading && !overview && (
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.textSecondary, marginBottom: spacing.md }}>Consultando resumo…</Text>
+        )}
         {error ? (
           <Card style={[styles.errorCard, { backgroundColor: colors.error + '15' }]}>
-            <Text style={[styles.errorText, { color: colors.error }]}>{error}</Text>
+            <Text accessibilityRole="alert" style={[styles.errorText, { color: colors.error }]}>
+              {error}{overview ? ' Exibindo o último resumo confirmado.' : ''}
+            </Text>
+            <Button title="Tentar novamente" variant="outline" onPress={refresh} disabled={loading} />
           </Card>
         ) : null}
 
-        <View style={styles.summaryGrid}>
-          <Card style={[styles.summaryCard, { borderLeftColor: colors.primary }]}>
-            <Text style={[styles.summaryValue, { color: colors.primary }]}>
-              {overview?.totalUsers ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Usuarios</Text>
-          </Card>
-          <Card style={[styles.summaryCard, { borderLeftColor: colors.warning }]}>
-            <Text style={[styles.summaryValue, { color: colors.warning }]}>
-              {overview?.totalAdmins ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Admins</Text>
-          </Card>
-          <Card style={[styles.summaryCard, { borderLeftColor: colors.success }]}>
-            <Text style={[styles.summaryValue, { color: colors.success }]}>
-              {overview?.totalPersonals ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Personals</Text>
-          </Card>
-          <Card style={[styles.summaryCard, { borderLeftColor: colors.secondary }]}>
-            <Text style={[styles.summaryValue, { color: colors.secondary }]}>
-              {overview?.totalAlunos ?? 0}
-            </Text>
-            <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Alunos</Text>
-          </Card>
-        </View>
+        {overview && (
+          <View style={styles.summaryGrid}>
+            <Card style={[styles.summaryCard, { borderLeftColor: colors.primary }]}>
+              <Text style={[styles.summaryValue, { color: colors.primary }]}>
+                {overview.totalUsers}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Usuários</Text>
+            </Card>
+            <Card style={[styles.summaryCard, { borderLeftColor: colors.warning }]}>
+              <Text style={[styles.summaryValue, { color: colors.warning }]}>
+                {overview.totalAdmins}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Admins</Text>
+            </Card>
+            <Card style={[styles.summaryCard, { borderLeftColor: colors.success }]}>
+              <Text style={[styles.summaryValue, { color: colors.success }]}>
+                {overview.totalPersonals}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Personals</Text>
+            </Card>
+            <Card style={[styles.summaryCard, { borderLeftColor: colors.secondary }]}>
+              <Text style={[styles.summaryValue, { color: colors.secondary }]}>
+                {overview.totalAlunos}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Alunos</Text>
+            </Card>
+            <Card style={[styles.summaryCard, { borderLeftColor: colors.accent1 }]}>
+              <Text style={[styles.summaryValue, { color: colors.accent1 }]}>
+                {overview.totalAcademies}
+              </Text>
+              <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Academias</Text>
+            </Card>
+          </View>
+        )}
 
         <View style={styles.actionsRow}>
           <Button
-            title="Todos os usuarios"
+            title="Todos os usuários"
             onPress={() => router.push('/admin/users')}
             variant="primary"
             fullWidth
@@ -111,8 +118,15 @@ export default function AdminDashboardScreen() {
           />
         </View>
 
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Usuarios recentes</Text>
-        {overview?.recentUsers?.length ? (
+        <View style={styles.secondaryActions}>
+          <Button title="Avaliações" onPress={() => router.push('/evaluations')} variant="outline" style={styles.quickAction} />
+          <Button title="Agenda" onPress={() => router.push('/schedule')} variant="outline" style={styles.quickAction} />
+          <Button title="Mensagens" onPress={() => router.push('/(tabs)/chat')} variant="outline" style={styles.quickAction} />
+          <Button title="Notificações" onPress={() => router.push('/notifications')} variant="outline" style={styles.quickAction} />
+        </View>
+
+        {overview && <Text style={[styles.sectionTitle, { color: colors.text }]}>Usuários recentes</Text>}
+        {overview?.recentUsers.length ? (
           overview.recentUsers.map((user) => (
             <Card
               key={user.id}
@@ -131,7 +145,7 @@ export default function AdminDashboardScreen() {
                 <View style={styles.recentMeta}>
                   <View style={[styles.roleBadge, { backgroundColor: colors.surface }]}>
                     <Text style={[styles.roleText, { color: colors.textSecondary }]}>
-                      {user.role}
+                      {directoryProfileLabels[user.role]}
                     </Text>
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
@@ -139,14 +153,14 @@ export default function AdminDashboardScreen() {
               </View>
             </Card>
           ))
-        ) : (
+        ) : overview ? (
           <Card style={styles.emptyCard}>
             <Ionicons name="people-outline" size={40} color={colors.textSecondary} />
             <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
               Nenhum usuario encontrado.
             </Text>
           </Card>
-        )}
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -197,6 +211,16 @@ const styles = StyleSheet.create({
   actionsRow: {
     gap: spacing.sm,
     marginBottom: spacing.xl,
+  },
+  secondaryActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginBottom: spacing.xl,
+  },
+  quickAction: {
+    flexBasis: '44%',
+    flexGrow: 1,
   },
   sectionTitle: {
     fontSize: 16,

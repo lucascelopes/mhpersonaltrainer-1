@@ -18,6 +18,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   query,
@@ -34,21 +35,39 @@ import { ensurePersonalIdentity, inviteErrorMessage, registerStudentWithInvite }
 import { academyRegistrationErrorMessage, registerAcademyWithCode } from './services/academyRegistration';
 import { clearPersonalStudentsCache } from './personalStudentsCache';
 import { clearFirestoreSnapshotCache } from './firestoreSnapshotCache';
+import { classifyPersonalProfile } from './profileRole';
 import { clearDashboardCache } from './dashboardCache';
 import { clearAgendaCache } from './agendaCache';
+import { clearScheduleBookingDraft } from './scheduleBookingDraft';
 import { clearScopedMemoryListCache } from './scopedMemoryListCache';
 import { clearUserWorkoutsCache } from './userWorkoutsCache';
+import { clearWorkoutExecutions } from './workoutExecutionDraft';
+import { clearSupportDrafts } from './supportDraft';
+import { clearWorkoutPlanDrafts } from './workoutPlanDraft';
+import { clearNotificationDrafts } from './notificationDraft';
+import { clearStudentListFilters } from './studentListFilters';
+import { clearExerciseLibraryFilters } from './exerciseCatalogCache';
+import { clearChatInputs } from './chatSession';
 
 function clearSessionData(): void {
   clearPersonalStudentsCache();
   clearFirestoreSnapshotCache();
   clearDashboardCache();
   clearAgendaCache();
+  clearScheduleBookingDraft();
   clearScopedMemoryListCache();
   clearUserWorkoutsCache();
+  clearWorkoutExecutions();
+  clearSupportDrafts();
+  clearWorkoutPlanDrafts();
+  clearNotificationDrafts();
+  clearStudentListFilters();
+  clearExerciseLibraryFilters();
+  clearChatInputs();
 }
 
 interface AuthContextValue extends AuthState {
+  redirectLoginError: string;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   loginAsPersonal: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   loginWithGoogle: () => Promise<{ success: boolean; error?: string }>;
@@ -62,6 +81,7 @@ interface AuthContextValue extends AuthState {
   logout: () => Promise<{ success: boolean; error?: string }>;
   resetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   refreshUser: () => Promise<void>;
+  retryProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -120,38 +140,6 @@ const normalizePersonalCodeValue = (value: any): number | null => {
   return Number.isNaN(numeric) ? null : numeric;
 };
 
-const resolvePersonalCode = async (
-  uid: string,
-  fallback?: string | number | null
-): Promise<{ code: number | null; needsSync: boolean }> => {
-  const direct = normalizePersonalCodeValue(fallback);
-  if (direct !== null) {
-    return { code: direct, needsSync: false };
-  }
-
-  const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
-  const personalSnapshot = await getDocs(personalAccountRef);
-  if (!personalSnapshot.empty) {
-    const code = normalizePersonalCodeValue(personalSnapshot.docs[0].data().codigoPersonal);
-    if (code !== null) {
-      return { code, needsSync: true };
-    }
-  }
-
-  const professorAccountRef = collection(db, 'professorAccount');
-  const professorSnapshot = await getDocs(
-    query(professorAccountRef, where('uid', '==', uid), limit(1))
-  );
-  if (!professorSnapshot.empty) {
-    const code = normalizePersonalCodeValue(professorSnapshot.docs[0].data().codigoPersonal);
-    if (code !== null) {
-      return { code, needsSync: true };
-    }
-  }
-
-  return { code: null, needsSync: false };
-};
-
 const generateNumericCode = (digits: number) => {
   const min = 10 ** (digits - 1);
   const max = 10 ** digits - 1;
@@ -201,8 +189,7 @@ const mapUserData = (uid: string, data: Record<string, any>): User => ({
   genero: data.genero,
   createdTime: data.created_time?.toDate?.() || new Date(),
   lastActiveTime: data.last_active_time?.toDate?.(),
-  professorAccount: !(String(data.accountType || '').toLowerCase() === 'aluno' || data.personalAccountId || data.personalAccount || data.nameDoSeuPersonal) &&
-    (String(data.accountType || '').toLowerCase() === 'personal' || toBool(data.professorAccount)),
+  professorAccount: classifyPersonalProfile(data) === 'personal',
   admin: toBool(data.admin),
   academyAccount: toBool(data.academyAccount),
   assinatura: toBool(data.assinatura),
@@ -290,16 +277,15 @@ const ensureUserDocument = async (
   }
 };
 
-const fetchUserDoc = async (uid: string): Promise<User | null> => {
-  const userDoc = await getDoc(doc(db, 'users', uid));
+const fetchUserDoc = async (uid: string, fromServer = false): Promise<User | null> => {
+  const read = fromServer ? getDocFromServer : getDoc;
+  const userDoc = await read(doc(db, 'users', uid));
   if (!userDoc.exists()) {
     return null;
   }
   const data = userDoc.data();
   let user = mapUserData(uid, data);
-  const isStudentAccount = data.accountType === 'aluno' || !!data.personalAccountId ||
-    !!data.personalAccount || !!data.nameDoSeuPersonal;
-  if (!isStudentAccount && !user.professorAccount) {
+  if (classifyPersonalProfile(data) === 'legacy' && !user.admin && !user.academyAccount) {
     try {
       const [nestedPersonal, legacyPersonal] = await Promise.all([
         getDocs(query(collection(db, 'users', uid, 'personalAccount'), limit(1))),
@@ -312,27 +298,22 @@ const fetchUserDoc = async (uid: string): Promise<User | null> => {
         if (isMissingCode(user.codigoPersonal) && !isMissingCode(legacyCode)) {
           user = { ...user, codigoPersonal: legacyCode };
         }
-        await ensurePersonalIdentity();
+        const { code } = await ensurePersonalIdentity();
+        user = { ...user, codigoPersonal: code };
       }
     } catch (error) {
       console.warn('Could not resolve legacy personal account:', error);
     }
   }
-  if (user.professorAccount) {
-    const resolved = await resolvePersonalCode(uid, data.codigoPersonal);
-    if (resolved.code !== null) {
-      user = { ...user, codigoPersonal: resolved.code };
-      if (resolved.needsSync) {
-        await updateDoc(doc(db, 'users', uid), { codigoPersonal: resolved.code });
-      }
-    }
-  }
+  const personalCode = user.professorAccount ? normalizePersonalCodeValue(user.codigoPersonal) : null;
+  if (personalCode !== null) user = { ...user, codigoPersonal: personalCode };
   return user;
 };
 
 const getAuthErrorMessage = (code: string): string => {
   const messages: Record<string, string> = {
     'auth/email-already-in-use': 'Este email ja esta em uso.',
+    'auth/invalid-credential': 'Confira o e-mail e a senha e tente novamente.',
     'auth/invalid-email': 'Email invalido.',
     'auth/operation-not-allowed': 'Operacao nao permitida.',
     'auth/weak-password': 'Senha muito fraca. Use pelo menos 6 caracteres.',
@@ -347,20 +328,40 @@ const getAuthErrorMessage = (code: string): string => {
   return messages[code] || 'Ocorreu um erro. Tente novamente.';
 };
 
+function getSocialAuthErrorMessage(error: unknown): string {
+  const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return 'O login com Google ou Apple ainda não está disponível neste endereço. Se você tem uma senha, entre com seu e-mail ou use o portal oficial.';
+    case 'auth/account-exists-with-different-credential':
+      return 'Este e-mail já tem uma conta. Entre com o mesmo método que usou no cadastro.';
+    case 'auth/operation-not-allowed':
+      return 'Este método de entrada está indisponível. Use o método que utilizou no cadastro.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'A janela de entrada foi fechada. Tente novamente.';
+    default:
+      return getAuthErrorMessage(code);
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const observedUid = useRef<string | null>(null);
+  const [redirectLoginError, setRedirectLoginError] = useState('');
   const [state, setState] = useState<AuthState>({
     user: null,
     isAuthenticated: false,
     isLoading: true,
+    hasProfileError: false,
     role: null,
   });
 
-  const setUserState = useCallback((user: User | null) => {
+  const setUserState = useCallback((user: User | null, hasProfileError = false) => {
     setState({
       user,
       isAuthenticated: Boolean(user),
       isLoading: false,
+      hasProfileError,
       role: resolveRole(user),
     });
   }, []);
@@ -374,6 +375,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [setUserState]);
 
+  const retryProfile = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) {
+      setUserState(null);
+      return;
+    }
+
+    const isCurrent = () => auth.currentUser === current && observedUid.current === current.uid;
+    let user = await fetchUserDoc(current.uid, true);
+    if (!isCurrent()) return;
+    if (!user) {
+      await ensureUserDocument(current);
+      user = await fetchUserDoc(current.uid, true);
+    }
+    if (!isCurrent()) return;
+    if (!user) throw new Error('Perfil indisponível.');
+    setUserState(user);
+  }, [setUserState]);
+
   useEffect(() => {
     let mounted = true;
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -381,7 +401,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const nextUid = firebaseUser?.uid ?? null;
       if (nextUid && observedUid.current && observedUid.current !== nextUid) {
         clearSessionData();
-        setState({ user: null, isAuthenticated: false, isLoading: true, role: null });
+        setState({ user: null, isAuthenticated: false, isLoading: true, hasProfileError: false, role: null });
       }
       observedUid.current = nextUid;
       if (!firebaseUser) {
@@ -394,26 +414,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const userData = await fetchUserDoc(firebaseUser.uid);
         if (!mounted || observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
         if (userData) {
-          const updates: Record<string, any> = {
-            last_active_time: serverTimestamp(),
-          };
-          let nextUser = userData;
+          setUserState(userData);
+          if (userData.acessoSuspenso) return;
 
-          if (userData.academyAccount && isMissingCode(userData.codigoAcademia)) {
-            const academyCode = await generateUniqueCode('codigoAcademia', 5);
-            updates.codigoAcademia = academyCode;
-            nextUser = { ...nextUser, codigoAcademia: academyCode };
+          const userRef = doc(db, 'users', firebaseUser.uid);
+          const isCurrent = () => mounted && observedUid.current === firebaseUser.uid && auth.currentUser?.uid === firebaseUser.uid;
+          void updateDoc(userRef, { last_active_time: serverTimestamp() }).catch((error) => {
+            console.warn('Could not update last active time:', error);
+          });
+
+          const codeField = userData.academyAccount && isMissingCode(userData.codigoAcademia) ? 'codigoAcademia'
+            : userData.professorAccount && isMissingCode(userData.codigoPersonal) ? 'codigoPersonal' : null;
+          if (codeField) {
+            void (async () => {
+              const code = codeField === 'codigoPersonal'
+                ? (await ensurePersonalIdentity()).code
+                : await generateUniqueCode('codigoAcademia', 5);
+              if (!isCurrent()) return;
+              if (codeField === 'codigoAcademia') await updateDoc(userRef, { [codeField]: code });
+              if (!isCurrent()) return;
+              setState((previous) => previous.user?.uid === firebaseUser.uid && isMissingCode(previous.user[codeField])
+                ? { ...previous, user: { ...previous.user, [codeField]: code } }
+                : previous);
+            })().catch((error) => {
+              console.warn('Could not update profile code:', error);
+            });
           }
-
-          if (userData.professorAccount && isMissingCode(userData.codigoPersonal)) {
-            const personalCode = await generateUniqueCode('codigoPersonal', 4);
-            updates.codigoPersonal = personalCode;
-            nextUser = { ...nextUser, codigoPersonal: personalCode };
-          }
-
-          if (observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
-          setUserState(nextUser);
-          await updateDoc(doc(db, 'users', firebaseUser.uid), updates);
         } else {
           await ensureUserDocument(firebaseUser);
           const refreshed = await fetchUserDoc(firebaseUser.uid);
@@ -423,7 +449,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (error) {
         if (!mounted || observedUid.current !== firebaseUser.uid || auth.currentUser?.uid !== firebaseUser.uid) return;
         console.error('Error fetching user data:', error);
-        setUserState(null);
+        setUserState(null, true);
       }
     });
 
@@ -440,8 +466,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           loginMethod: fallbackMethod,
         });
       })
-      .catch(() => {
-        // Redirect flow errors are handled by auth state listener.
+      .catch((error: unknown) => {
+        if (mounted) setRedirectLoginError(getSocialAuthErrorMessage(error));
       });
 
     return () => {
@@ -451,13 +477,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [setUserState]);
 
   const login = useCallback(async (email: string, password: string) => {
+    setRedirectLoginError('');
     try {
       const result = await signInWithEmailAndPassword(auth, email, password);
       const userData = await fetchUserDoc(result.user.uid);
-      if (!userData) {
+      if (userData && auth.currentUser?.uid === result.user.uid) {
+        setUserState(userData);
+      } else if (!userData) {
         await ensureUserDocument(result.user);
+        await refreshUser();
       }
-      await refreshUser();
       void notifyUserLoginSecurityAlert({
         userId: result.user.uid,
         userName: userData?.displayName || result.user.displayName || email,
@@ -467,7 +496,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (error: any) {
       return { success: false, error: getAuthErrorMessage(error.code) };
     }
-  }, [refreshUser]);
+  }, [refreshUser, setUserState]);
 
   const loginAsPersonal = useCallback(async (email: string, password: string) => {
     try {
@@ -494,6 +523,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [setUserState]);
 
   const loginWithGoogle = useCallback(async () => {
+    setRedirectLoginError('');
     try {
       const provider = new GoogleAuthProvider();
       try {
@@ -517,11 +547,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return { success: true };
     } catch (error: any) {
-      return { success: false, error: getAuthErrorMessage(error.code) };
+      return { success: false, error: getSocialAuthErrorMessage(error) };
     }
   }, [refreshUser]);
 
   const loginWithApple = useCallback(async () => {
+    setRedirectLoginError('');
     try {
       const provider = new OAuthProvider('apple.com');
       try {
@@ -545,7 +576,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       return { success: true };
     } catch (error: any) {
-      return { success: false, error: getAuthErrorMessage(error.code) };
+      return { success: false, error: getSocialAuthErrorMessage(error) };
     }
   }, [refreshUser]);
 
@@ -645,6 +676,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo(
     () => ({
       ...state,
+      redirectLoginError,
       login,
       loginAsPersonal,
       loginWithGoogle,
@@ -653,8 +685,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       logout,
       resetPassword,
       refreshUser,
+      retryProfile,
     }),
-    [state, login, loginAsPersonal, loginWithGoogle, loginWithApple, register, logout, resetPassword, refreshUser]
+    [state, redirectLoginError, login, loginAsPersonal, loginWithGoogle, loginWithApple, register, logout, resetPassword, refreshUser, retryProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,9 +1,14 @@
 'use client';
 
+import { exportedRouteId } from '@/lib/exportedRouteId';
+
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import Link from 'next/link';
+import { workoutStatusOn } from '@/lib/workoutExecution';
 import PageShell from '@/components/PageShell';
 import UserScopePicker from '@/components/data/UserScopePicker';
 import { useUserScope, formatDate } from '@/lib/firestoreHooks';
+import { useOwnWorkoutDetail } from '@/lib/hooks/useOwnWorkoutDetail';
 import { firestoreService } from '@/lib/services/firestoreService';
 import type { User } from '@/lib/types/user';
 import {
@@ -18,6 +23,7 @@ import type {
   PersonalizedEvaluation,
 } from '@/lib/types/evaluation';
 import {
+  archiveUserWorkout,
   deleteUserWorkout,
   deleteWorkout,
   fetchAvailableExercises,
@@ -25,11 +31,16 @@ import {
   fetchUserWorkouts,
   fetchWorkoutById,
   fetchUserWorkoutById,
+  recordAssignedWorkoutSession,
+  refreshUserWorkoutsNow,
   updateUserWorkout,
   updateWorkout,
+  WORKOUT_ORDER_CHANGED,
 } from '@/lib/services/workouts';
-import type { Exercise, UserWorkout } from '@/lib/types/workout';
-import { getMHWorkoutPhoto } from '@/lib/workoutPhotos';
+import { SeriesEditor } from '@/components/workout/WorkoutComposer';
+import { WorkoutSetList } from '@/components/workout/WorkoutSetList';
+import { summarizeWorkoutSets, workoutExerciseLayout } from '@/lib/workoutSets';
+import type { Exercise, UserWorkout, WorkoutExercise, WorkoutSet } from '@/lib/types/workout';
 import { useSearchParams, usePathname } from 'next/navigation';
 import { useRouter } from 'next/navigation';
 import {
@@ -42,7 +53,7 @@ import {
   type StoredWorkoutInsights,
 } from '@/lib/services/insights';
 import { useAuth } from '@/lib/auth';
-import { getCachedUserWorkouts } from '@/lib/userWorkoutsCache';
+import { getCachedUserWorkouts, invalidateUserWorkouts } from '@/lib/userWorkoutsCache';
 import { getCachedExerciseCatalog, subscribeExerciseCatalog } from '@/lib/exerciseCatalogCache';
 
 type WorkoutSource = 'public' | 'user';
@@ -58,13 +69,17 @@ interface WorkoutDetail {
   repeticoes?: Array<number | string>;
   carga?: Array<number | string>;
   intervalo?: Array<number | string>;
+  seriesValues?: WorkoutSet[][];
   videoUrls?: string[];
   fotoUrls?: string[];
-  exercicios?: Array<{ exerciseId?: string }>;
+  exercicios?: Array<Partial<WorkoutExercise>>;
   obsInstrucao?: string;
+  arquivos?: boolean;
   lastCompletedAt?: Date;
   updatedAt?: Date;
 }
+
+type ExerciseMedia = { videoUrl: string; photoUrl: string; originalIndex: number | null; catalogId?: string };
 
 type WorkoutStats = {
   totalWorkouts: number;
@@ -186,17 +201,37 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const { userId } = useUserScope();
   const searchParams = useSearchParams();
   const pathname = usePathname();
-  const router = useRouter();
-  const workoutId = useMemo(() => {
-    const parts = pathname.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return last && last !== 'workout' ? last : params.id;
-  }, [pathname, params.id]);
+  const workoutId = exportedRouteId(pathname, '/workout', params.id);
   const requestedStudentId = searchParams.get('studentId') || '';
   const scopedUserId = !authLoading && role && role !== 'aluno'
     ? requestedStudentId || userId
     : userId;
+  return (
+    <WorkoutDetail
+      key={JSON.stringify([user?.uid, scopedUserId, workoutId])}
+      workoutId={workoutId}
+      requestedStudentId={requestedStudentId}
+      scopedUserId={scopedUserId}
+      userId={userId}
+      fromProgress={searchParams.get('origem') === 'progresso'}
+    />
+  );
+}
+
+function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId, fromProgress }: {
+  workoutId: string;
+  requestedStudentId: string;
+  scopedUserId: string;
+  userId: string;
+  fromProgress: boolean;
+}) {
+  const { user, role, isLoading: authLoading } = useAuth();
+  const router = useRouter();
   const [workout, setWorkout] = useState<WorkoutDetail | null>(null);
+  const [verifiedAssignment, setVerifiedAssignment] = useState('');
+  const [archiveStatus, setArchiveStatus] = useState<{ scope: string; message: string; failed: boolean } | null>(null);
+  const pendingWrite = useRef(false);
+  const currentPage = useRef(false);
   const [source, setSource] = useState<WorkoutSource>('public');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -208,12 +243,13 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const editingIndexRef = useRef<number | null>(null);
   const [exerciseNames, setExerciseNames] = useState<string[]>([]);
+  const [exerciseSets, setExerciseSets] = useState<WorkoutSet[][]>([]);
   const [seriesRep, setSeriesRep] = useState<string[]>([]);
   const [repeticoes, setRepeticoes] = useState<string[]>([]);
   const [carga, setCarga] = useState<string[]>([]);
   const [intervalo, setIntervalo] = useState<string[]>([]);
-  const [exerciseVideos, setExerciseVideos] = useState<string[]>([]);
-  const [videosLoading, setVideosLoading] = useState(false);
+  const [exerciseMedia, setExerciseMedia] = useState<ExerciseMedia[]>([]);
+  const [catalogVideos, setCatalogVideos] = useState<Map<string, string>>(() => new Map());
   const [showExerciseModal, setShowExerciseModal] = useState(false);
   const [availableExercises, setAvailableExercises] = useState<Exercise[]>(() => getCachedExerciseCatalog()?.items || []);
   const [exerciseSearch, setExerciseSearch] = useState('');
@@ -230,27 +266,35 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     updatedAt?: Date;
     isStale: boolean;
   } | null>(null);
-  const [hasStoredInsights, setHasStoredInsights] = useState(false);
   const videoCacheRef = useRef<Map<string, string>>(new Map());
   const videoObjectUrlRef = useRef<Map<string, string>>(new Map());
   const videoPrefetchingRef = useRef<Set<string>>(new Set());
   const [videoCacheTick, setVideoCacheTick] = useState(0);
   const [obsInstrucao, setObsInstrucao] = useState('');
   const [saveMessage, setSaveMessage] = useState('');
+  const [saveFailed, setSaveFailed] = useState(false);
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-  const targetUserId = scopedUserId || userId;
-  const hasOpenRouter = Boolean(
-    process.env.NEXT_PUBLIC_OPENROUTER_API_KEY || process.env.EXPO_PUBLIC_OPENROUTER_API_KEY
-  );
+  const targetUserId = scopedUserId;
+  const assignmentScope = JSON.stringify([user?.uid, targetUserId, workoutId]);
+  const generatingInsights = useRef(false);
   const isPersonal = role === 'personal' || role === 'professor';
   const isStudent = role === 'aluno';
+  const studentUid = isStudent && !authLoading ? user?.uid || '' : '';
+  const studentSnapshot = useOwnWorkoutDetail(studentUid, workoutId || '');
+  const { workout: studentWorkout, accessDenied: studentAccessDenied } = studentSnapshot;
+
+  useEffect(() => {
+    currentPage.current = true;
+    return () => { currentPage.current = false; };
+  }, []);
 
   useEffect(() => {
     editingIndexRef.current = editingIndex;
   }, [editingIndex]);
 
   useEffect(() => {
+    if (isStudent) return;
     let active = true;
 
     const loadWorkout = async () => {
@@ -264,14 +308,15 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       setError('');
       setWorkout(cachedWorkout || null);
       setSource(cachedWorkout ? 'user' : 'public');
+      setVerifiedAssignment('');
+      setArchiveStatus(null);
       setInsights(null);
       setInsightsMeta(null);
-      setHasStoredInsights(false);
       setInsightsError('');
 
       if (authLoading || !role) return;
 
-      if (isStudent) {
+      if (requestedStudentId) {
         if (!targetUserId) {
           setError('Treino nao encontrado.');
           setLoading(false);
@@ -283,8 +328,12 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           if (editingIndexRef.current === null) {
             setWorkout(userResult.data);
             setSource('user');
+            setVerifiedAssignment(assignmentScope);
           }
-        } else if (!cachedWorkout || userResult.error === 'Treino não encontrado') {
+        } else if (!cachedWorkout || userResult.error === 'Treino não encontrado' || /permission|permissão|insufficient/i.test(userResult.error || '')) {
+          if (/permission|permissão|insufficient/i.test(userResult.error || '')) {
+            invalidateUserWorkouts(user?.uid || '', targetUserId);
+          }
           setWorkout(null);
           setError(userResult.error || 'Treino nao encontrado.');
         }
@@ -308,8 +357,12 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           if (editingIndexRef.current === null) {
             setWorkout(userResult.data);
             setSource('user');
+            setVerifiedAssignment(assignmentScope);
           }
-        } else if (!cachedWorkout || userResult.error === 'Treino não encontrado') {
+        } else if (!cachedWorkout || userResult.error === 'Treino não encontrado' || /permission|permissão|insufficient/i.test(userResult.error || '')) {
+          if (/permission|permissão|insufficient/i.test(userResult.error || '')) {
+            invalidateUserWorkouts(user?.uid || '', scopedUserId);
+          }
           setWorkout(null);
           setError(userResult.error || 'Treino nao encontrado.');
         }
@@ -324,17 +377,18 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     return () => {
       active = false;
     };
-  }, [authLoading, isStudent, role, user?.uid, workoutId, scopedUserId, targetUserId]);
+  }, [assignmentScope, authLoading, isStudent, requestedStudentId, role, user?.uid, workoutId, scopedUserId, targetUserId]);
 
   const syncFromWorkout = (nextWorkout: WorkoutDetail | null) => {
     if (!nextWorkout?.treino?.length) {
       setExerciseNames([]);
+      setExerciseSets([]);
       setSeriesRep([]);
       setRepeticoes([]);
       setCarga([]);
       setIntervalo([]);
-      setExerciseVideos([]);
-      setObsInstrucao('');
+      setExerciseMedia([]);
+      setObsInstrucao(nextWorkout?.obsInstrucao || '');
       setEditingIndex(null);
       return;
     }
@@ -342,10 +396,16 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     setExerciseNames(nextWorkout.treino.map((item) => String(item || '')));
     const toValues = (items?: Array<number | string>) =>
       Array.from({ length: size }, (_, index) => (items?.[index] ?? '').toString());
+    setExerciseSets((nextWorkout.treino || []).map((_, index) => nextWorkout.seriesValues?.[index] || []));
     setSeriesRep(toValues(nextWorkout.seriesRep));
     setRepeticoes(toValues(nextWorkout.repeticoes));
     setCarga(toValues(nextWorkout.carga));
     setIntervalo(toValues(nextWorkout.intervalo));
+    setExerciseMedia(nextWorkout.treino.map((_, index) => ({
+      videoUrl: nextWorkout.videoUrls?.[index] || nextWorkout.exercicios?.[index]?.videoUrl || '',
+      photoUrl: nextWorkout.fotoUrls?.[index] || '',
+      originalIndex: index,
+    })));
     setObsInstrucao(nextWorkout.obsInstrucao || '');
     setEditingIndex(null);
   };
@@ -387,56 +447,30 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     [videoCacheTick]
   );
 
-  const hydrateExerciseVideos = async (names: string[]) => {
-    if (!names.length) {
-      setExerciseVideos([]);
-      return;
-    }
-    setVideosLoading(true);
-    try {
-      const results = await Promise.all(
-        names.map(async (rawName) => {
-          const name = String(rawName || '').trim();
-          if (!name) return '';
-          const key = name.toLowerCase();
-          if (videoCacheRef.current.has(key)) {
-            return videoCacheRef.current.get(key) || '';
-          }
-          const result = await fetchExerciseByName(name);
-          const url = result.data?.videoUrl || '';
-          videoCacheRef.current.set(key, url);
-          return url;
-        })
-      );
-      setExerciseVideos(results);
-      if (typeof window !== 'undefined') {
-        const warmup = results.filter(Boolean).slice(0, 3);
-        const schedule =
-          typeof window.requestIdleCallback === 'function'
-            ? window.requestIdleCallback
-            : (callback: () => void) => window.setTimeout(callback, 200);
-        schedule(() => {
-          warmup.forEach((url) => prefetchVideo(url));
-        });
-      }
-    } finally {
-      setVideosLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (isStudent) {
-      setExerciseVideos([]);
-      return;
-    }
-    if (!workout?.treino?.length) {
-      setExerciseVideos([]);
-      return;
-    }
-    if (editingIndex !== null) return;
-    hydrateExerciseVideos(workout.treino.map((item) => String(item || '')));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isStudent, workout?.treino?.join('||'), editingIndex]);
+    if (isStudent || !studentSnapshot.online || editingIndex !== null) return;
+    const missing = new Set(exerciseNames.filter((name, index) => name && !exerciseMedia[index]?.videoUrl));
+    if (!missing.size && !exerciseMedia.some((item) => item.videoUrl)) return;
+    let active = true;
+    void Promise.all([...missing].map(async (name) => {
+      const key = normalizeText(name);
+      if (videoCacheRef.current.has(key)) return;
+      const { data, error } = await fetchExerciseByName(name);
+      if (!error) videoCacheRef.current.set(key, data?.videoUrl1080 || data?.videoUrl720 || data?.videoUrl || '');
+    })).then(() => {
+      if (!active) return;
+      const videos = new Map(videoCacheRef.current);
+      setCatalogVideos(videos);
+      const warmup = exerciseNames.map((name, index) => exerciseMedia[index]?.videoUrl || videos.get(normalizeText(name)))
+        .filter((url): url is string => Boolean(url)).slice(0, 3);
+      const schedule = typeof window.requestIdleCallback === 'function'
+        ? window.requestIdleCallback : (callback: () => void) => window.setTimeout(callback, 200);
+      schedule(() => {
+        if (active) warmup.forEach((url) => void prefetchVideo(url));
+      });
+    });
+    return () => { active = false; };
+  }, [isStudent, studentSnapshot.online, editingIndex, exerciseNames, exerciseMedia, prefetchVideo]);
 
   const loadExercises = async () => {
     const cached = getCachedExerciseCatalog();
@@ -539,14 +573,53 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   }, [isStudent, scopedUserId]);
 
   const canEdit =
-    (isPersonal && source === 'user' && Boolean(scopedUserId)) ||
+    (isPersonal && source === 'user' && verifiedAssignment === assignmentScope) ||
     (source === 'public' && role === 'admin');
+  const canArchive = source === 'user' && verifiedAssignment === assignmentScope && Boolean(targetUserId) &&
+    (isPersonal || role === 'admin');
+  const explicitAdminScope = role === 'admin' && Boolean(requestedStudentId);
+  const listQuery = (source === 'user' || requestedStudentId) && (isPersonal || explicitAdminScope) && targetUserId
+    ? `?studentId=${encodeURIComponent(targetUserId)}` : '';
+  const archiveHref = '/workout/archived' + listQuery;
+  const workoutsHref = '/workouts' + listQuery;
+  const progressHref = '/progress' + listQuery;
+  const returnFromStudentWorkout = () => {
+    if (fromProgress) router.push(progressHref);
+    else router.back();
+  };
+  const archived = workout?.arquivos === true;
+
+  const toggleArchived = async () => {
+    if (!canArchive || !workout || pendingWrite.current || saveFailed) return;
+    if (!navigator.onLine) {
+      setArchiveStatus({ scope: assignmentScope, message: 'Sem conexão. Reconecte-se para mudar a situação do treino.', failed: true });
+      return;
+    }
+    pendingWrite.current = true;
+    setSaving(true);
+    setArchiveStatus(null);
+    try {
+      const result = await archiveUserWorkout(targetUserId, workout.id, !archived);
+      if (result.error) throw new Error(result.error);
+      setWorkout((current) => current === workout ? { ...current, arquivos: !archived } : current);
+      setArchiveStatus({
+        scope: assignmentScope,
+        message: archived ? 'Treino restaurado aos ativos.' : 'Treino arquivado.',
+        failed: false,
+      });
+    } catch {
+      setArchiveStatus({ scope: assignmentScope, message: 'Não foi possível atualizar a situação do treino. Tente novamente.', failed: true });
+    } finally {
+      pendingWrite.current = false;
+      setSaving(false);
+    }
+  };
   const canReplicateSeries =
     source === 'user' && isPersonal && Boolean(targetUserId) && exerciseNames.length > 0;
   const workoutRows = useMemo(() => workout?.treino || [], [workout?.treino]);
   const editorRows = useMemo(() => exerciseNames, [exerciseNames]);
   const displayRows = canEdit ? editorRows : workoutRows;
-  const canReorder = canEdit && editingIndex === null;
+  const canReorder = canEdit && !saving && editingIndex === null;
   const totalExercises = workoutRows.length;
   const displayCount = displayRows.filter((item) => String(item || '').trim()).length;
   const addedExerciseKeys = useMemo(
@@ -710,19 +783,15 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         updatedAt: result.data.updatedAt,
         isStale: stale,
       });
-      setHasStoredInsights(true);
     } else {
       setInsights(null);
       setInsightsMeta(null);
-      setHasStoredInsights(false);
     }
   };
 
   const getInsightsContext = () => {
     if (!overallStats || !workout) return '';
     const lines = [];
-    lines.push(`Aluno: ${studentInfo?.displayName || studentInfo?.email || 'Aluno'}`);
-    lines.push(`Treino atual: ${workout.nomeDoTreino || workout.nome || workout.id}`);
     lines.push(`Exercicios no treino: ${totalExercises}`);
     lines.push(`Series totais: ${formatMetric(totalSeries)}`);
     lines.push(`Reps totais: ${formatMetric(totalReps)}`);
@@ -766,23 +835,16 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     return lines.join('\n');
   };
 
-  const loadInsights = async (force = false) => {
-    if (!hasOpenRouter) {
-      setInsightsError('IA indisponivel no momento.');
-      return;
-    }
-    if (!insightsCacheKey || !insightsCacheVersion) return;
+  const loadInsights = async () => {
+    if (!insightsCacheKey || !insightsCacheVersion || generatingInsights.current || insightsDataLoading) return;
     setInsightsError('');
-
-    if (!force && hasStoredInsights && insightsMeta?.isStale === false) {
-      return;
-    }
-
+    generatingInsights.current = true;
     setInsightsLoading(true);
     try {
       const context = getInsightsContext();
       if (!context) return;
       const response = await generateStudentEvolutionInsights({ context });
+      setInsights(response);
       const statsSnapshot = overallStats
         ? {
             totalWorkouts: overallStats.totalWorkouts,
@@ -800,7 +862,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         latestImc: latestImc ?? null,
       };
       if (scopedUserId && workout?.id) {
-        await saveWorkoutInsights({
+        const saved = await saveWorkoutInsights({
           userId: scopedUserId,
           workoutId: workout.id,
           version: insightsCacheVersion,
@@ -810,18 +872,22 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           statsSnapshot,
           evaluationSnapshot,
         });
+        if (saved.error) {
+          setInsightsMeta(null);
+          setInsightsError('Não foi possível salvar este resumo no treino.');
+          return;
+        }
       }
-      setInsights(response);
       setInsightsMeta({
         source: 'openrouter',
         generatedAt: new Date(),
         updatedAt: new Date(),
         isStale: false,
       });
-      setHasStoredInsights(true);
     } catch (err: any) {
       setInsightsError(err.message || 'Erro ao gerar insights.');
     } finally {
+      generatingInsights.current = false;
       setInsightsLoading(false);
     }
   };
@@ -835,13 +901,25 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isStudent, insightsCacheKey, insightsCacheVersion, evaluationSummary.total, overallStats]);
 
-  const buildWorkoutPayload = (payload?: {
+  const updateExerciseSets = (index: number, sets: WorkoutSet[]) => {
+    setExerciseSets((items) => items.map((item, i) => i === index ? sets : item));
+    setSeriesRep((items) => items.map((item, i) => i === index ? String(sets.length) : item));
+    setRepeticoes((items) => items.map((item, i) => i === index ? summarizeWorkoutSets(sets, 'reps') : item));
+    setCarga((items) => items.map((item, i) => i === index ? summarizeWorkoutSets(sets, 'load') : item));
+    setIntervalo((items) => items.map((item, i) => i === index ? summarizeWorkoutSets(sets, 'interval') : item));
+  };
+
+  type WorkoutEditorPayload = {
     names: string[];
     series: string[];
     reps: string[];
     cargas: string[];
     intervalos: string[];
-  }) => {
+    sets?: WorkoutSet[][];
+    media?: ExerciseMedia[];
+  };
+
+  const buildWorkoutPayload = (payload?: WorkoutEditorPayload) => {
     const sourceNames = payload?.names ?? exerciseNames;
     const sourceSeries = payload?.series ?? seriesRep;
     const sourceReps = payload?.reps ?? repeticoes;
@@ -851,99 +929,126 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     const cleaned = sourceNames
       .map((name, index) => ({
         name: name.trim(),
+        sets: (payload?.sets ?? exerciseSets)[index] || [],
         series: sourceSeries[index] || '',
         reps: sourceReps[index] || '',
         carga: sourceCarga[index] || '',
         intervalo: sourceIntervalo[index] || '',
+        media: (payload?.media ?? exerciseMedia)[index],
       }))
       .filter((item) => item.name);
 
     return {
       treino: cleaned.map((item) => item.name),
+      seriesValues: cleaned.map((item) => item.sets),
       seriesRep: cleaned.map((item) => item.series),
       repeticoes: cleaned.map((item) => item.reps),
       carga: cleaned.map((item) => item.carga),
       intervalo: cleaned.map((item) => item.intervalo),
+      videoUrls: cleaned.map((item) => item.media?.videoUrl || ''),
+      fotoUrls: cleaned.map((item) => item.media?.photoUrl || ''),
+      media: cleaned.map((item) => item.media),
     };
   };
 
   const handleComplete = async () => {
-    if (!workout) return;
+    if (!canEdit || !workout || pendingWrite.current || saveFailed) return;
+    if (!navigator.onLine) {
+      setSaveMessage('');
+      setError('Sem conexão. Reconecte-se para registrar a conclusão.');
+      return;
+    }
+    pendingWrite.current = true;
     setSaving(true);
+    setError('');
+    setSaveMessage('');
     try {
-      if (source === 'user' && targetUserId) {
-        await updateUserWorkout(targetUserId, workout.id, { lastCompletedAt: new Date() });
-      } else {
-        await updateWorkout(workout.id, { lastCompletedAt: new Date() } as any);
-      }
-      setWorkout((prev) => (prev ? { ...prev, lastCompletedAt: new Date() } : prev));
-    } catch (err: any) {
-      setError(err.message || 'Erro ao atualizar treino.');
+      const lastCompletedAt = new Date();
+      const result = source === 'user' && targetUserId
+        ? await recordAssignedWorkoutSession(targetUserId, workout.id)
+        : await updateWorkout(workout.id, { lastCompletedAt } as any);
+      if (result.error) throw new Error(result.error);
+      setWorkout((prev) => (prev?.id === workout.id ? { ...prev, lastCompletedAt } : prev));
+      setSaveMessage('Conclusão do treino registrada.');
+    } catch {
+      setError('Não foi possível registrar a conclusão. Tente novamente.');
     } finally {
+      pendingWrite.current = false;
       setSaving(false);
     }
   };
 
-  const persistWorkout = async (payload?: {
-    names: string[];
-    series: string[];
-    reps: string[];
-    cargas: string[];
-    intervalos: string[];
-  }) => {
-    if (!workout) return;
-    setSaving(true);
+  const persistWorkout = async (payload?: WorkoutEditorPayload) => {
+    if (!canEdit || !workout || pendingWrite.current) return;
     setSaveMessage('');
+    if (!navigator.onLine) {
+      setSaveFailed(true);
+      setError('Sem conexão. Suas alterações continuam nesta tela. Reconecte-se para salvar.');
+      return;
+    }
+    pendingWrite.current = true;
+    setSaving(true);
+    setSaveFailed(false);
+    setError('');
     try {
-      const nextPayload = buildWorkoutPayload(payload);
-      if (source === 'user' && scopedUserId) {
-        await updateUserWorkout(scopedUserId, workout.id, {
-          treino: nextPayload.treino,
-          seriesRep: nextPayload.seriesRep,
-          repeticoes: nextPayload.repeticoes,
-          carga: nextPayload.carga,
-          intervalo: nextPayload.intervalo,
-          obsInstrucao,
-        });
-      } else if (source === 'public' && role === 'admin') {
-        await updateWorkout(workout.id, {
-          treino: nextPayload.treino,
-          seriesRep: nextPayload.seriesRep,
-          repeticoes: nextPayload.repeticoes,
-          carga: nextPayload.carga,
-          intervalo: nextPayload.intervalo,
-          obsInstrucao,
-        } as any);
-      } else {
-        return;
-      }
+      const { media, ...nextPayload } = buildWorkoutPayload(payload);
+      const updates = { ...nextPayload, obsInstrucao };
+      const order = {
+        originalNames: workout.treino || [],
+        originalIndexes: media.map((item) => item?.originalIndex ?? null),
+        originalLayout: workoutExerciseLayout(workout),
+      };
+      const publicExercises = source === 'public' ? updates.treino.map((nome, index) => {
+        const item = media[index];
+        const prior = item?.originalIndex != null ? workout.exercicios?.[item.originalIndex] : undefined;
+        return {
+          ...prior,
+          exerciseId: prior?.exerciseId || item?.catalogId || `${workout.id}-${index}`,
+          nome,
+          series: updates.seriesRep[index],
+          repeticoes: updates.repeticoes[index],
+          carga: updates.carga[index],
+          intervalo: updates.intervalo[index],
+          videoUrl: updates.videoUrls[index],
+        };
+      }) : undefined;
+      const result = source === 'user' && scopedUserId
+        ? await updateUserWorkout(scopedUserId, workout.id, updates, order)
+        : await updateWorkout(workout.id, publicExercises ? { ...updates, exercicios: publicExercises } : updates, order);
+      if (result.error) throw new Error(result.error);
       setWorkout((prev) =>
         prev
           ? {
               ...prev,
-              treino: nextPayload.treino,
-              seriesRep: nextPayload.seriesRep,
-              repeticoes: nextPayload.repeticoes,
-              carga: nextPayload.carga,
-              intervalo: nextPayload.intervalo,
-              obsInstrucao,
+              ...updates,
+              ...(publicExercises ? { exercicios: publicExercises } : {}),
               updatedAt: new Date(),
             }
           : prev
       );
       setSaveMessage('Treino atualizado.');
       setExerciseNames(nextPayload.treino);
+      setExerciseSets(nextPayload.seriesValues);
       setSeriesRep(nextPayload.seriesRep);
       setRepeticoes(nextPayload.repeticoes);
       setCarga(nextPayload.carga);
       setIntervalo(nextPayload.intervalo);
       setEditingIndex(null);
-      hydrateExerciseVideos(nextPayload.treino);
-    } catch (err: any) {
-      setError(err.message || 'Erro ao salvar treino.');
+    } catch (err) {
+      setSaveFailed(true);
+      setError(err instanceof Error && err.message === WORKOUT_ORDER_CHANGED
+        ? err.message : 'Não foi possível salvar o treino. Suas alterações continuam nesta tela.');
     } finally {
+      pendingWrite.current = false;
       setSaving(false);
     }
+  };
+
+  const discardWorkoutChanges = () => {
+    if (pendingWrite.current) return;
+    syncFromWorkout(workout);
+    setSaveFailed(false);
+    setError('');
   };
 
   const toMetricText = (value: unknown) => String(value ?? '').trim();
@@ -960,30 +1065,31 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   };
 
   const handleReorderExercises = (fromIndex: number, toIndex: number) => {
-    if (fromIndex === toIndex) return;
+    if (pendingWrite.current || fromIndex === toIndex) return;
     const nextNames = moveItem(exerciseNames, fromIndex, toIndex);
+    const nextSets = moveItem(exerciseSets, fromIndex, toIndex);
     const nextSeries = moveItem(seriesRep, fromIndex, toIndex);
     const nextReps = moveItem(repeticoes, fromIndex, toIndex);
     const nextCarga = moveItem(carga, fromIndex, toIndex);
     const nextIntervalo = moveItem(intervalo, fromIndex, toIndex);
-    const nextVideos =
-      exerciseVideos.length === exerciseNames.length
-        ? moveItem(exerciseVideos, fromIndex, toIndex)
-        : exerciseVideos;
+    const nextMedia = moveItem(exerciseMedia, fromIndex, toIndex);
 
     setExerciseNames(nextNames);
+    setExerciseSets(nextSets);
     setSeriesRep(nextSeries);
     setRepeticoes(nextReps);
     setCarga(nextCarga);
     setIntervalo(nextIntervalo);
-    setExerciseVideos(nextVideos);
+    setExerciseMedia(nextMedia);
     setEditingIndex(null);
     void persistWorkout({
       names: nextNames,
+      sets: nextSets,
       series: nextSeries,
       reps: nextReps,
       cargas: nextCarga,
       intervalos: nextIntervalo,
+      media: nextMedia,
     });
   };
 
@@ -1044,7 +1150,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   const buildSeriesReplicationMap = (payload: ReturnType<typeof buildWorkoutPayload>) => {
     const map = new Map<
       string,
-      { series: string; reps: string; carga: string; intervalo: string }
+      { series: string; reps: string; carga: string; intervalo: string; sets: WorkoutSet[] }
     >();
     payload.treino.forEach((name, index) => {
       const key = normalizeText(String(name || ''));
@@ -1054,13 +1160,14 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         reps: toMetricText(payload.repeticoes[index]),
         carga: toMetricText(payload.carga[index]),
         intervalo: toMetricText(payload.intervalo[index]),
+        sets: payload.seriesValues[index],
       });
     });
     return map;
   };
 
   const buildReplicatedMetrics = (
-    baseMap: Map<string, { series: string; reps: string; carga: string; intervalo: string }>,
+    baseMap: ReturnType<typeof buildSeriesReplicationMap>,
     targetWorkout: UserWorkout
   ) => {
     const names = targetWorkout.treino || [];
@@ -1069,6 +1176,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     const nextReps = ensureMetricLength(targetWorkout.repeticoes, names.length);
     const nextCarga = ensureMetricLength(targetWorkout.carga, names.length);
     const nextIntervalo = ensureMetricLength(targetWorkout.intervalo, names.length);
+    const nextSets = names.map((_, index) => targetWorkout.seriesValues?.[index] || []);
     let changed = false;
 
     names.forEach((rawName, index) => {
@@ -1076,6 +1184,18 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       if (!key) return;
       const base = baseMap.get(key);
       if (!base) return;
+
+      if (base.sets.length) {
+        if (JSON.stringify(nextSets[index]) !== JSON.stringify(base.sets)) changed = true;
+        nextSets[index] = base.sets;
+        const metrics = [String(base.sets.length), base.reps, base.carga, base.intervalo];
+        [nextSeries, nextReps, nextCarga, nextIntervalo].forEach((values, metric) => {
+          if (values[index] !== metrics[metric]) changed = true;
+          values[index] = metrics[metric];
+        });
+        return;
+      }
+      if (nextSets[index].length) return;
 
       const applyMetric = (value: string, current: string) => {
         const nextValue = value.trim();
@@ -1097,11 +1217,12 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
       repeticoes: nextReps,
       carga: nextCarga,
       intervalo: nextIntervalo,
+      seriesValues: nextSets,
     };
   };
 
   const handleReplicateSeries = async () => {
-    if (!workout || !targetUserId) return;
+    if (!workout || !targetUserId || pendingWrite.current || saveFailed) return;
     const basePayload = buildWorkoutPayload();
     if (!basePayload.treino.length) {
       setError('Treino atual sem exercicios para replicar.');
@@ -1123,13 +1244,14 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         return;
       }
 
-      const workoutsResult = await fetchUserWorkouts(targetUserId, false);
+      const workoutsResult = await refreshUserWorkoutsNow(targetUserId, false);
       if (workoutsResult.error) {
         throw new Error(workoutsResult.error);
       }
 
       const workouts = workoutsResult.data || [];
       const updates = workouts
+        .filter((item) => item.id !== workout.id)
         .map((item) => {
           const patch = buildReplicatedMetrics(baseMap, item);
           if (!patch) return null;
@@ -1142,11 +1264,16 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
         return;
       }
 
-      await Promise.all(
+      const results = await Promise.all(
         updates.map((item) => updateUserWorkout(targetUserId, item.id, item.patch))
       );
 
-      setSaveMessage(`Series replicadas em ${updates.length} treinos.`);
+      const savedCount = results.filter((result) => !result.error).length;
+      if (savedCount !== results.length) {
+        setError(`Séries replicadas em ${savedCount} de ${results.length} treinos. Tente novamente para concluir.`);
+      } else {
+        setSaveMessage(`Séries replicadas em ${savedCount} treinos.`);
+      }
     } catch (err: any) {
       setError(err.message || 'Erro ao replicar series.');
     } finally {
@@ -1161,88 +1288,105 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
   };
 
   const handleAddExerciseManual = () => {
+    if (pendingWrite.current) return;
     const nextIndex = exerciseNames.length;
     setExerciseNames((prev) => [...prev, '']);
+    setExerciseSets((prev) => [...prev, []]);
     setSeriesRep((prev) => [...prev, '']);
     setRepeticoes((prev) => [...prev, '']);
     setCarga((prev) => [...prev, '']);
     setIntervalo((prev) => [...prev, '']);
-    setExerciseVideos((prev) => [...prev, '']);
+    setExerciseMedia((prev) => [...prev, { videoUrl: '', photoUrl: '', originalIndex: null }]);
     setEditingIndex(nextIndex);
     setShowExerciseModal(false);
   };
 
   const handleAddExerciseFromList = (exercise: Exercise) => {
+    if (pendingWrite.current) return;
     const name = String(exercise.nomeDoTreino || '').trim();
     if (!name) return;
     const normalized = normalizeText(name);
     if (addedExerciseKeys.has(normalized)) return;
 
     const nextNames = [...exerciseNames, name];
+    const nextSets = [...exerciseSets, []];
     const nextSeries = [...seriesRep, String(exercise.seriesRep ?? 3)];
     const nextReps = [...repeticoes, '12'];
     const nextCarga = [...carga, String(exercise.carga ?? 0)];
     const nextIntervalo = [...intervalo, String(exercise.intervalo ?? 60)];
     const videoUrl = exercise.videoUrl1080 || exercise.videoUrl720 || exercise.videoUrl || '';
 
-    if (videoUrl) {
-      videoCacheRef.current.set(normalized, videoUrl);
-    }
+    const nextMedia = [...exerciseMedia, { videoUrl, photoUrl: exercise.fotoDoTreino || '', originalIndex: null, catalogId: exercise.id }];
 
     setExerciseNames(nextNames);
+    setExerciseSets(nextSets);
     setSeriesRep(nextSeries);
     setRepeticoes(nextReps);
     setCarga(nextCarga);
     setIntervalo(nextIntervalo);
-    setExerciseVideos((prev) => [...prev, videoUrl]);
+    setExerciseMedia(nextMedia);
     setEditingIndex(null);
     setShowExerciseModal(false);
     persistWorkout({
       names: nextNames,
+      sets: nextSets,
       series: nextSeries,
       reps: nextReps,
       cargas: nextCarga,
       intervalos: nextIntervalo,
+      media: nextMedia,
     });
   };
 
   const handleRemoveExercise = (index: number) => {
+    if (pendingWrite.current) return;
     const nextNames = exerciseNames.filter((_, i) => i !== index);
+    const nextSets = exerciseSets.filter((_, i) => i !== index);
     const nextSeries = seriesRep.filter((_, i) => i !== index);
     const nextReps = repeticoes.filter((_, i) => i !== index);
     const nextCarga = carga.filter((_, i) => i !== index);
     const nextIntervalo = intervalo.filter((_, i) => i !== index);
+    const nextMedia = exerciseMedia.filter((_, i) => i !== index);
     setExerciseNames(nextNames);
+    setExerciseSets(nextSets);
     setSeriesRep(nextSeries);
     setRepeticoes(nextReps);
     setCarga(nextCarga);
     setIntervalo(nextIntervalo);
+    setExerciseMedia(nextMedia);
     setEditingIndex(null);
     persistWorkout({
       names: nextNames,
+      sets: nextSets,
       series: nextSeries,
       reps: nextReps,
       cargas: nextCarga,
       intervalos: nextIntervalo,
+      media: nextMedia,
     });
   };
 
   const handleDelete = async () => {
-    if (!workout) return;
+    if (!canEdit || !workout || pendingWrite.current) return;
+    setSaveMessage('');
+    if (!navigator.onLine) {
+      setError('Sem conexão. Reconecte-se para excluir o treino.');
+      return;
+    }
     if (!window.confirm('Tem certeza que deseja excluir este treino?')) return;
+    pendingWrite.current = true;
     setSaving(true);
+    setError('');
     try {
-      if (source === 'user' && scopedUserId) {
-        await deleteUserWorkout(scopedUserId, workout.id);
-      } else if (source === 'public' && role === 'admin') {
-        await deleteWorkout(workout.id);
-      } else {
-        return;
-      }
-      router.push('/workouts');
-    } catch (err: any) {
-      setError(err.message || 'Erro ao excluir treino.');
+      const result = source === 'user' && scopedUserId
+        ? await deleteUserWorkout(scopedUserId, workout.id)
+        : await deleteWorkout(workout.id);
+      if (result.error) throw new Error(result.error);
+      if (currentPage.current) router.push(fromProgress ? progressHref : workoutsHref);
+    } catch {
+      setError('Não foi possível excluir o treino. Tente novamente.');
     } finally {
+      pendingWrite.current = false;
       setSaving(false);
     }
   };
@@ -1256,58 +1400,52 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
 
   const title = workout?.nomeDoTreino ?? workout?.nome ?? 'Treino';
   const studentExercises = useMemo(() => {
-    if (!workout?.treino?.length) return [];
-    return workout.treino
+    if (!studentWorkout?.treino.length) return [];
+    return studentWorkout.treino
       .map((name, index) => ({
-        id: `${workout.id}-${index}`,
+        id: `${studentWorkout.id}-${index}`,
         name: String(name || '').trim(),
-        series: workout.seriesRep?.[index],
-        reps: workout.repeticoes?.[index],
-        carga: workout.carga?.[index],
-        intervalo: workout.intervalo?.[index],
-        videoUrl: workout.videoUrls?.[index],
-        photoUrl: workout.fotoUrls?.[index] || getMHWorkoutPhoto(
-          String(name || ''),
-          '',
-          workout.exercicios?.[index]?.exerciseId
-        ),
+        sets: studentWorkout.seriesValues?.[index],
+        series: studentWorkout.seriesRep?.[index],
+        reps: studentWorkout.repeticoes?.[index],
+        carga: studentWorkout.carga?.[index],
+        intervalo: studentWorkout.intervalo?.[index],
+        videoUrl: studentWorkout.videoUrls?.[index],
+        photoUrl: studentWorkout.fotoUrls?.[index],
       }))
       .filter((item) => item.name);
-  }, [workout]);
+  }, [studentWorkout]);
 
   if (isStudent) {
-    const completedToday = (() => {
-      if (!workout?.lastCompletedAt) return false;
-      const completed = new Date(workout.lastCompletedAt);
-      const today = new Date();
-      return (
-        completed.getFullYear() === today.getFullYear() &&
-        completed.getMonth() === today.getMonth() &&
-        completed.getDate() === today.getDate()
-      );
-    })();
-    const savedDuration = String(workout?.duracao || '').trim();
+    const todayStatus = studentWorkout ? workoutStatusOn(studentWorkout, new Date()) : null;
+    const completedToday = todayStatus === 'completed';
+    const savedDuration = String(studentWorkout?.duracao || '').trim();
     const duration = savedDuration
       ? /^\d+(?:[.,]\d+)?$/.test(savedDuration) ? `${savedDuration} min` : savedDuration
       : '--';
 
-    if (loading) {
+    if (studentSnapshot.loading && !studentWorkout) {
       return (
         <section className="student-workout-detail" aria-busy="true">
           <div className="student-loading" role="status">
             <p className="student-home-kicker">Carregando treino</p>
-            <p className="student-home-sub">Buscando informacoes do treino.</p>
+            <p className="student-home-sub">Buscando informações do treino.</p>
           </div>
         </section>
       );
     }
 
-    if (error || !workout) {
+    if (!studentWorkout) {
       return (
         <section className="student-workout-detail">
           <div className="student-workout-error">
-            <p role="alert">{error || 'Treino não encontrado.'}</p>
-            <button type="button" className="student-workout-back-btn" style={{ minHeight: 48 }} onClick={() => router.back()}>
+            <p role="alert">{studentAccessDenied ? 'Este treino está indisponível para sua conta.'
+              : studentSnapshot.error ? 'Não foi possível atualizar o treino agora.'
+              : 'Treino não encontrado.'}</p>
+            {studentSnapshot.error && !studentAccessDenied && (
+              <button type="button" className="student-workout-back-btn" onClick={studentSnapshot.refresh}>Tentar novamente</button>
+            )}
+            <button type="button" className="student-workout-back-btn" style={{ minHeight: 48 }} onClick={returnFromStudentWorkout}>
               <IconArrowLeft />
               Voltar
             </button>
@@ -1323,22 +1461,24 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
             type="button"
             className="student-workout-back"
             style={{ minWidth: 48, minHeight: 48 }}
-            onClick={() => router.back()}
-            aria-label="Voltar para treinos"
+            onClick={returnFromStudentWorkout}
+            aria-label={fromProgress ? 'Voltar ao progresso' : 'Voltar para treinos'}
           >
             <IconArrowLeft />
           </button>
           <div className="student-workout-title">
-            <strong role="heading" aria-level={1}>{title}</strong>
-            <span>{completedToday ? 'Concluido hoje' : 'Treino ativo'}</span>
+            <strong role="heading" aria-level={1}>{studentWorkout.nomeDoTreino || 'Treino'}</strong>
+            <span>{studentWorkout.arquivos ? 'Treino arquivado' : completedToday ? 'Concluído hoje' : todayStatus === 'partial' ? 'Execução parcial hoje' : 'Treino ativo'}</span>
           </div>
           <div className="student-workout-header-spacer" style={{ minWidth: 48, minHeight: 48 }} />
         </header>
 
         <div className="student-workout-info-card">
           <p className="student-workout-info-desc">
-            {workout.obsInstrucao || 'Treino personalizado'}
+            {studentWorkout.obsInstrucao || 'Treino personalizado'}
           </p>
+          {(studentSnapshot.error || !studentSnapshot.online) &&
+            <p className="student-workout-info-desc" role="status">Mostrando a última versão do treino disponível.</p>}
           <div className="student-workout-stats">
             <div className="student-workout-stat">
               <span className="student-workout-stat-icon">
@@ -1346,7 +1486,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
               </span>
               <div>
                 <strong>{studentExercises.length}</strong>
-                <span>Exercicios</span>
+                <span>Exercícios</span>
               </div>
             </div>
             <div className="student-workout-stat">
@@ -1355,14 +1495,38 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
               </span>
               <div>
                 <strong>{duration}</strong>
-                <span>Duracao</span>
+                <span>Duração</span>
               </div>
             </div>
           </div>
         </div>
 
+        <div className="student-workout-footer">
+          <button
+            type="button"
+            className="student-workout-start"
+            onClick={() => router.push(`/start-workout?workoutId=${encodeURIComponent(studentWorkout.id)}`)}
+            disabled={studentWorkout.arquivos || completedToday || studentExercises.length === 0}
+            aria-describedby={studentExercises.length === 0 ? 'student-workout-empty-message' : undefined}
+          >
+            {studentWorkout.arquivos ? 'Treino indisponível para iniciar' : completedToday ? (
+              <>
+                <IconCheck />
+                Treino concluído hoje
+              </>
+            ) : studentExercises.length === 0 ? (
+              'Treino sem exercícios'
+            ) : (
+              <>
+                <IconPlay />
+                Iniciar treino
+              </>
+            )}
+          </button>
+        </div>
+
         <div className="student-workout-exercises">
-          <h2>Exercicios</h2>
+          <h2>Exercícios</h2>
           {studentExercises.length ? (
             studentExercises.map((exercise, index) => {
               const seriesLabel = formatWorkoutMetric(exercise.series);
@@ -1373,12 +1537,21 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
               const intervaloLabel = formatWorkoutMetric(exercise.intervalo, 's');
               return (
                 <div key={exercise.id} className="student-exercise-card">
-                  <div className="student-exercise-index">
+                  <div className={`student-exercise-index${exercise.photoUrl ? ' student-exercise-thumb' : ''}`}>
+                    {exercise.photoUrl && (
+                      <img
+                        key={exercise.photoUrl}
+                        src={exercise.photoUrl}
+                        alt=""
+                        loading="lazy"
+                        onError={(event) => { event.currentTarget.hidden = true; }}
+                      />
+                    )}
                     <span>{index + 1}</span>
                   </div>
                   <div className="student-exercise-content">
                     <strong>{exercise.name}</strong>
-                    <div className="student-exercise-meta">
+                    {exercise.sets?.length ? <WorkoutSetList sets={exercise.sets} /> : <div className="student-exercise-meta">
                       {seriesRepLabel && (
                         <span>
                           <IconRepeat />
@@ -1397,7 +1570,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                           {intervaloLabel}
                         </span>
                       )}
-                    </div>
+                    </div>}
                   </div>
                   {exercise.videoUrl && <span className="student-video-pill">Video</span>}
                 </div>
@@ -1412,29 +1585,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
           )}
         </div>
 
-        <div className="student-workout-footer">
-          <button
-            type="button"
-            className="student-workout-start"
-            onClick={() => router.push(`/start-workout?workoutId=${workout.id}`)}
-            disabled={completedToday || studentExercises.length === 0}
-            aria-describedby={studentExercises.length === 0 ? 'student-workout-empty-message' : undefined}
-          >
-            {completedToday ? (
-              <>
-                <IconCheck />
-                Treino concluido hoje
-              </>
-            ) : studentExercises.length === 0 ? (
-              'Treino sem exercícios'
-            ) : (
-              <>
-                <IconPlay />
-                Iniciar treino
-              </>
-            )}
-          </button>
-        </div>
+
       </section>
     );
   }
@@ -1443,35 +1594,56 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
     <PageShell
       title={title}
       description="Resumo de exercicios, series e progresso."
-      breadcrumbs={[{ label: 'Treinos', href: '/workouts' }]}
+      breadcrumbs={[fromProgress ? { label: 'Progresso', href: progressHref } : { label: 'Treinos', href: workoutsHref }]}
     >
-      <UserScopePicker />
-      {workout && canEdit && (
+      {!explicitAdminScope && <UserScopePicker />}
+      {workout && (canEdit || canArchive) && (
         <div className="workout-page-actions">
-          <button className="button sm" onClick={handleComplete} disabled={saving}>
-            {saving ? 'Salvando...' : 'Marcar como concluido'}
-          </button>
-          <button
-            className="button secondary sm"
-            type="button"
-            onClick={handleOpenExerciseModal}
-            disabled={saving}
-          >
-            Adicionar exercicio
-          </button>
-          <button
-            className="button danger sm"
-            type="button"
-            onClick={handleDelete}
-            disabled={saving}
-          >
-            Excluir treino inteiro
-          </button>
+          {canArchive && (
+            <>
+              <button type="button" className="button secondary sm" onClick={toggleArchived} disabled={saving || saveFailed || editingIndex !== null}>
+                {archived ? 'Restaurar treino' : 'Arquivar treino'}
+              </button>
+              <Link href={archiveHref} className="button secondary sm">Treinos arquivados</Link>
+            </>
+          )}
+          {canEdit && (
+            <>
+              {!archived && (
+                <button className="button sm" onClick={handleComplete} disabled={saving || saveFailed || editingIndex !== null}>
+                  {saving ? 'Salvando...' : 'Marcar como concluído'}
+                </button>
+              )}
+              <button className="button secondary sm" type="button" onClick={handleOpenExerciseModal} disabled={saving}>
+                Adicionar exercício
+              </button>
+              <button className="button danger sm" type="button" onClick={handleDelete} disabled={saving}>
+                Excluir treino inteiro
+              </button>
+            </>
+          )}
         </div>
       )}
+      {archived && <p className="subtle">Este treino está arquivado.</p>}
+      {archiveStatus?.scope === assignmentScope && (
+        <p role={archiveStatus.failed ? 'alert' : 'status'}>{archiveStatus.message}</p>
+      )}
       {loading && <p className="subtle">Carregando treino...</p>}
-      {error && <p style={{ color: '#c0392b' }}>{error}</p>}
-      {saveMessage && <p style={{ color: '#1b7f3b' }}>{saveMessage}</p>}
+      {saving && !studentSnapshot.online && (
+        <p role="status">A conexão caiu. Aguarde a volta da rede para confirmar a operação.</p>
+      )}
+      {error && (
+        <div>
+          <p role="alert" style={{ color: '#c0392b' }}>{error}</p>
+          {saveFailed && editingIndex === null && (
+            <div className="workout-row-actions">
+              <button type="button" className="button sm" onClick={() => void persistWorkout()}>Tentar salvar novamente</button>
+              <button type="button" className="button secondary sm" onClick={discardWorkoutChanges}>Descartar alterações</button>
+            </div>
+          )}
+        </div>
+      )}
+      {saveMessage && <p role="status" style={{ color: '#1b7f3b' }}>{saveMessage}</p>}
       {showStudentInfo && studentInfo && (
         <div className="workout-user-strip">
           <div className="workout-user-main">
@@ -1529,12 +1701,12 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                   const isLocked = editingIndex !== null && !isEditing;
                   const isDragging = draggingIndex === index;
                   const isDropTarget = dragOverIndex === index && draggingIndex !== null && draggingIndex !== index;
-                  const videoUrl = exerciseVideos[index] || '';
+                  const videoUrl = exerciseMedia[index]?.videoUrl || catalogVideos.get(normalizeText(item || '')) || '';
                   const cachedVideoUrl = resolveVideoSrc(videoUrl);
                   const isVideoCached = Boolean(videoUrl && videoObjectUrlRef.current.has(videoUrl));
                   return (
                     <div
-                      key={`${item}-${index}`}
+                      key={index}
                       className={`workout-card${isEditing ? ' is-editing' : ''}${isDragging ? ' is-dragging' : ''}${
                         isDropTarget ? ' is-drop-target' : ''
                       }`}
@@ -1548,6 +1720,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                           <input
                             className="workout-input workout-name"
                             value={item}
+                            disabled={saving}
                             onChange={(event) => {
                               const next = [...exerciseNames];
                               next[index] = event.target.value;
@@ -1576,56 +1749,19 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                       </div>
                       {isEditing ? (
                         <>
-                          <div className="workout-editor-fields">
-                            <label>
-                              Series
-                              <input
-                                className="workout-input"
-                                value={seriesRep[index] || ''}
-                                onChange={(event) => {
-                                  const next = [...seriesRep];
-                                  next[index] = event.target.value;
-                                  setSeriesRep(next);
-                                }}
-                              />
-                            </label>
-                            <label>
-                              Reps
-                              <input
-                                className="workout-input"
-                                value={repeticoes[index] || ''}
-                                onChange={(event) => {
-                                  const next = [...repeticoes];
-                                  next[index] = event.target.value;
-                                  setRepeticoes(next);
-                                }}
-                              />
-                            </label>
-                            <label>
-                              Carga
-                              <input
-                                className="workout-input"
-                                value={carga[index] || ''}
-                                onChange={(event) => {
-                                  const next = [...carga];
-                                  next[index] = event.target.value;
-                                  setCarga(next);
-                                }}
-                              />
-                            </label>
-                            <label>
-                              Intervalo
-                              <input
-                                className="workout-input"
-                                value={intervalo[index] || ''}
-                                onChange={(event) => {
-                                  const next = [...intervalo];
-                                  next[index] = event.target.value;
-                                  setIntervalo(next);
-                                }}
-                              />
-                            </label>
-                          </div>
+                          <fieldset disabled={saving} style={{ border: 0, minWidth: 0, padding: 0, margin: 0 }}>
+                            <SeriesEditor
+                              exercise={{
+                                name: item || 'exercício',
+                                sets: seriesRep[index] || '',
+                                reps: repeticoes[index] || '',
+                                load: carga[index] || '',
+                                interval: intervalo[index] || '',
+                                seriesValues: exerciseSets[index],
+                              }}
+                              onChange={(next) => updateExerciseSets(index, next.seriesValues)}
+                            />
+                          </fieldset>
                           <div className="workout-row-actions">
                             <button
                               className="button sm"
@@ -1633,12 +1769,12 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                               onClick={() => persistWorkout()}
                               disabled={saving}
                             >
-                              {saving ? 'Salvando...' : 'Salvar'}
+                              {saving ? 'Salvando…' : saveFailed ? 'Tentar salvar novamente' : 'Salvar'}
                             </button>
                             <button
                               className="button secondary sm"
                               type="button"
-                              onClick={() => syncFromWorkout(workout)}
+                              onClick={discardWorkoutChanges}
                               disabled={saving}
                             >
                               Cancelar
@@ -1673,7 +1809,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                               <span className="workout-video-label">Video</span>
                             </div>
                           )}
-                          <div className="workout-metrics">
+                          {exerciseSets[index]?.length ? <WorkoutSetList sets={exerciseSets[index]} /> : <div className="workout-metrics">
                             <div className="workout-metric">
                               <small>Series</small>
                               <strong>{seriesRep[index] || '-'}</strong>
@@ -1690,7 +1826,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                               <small>Intervalo</small>
                               <strong>{intervalo[index] || '-'}</strong>
                             </div>
-                          </div>
+                          </div>}
                           {canEdit && (
                             <div className="workout-row-actions">
                               <button
@@ -1709,12 +1845,32 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                               >
                                 Remover
                               </button>
+                              <button
+                                className="button secondary sm"
+                                type="button"
+                                aria-label={`Subir ${item || 'exercício'}`}
+                                style={{ minHeight: 44 }}
+                                onClick={() => handleReorderExercises(index, index - 1)}
+                                disabled={!canReorder || index === 0}
+                              >
+                                Subir
+                              </button>
+                              <button
+                                className="button secondary sm"
+                                type="button"
+                                aria-label={`Descer ${item || 'exercício'}`}
+                                style={{ minHeight: 44 }}
+                                onClick={() => handleReorderExercises(index, index + 1)}
+                                disabled={!canReorder || index === displayRows.length - 1}
+                              >
+                                Descer
+                              </button>
                               {canReplicateSeries && (
                                 <button
                                   className="button secondary sm"
                                   type="button"
                                   onClick={handleReplicateSeries}
-                                  disabled={saving || replicating || isLocked}
+                                  disabled={saving || saveFailed || replicating || isLocked}
                                 >
                                   {replicating ? 'Replicando...' : 'Replicar series'}
                                 </button>
@@ -1756,13 +1912,14 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                     onClick={() => persistWorkout()}
                     disabled={saving}
                   >
-                    Salvar
+                    Salvar observações
                   </button>
                 </div>
                 <textarea
                   rows={4}
                   className="workout-notes-input"
                   value={obsInstrucao}
+                  disabled={saving}
                   onChange={(event) => setObsInstrucao(event.target.value)}
                   placeholder="Ex: manter joelhos alinhados, carga moderada, foco na tecnica."
                 />
@@ -1837,8 +1994,8 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                     <button
                       className="button secondary sm"
                       type="button"
-                      onClick={() => loadInsights(true)}
-                      disabled={insightsLoading || !overallStats || !hasOpenRouter}
+                      onClick={loadInsights}
+                      disabled={insightsLoading || insightsDataLoading || !overallStats}
                     >
                       {insightsLoading ? 'Gerando...' : insights ? 'Atualizar IA' : 'Gerar IA'}
                     </button>
@@ -1847,7 +2004,7 @@ export default function WorkoutDetailPage({ params }: { params: { id: string } }
                 {insightsDataLoading && (
                   <p className="subtle">Carregando estatisticas do aluno...</p>
                 )}
-                {insightsError && <p style={{ color: '#c0392b' }}>{insightsError}</p>}
+                {insightsError && <p role="alert" style={{ color: '#c0392b' }}>{insightsError}</p>}
                 {!insights && !insightsLoading && !insightsError && (
                   <p className="subtle">Nenhum insight salvo ainda.</p>
                 )}

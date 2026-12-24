@@ -1,18 +1,25 @@
+import { getEvaluationDate, hasEvaluationAnswer, resolveEvaluationStatus } from '@/lib/evaluationStatus';
 import {
   collection,
-  collectionGroup,
   doc,
   getDocs,
-  getDoc,
+  getDocsFromServer,
+  getDocFromServer,
+  onSnapshot,
   addDoc,
   updateDoc,
   deleteDoc,
   query,
   where,
   Timestamp,
+  runTransaction,
+  serverTimestamp,
+  writeBatch,
   DocumentData,
+  type QuerySnapshot,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { db, getFirebaseAuth } from './firebase';
+import { forgetCollection, forgetPersistedCollection, getCachedCollection, getPersistedCollection } from '../firestoreSnapshotCache';
 import {
   PhysicalEvaluation,
   OnlineEvaluation,
@@ -38,6 +45,7 @@ import {
 interface QueryResult<T> {
   data: T | null;
   error: string | null;
+  code?: string;
 }
 
 const COLLECTION_MAP: Record<EvaluationType, string> = {
@@ -53,6 +61,26 @@ const LEGACY_COLLECTION_MAP: Record<EvaluationType, string> = {
   postural: 'avaliacao_postural',
   fisica: 'avaliacoes_fisicas',
 };
+
+const PERSONALIZED_QUESTIONS = 'perguntasDasAvaliacoesPersonalizadas';
+const EVALUATION_TYPES: EvaluationType[] = ['online', 'personalizada', 'postural', 'fisica'];
+
+export function getCachedEvaluationFromHistory(
+  ownerUid: string, userId: string, evaluationId: string, type: EvaluationType
+): PhysicalEvaluation | null {
+  // The history snapshot does not contain the personalized question subcollection.
+  if (type === 'personalizada') return null;
+  const path = `users/${userId}/${COLLECTION_MAP[type]}`;
+  const entries = getCachedCollection(ownerUid, collection(db, 'users', userId, COLLECTION_MAP[type])) ??
+    getPersistedCollection(ownerUid, path);
+  const match = entries?.find((item) => item.id === evaluationId);
+  return match ? mapEvaluationDoc(type, evaluationId, match, userId) : null;
+}
+
+export function forgetEvaluationHistorySnapshot(ownerUid: string, userId: string, type: EvaluationType) {
+  forgetCollection(ownerUid, collection(db, 'users', userId, COLLECTION_MAP[type]));
+  forgetPersistedCollection(ownerUid, `users/${userId}/${COLLECTION_MAP[type]}`);
+}
 
 type SkinfoldKey = keyof SkinFolds;
 
@@ -192,37 +220,15 @@ const coerceDate = (value: any): Date | null => {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
-const resolveDate = (data: DocumentData): Date =>
+const resolveStoredDate = (data: DocumentData): Date | null =>
   coerceDate(data.data) ||
   coerceDate(data.dataDaAvaliacao) ||
   coerceDate(data.date) ||
   coerceDate(data.createdAt) ||
   coerceDate(data.dateForAvaliacaoPostural) ||
-  coerceDate(data.dataAvaliacao) ||
-  new Date();
+  coerceDate(data.dataAvaliacao);
 
-const resolveStatus = (data: DocumentData): EvaluationStatus => {
-  if (data.status) {
-    const normalized = String(data.status).toLowerCase().replace(/\s+/g, '_');
-    if (
-      normalized === 'pendente' ||
-      normalized === 'agendada' ||
-      normalized === 'em_andamento' ||
-      normalized === 'concluida' ||
-      normalized === 'cancelada' ||
-      normalized === 'nao_realizada'
-    ) {
-      return normalized as EvaluationStatus;
-    }
-  }
-  if (data.naoRealizada === true || data.nao_realizada === true) {
-    return 'nao_realizada';
-  }
-  if (data.terminou === true || data.feita === true || data.concluida === true) {
-    return 'concluida';
-  }
-  return 'concluida';
-};
+const resolveDate = (data: DocumentData) => resolveStoredDate(data) || new Date();
 
 const resolveUserId = (data: DocumentData, fallback?: string): string =>
   String(data.uid || data.userId || fallback || '');
@@ -238,7 +244,8 @@ const mapOnlineData = (
 ): OnlineEvaluation => {
   const peso = toNumber(data.peso);
   const altura = toNumber(data.estatura) ?? toNumber(data.altura);
-  const imc = data.imc ? toNumber(data.imc) : peso && altura ? calculateIMC(peso, altura) : undefined;
+  const alturaCm = altura !== undefined && altura < 3 ? altura * 100 : altura;
+  const imc = toNumber(data.imc) ?? (peso && alturaCm ? calculateIMC(peso, alturaCm) : undefined);
 
   const circunferencias: Circumferences = {
     pescoco: toNumber(data.pescoco),
@@ -268,7 +275,7 @@ const mapOnlineData = (
   return {
     ...(base as OnlineEvaluation),
     peso,
-    altura,
+    altura: alturaCm,
     imc,
     circunferencias,
     fotos,
@@ -289,6 +296,7 @@ const mapPosturalData = (
   };
 
   const observacoes = [
+    data.observacoes,
     data.obsFotoFrontal,
     data.obsFotoPosterior,
     data.obsFotoLateral,
@@ -320,7 +328,9 @@ const mapPersonalizedData = (
     respostas,
     prazoResposta: coerceDate(data.prazoResposta) || coerceDate(data.dataLimite) || null,
     respondidoEm: coerceDate(data.respondidoEm) || undefined,
+    respondeu: Boolean(data.respondidoEm) || data.terminou === true,
     confirmadoEm: coerceDate(data.confirmadoEm) || undefined,
+    devolutivaPersonal: typeof data.devolutivaPersonal === 'string' ? data.devolutivaPersonal : undefined,
     feedbackEnviado: data.feedbackEnviado === true,
     resultado: data.resultado || data.observacao || data.observacoes || '',
     recomendacoes: Array.isArray(data.recomendacoes) ? data.recomendacoes : [],
@@ -342,19 +352,20 @@ const mapPhysicalData = (
     toNumber(data.percentualDeGordura) ??
     toNumber(data.percentualGordura) ??
     toNumber(composition.percentualGordura) ??
-    toNumber(data.percentualGorduraSiri) ??
-    toNumber(data.percentualGorduraBrozek);
+    toNumber(data.percentualGorduraSiri ?? composition.percentualGorduraSiri) ??
+    toNumber(data.percentualGorduraBrozek ?? composition.percentualGorduraBrozek);
+  const storedFolds = composition.dobrasCutaneas || {};
   const dobrasCutaneas: SkinFolds = {
-    triceps: toNumber(data.tricipital),
-    biceps: toNumber(data.bicipital ?? data.biceps),
-    subescapular: toNumber(data.subescapular),
-    suprailiacas: toNumber(data.supraIlaca),
-    abdominal: toNumber(data.abdominalAntropometria),
-    peitoral: toNumber(data.peitoralAntropometria),
-    coxaMedial: toNumber(data.coxaAntropometria),
-    axilarMedia: toNumber(data.axilarMdia),
+    triceps: toNumber(data.tricipital ?? storedFolds.triceps),
+    biceps: toNumber(data.bicipital ?? data.biceps ?? storedFolds.biceps),
+    subescapular: toNumber(data.subescapular ?? storedFolds.subescapular),
+    suprailiacas: toNumber(data.supraIlaca ?? storedFolds.suprailiacas),
+    abdominal: toNumber(data.abdominalAntropometria ?? storedFolds.abdominal),
+    peitoral: toNumber(data.peitoralAntropometria ?? storedFolds.peitoral),
+    coxaMedial: toNumber(data.coxaAntropometria ?? storedFolds.coxaMedial),
+    axilarMedia: toNumber(data.axilarMdia ?? storedFolds.axilarMedia),
     panturrilhaMedial: toNumber(
-      data.panturrilhaMedial ?? data.panturrilhaMedialAntropometria ?? data.panturrilhaAntropometria
+      data.panturrilhaMedial ?? data.panturrilhaMedialAntropometria ?? data.panturrilhaAntropometria ?? storedFolds.panturrilhaMedial
     ),
   };
   const hasDobras = Object.values(dobrasCutaneas).some((value) => typeof value === 'number' && value > 0);
@@ -387,12 +398,13 @@ const mapPhysicalData = (
     (peso > 0 && typeof massaGorda === 'number'
       ? Number((peso - massaGorda).toFixed(2))
       : undefined);
-  const taxaMetabolicaBasal = toNumber(data.taxaMetabolicaBasal);
-  const densidadeCorporal = toNumber(data.densidadeCorporal);
-  const percentualGorduraSiri = toNumber(data.percentualGorduraSiri);
-  const percentualGorduraBrozek = toNumber(data.percentualGorduraBrozek);
-  const protocoloDobras = isSkinfoldProtocolId(data.protocoloDobras)
-    ? data.protocoloDobras
+  const taxaMetabolicaBasal = toNumber(data.taxaMetabolicaBasal ?? composition.taxaMetabolicaBasal);
+  const densidadeCorporal = toNumber(data.densidadeCorporal ?? composition.densidadeCorporal);
+  const percentualGorduraSiri = toNumber(data.percentualGorduraSiri ?? composition.percentualGorduraSiri);
+  const percentualGorduraBrozek = toNumber(data.percentualGorduraBrozek ?? composition.percentualGorduraBrozek);
+  const protocol = data.protocoloDobras ?? composition.protocoloDobras;
+  const protocoloDobras = isSkinfoldProtocolId(protocol)
+    ? protocol
     : undefined;
   const dobrasMaturacao = isSkinfoldMaturacao(data.dobrasMaturacao)
     ? data.dobrasMaturacao
@@ -432,10 +444,12 @@ const mapPhysicalData = (
 
   return {
     ...(base as PhysicalTestEvaluation),
+    dataRegistrada: resolveStoredDate(data),
     composicaoCorporal,
     testes: Array.isArray(data.testes) ? data.testes : [],
     resultados: Array.isArray(data.resultados) ? data.resultados : [],
-    resultado: typeof data.resultado === 'string' ? data.resultado.trim() : undefined,
+    resultado: typeof data.resultado === 'string' ? data.resultado.trim()
+      : typeof data.observacoes === 'string' ? data.observacoes.trim() : undefined,
     recomendacoes: Array.isArray(data.recomendacoes)
       ? data.recomendacoes.filter((item: unknown): item is string => typeof item === 'string' && Boolean(item.trim()))
       : [],
@@ -443,6 +457,10 @@ const mapPhysicalData = (
     idade: typeof idade === 'number' && idade > 0 ? idade : undefined,
   };
 };
+
+export function readPhysicalEvaluation(id: string, data: DocumentData, owner: string) {
+  return mapEvaluationDoc('fisica', id, data, owner) as PhysicalTestEvaluation;
+}
 
 const mapEvaluationDoc = (
   type: EvaluationType,
@@ -458,7 +476,7 @@ const mapEvaluationDoc = (
     userId: resolveUserId(data, fallbackUserId),
     personalId: resolvePersonalId(data),
     date: resolveDate(data),
-    status: resolveStatus(data),
+    status: resolveEvaluationStatus(type, { ...data, respostas: respostas ?? data.respostas }),
     createdAt: resolveDate(data),
     updatedAt: coerceDate(data.updatedAt) || undefined,
   };
@@ -520,21 +538,18 @@ const buildInlinePersonalizedQuestions = (
   return { perguntas, respostas };
 };
 
-async function fetchPersonalizedQuestions(evaluationId: string): Promise<{
-  perguntas: EvaluationQuestion[];
-  respostas: EvaluationAnswer[];
-}> {
-  try {
-    const perguntasRef = collectionGroup(db, 'perguntasDasAvaliacoesPersonalizadas');
-    const snapshot = await getDocs(
-      query(perguntasRef, where('uidDaAvaliacao', '==', evaluationId))
-    );
-
-    const perguntas: EvaluationQuestion[] = [];
-    const respostas: EvaluationAnswer[] = [];
-
-    snapshot.forEach((docItem) => {
-      const data = docItem.data();
+function mergePersonalizedQuestions(
+  evaluationId: string,
+  parent: DocumentData,
+  nested: { id: string; data: DocumentData }[],
+) {
+  const inline = buildInlinePersonalizedQuestions(evaluationId, parent);
+  const answers = new Map(inline.respostas.map((item) => [item.questionId, item]));
+  if (!nested.length) return { perguntas: inline.perguntas, respostas: [...answers.values()] };
+  const usedInline = new Set<string>();
+  const perguntas: EvaluationQuestion[] = [...nested]
+    .sort((a, b) => (a.data.ordem ?? Infinity) - (b.data.ordem ?? Infinity) || a.id.localeCompare(b.id))
+    .map(({ id, data }) => {
       const tipo = data.multiplaEscolha
         ? 'multipla_escolha'
         : data.sim || data.nao
@@ -543,51 +558,49 @@ async function fetchPersonalizedQuestions(evaluationId: string): Promise<{
         ? 'escala'
         : 'texto';
 
-      perguntas.push({
-        id: docItem.id,
+      const metadata = inline.perguntas.find((question) => question.id === id)
+        || inline.perguntas.find((question) => !usedInline.has(question.id)
+          && question.pergunta === data.pergunta && question.tipo === tipo);
+      if (metadata) usedInline.add(metadata.id);
+      const resposta = data.respostaAluno ?? answers.get(id)?.resposta ?? (metadata ? answers.get(metadata.id)?.resposta : undefined);
+      if (metadata && metadata.id !== id) answers.delete(metadata.id);
+      if (hasEvaluationAnswer(resposta)) answers.set(id, { questionId: id, resposta });
+      return {
+        id,
         pergunta: data.pergunta || 'Pergunta',
         tipo,
-        opcoes: Array.isArray(data.respostasMultiplas) ? data.respostasMultiplas : [],
-        obrigatoria: false,
-      });
-
-      const respostaAluno = data.respostaAluno ?? data.respostaCerta;
-      if (respostaAluno !== undefined && respostaAluno !== null && String(respostaAluno).length > 0) {
-        respostas.push({
-          questionId: docItem.id,
-          resposta: respostaAluno,
-        });
-      }
+        opcoes: Array.isArray(data.respostasMultiplas) ? data.respostasMultiplas : metadata?.opcoes || [],
+        obrigatoria: data.obrigatoria === true || metadata?.obrigatoria === true,
+      } satisfies EvaluationQuestion;
     });
-
-    return { perguntas, respostas };
-  } catch (_) {
-    return { perguntas: [], respostas: [] };
-  }
+  perguntas.push(...inline.perguntas.filter((item) => !usedInline.has(item.id)));
+  return { perguntas, respostas: [...answers.values()] };
 }
 
-async function fetchCollectionByUser(
-  userId: string,
-  type: EvaluationType
-): Promise<PhysicalEvaluation[]> {
-  const collectionName = COLLECTION_MAP[type];
-  const ref = collection(db, 'users', userId, collectionName);
-  const snapshot = await getDocs(ref);
+async function fetchPersonalizedQuestions(userId: string, evaluationId: string, data: DocumentData, fromServer = false) {
+  const ref = collection(db, 'users', userId, COLLECTION_MAP.personalizada, evaluationId, PERSONALIZED_QUESTIONS);
+  const snapshot = await (fromServer ? getDocsFromServer(ref) : getDocs(ref));
+  return mergePersonalizedQuestions(evaluationId, data, snapshot.docs.map((item) => ({ id: item.id, data: item.data() })));
+}
 
+async function readEvaluationSnapshot(
+  userId: string,
+  type: EvaluationType,
+  snapshot: QuerySnapshot,
+): Promise<PhysicalEvaluation[]> {
   const evaluations: PhysicalEvaluation[] = [];
 
   for (const docItem of snapshot.docs) {
     if (type === 'personalizada') {
-      const { perguntas, respostas } = await fetchPersonalizedQuestions(docItem.id);
-      const inline = buildInlinePersonalizedQuestions(docItem.id, docItem.data());
+      const { perguntas, respostas } = await fetchPersonalizedQuestions(userId, docItem.id, docItem.data());
       evaluations.push(
         mapEvaluationDoc(
           type,
           docItem.id,
           docItem.data(),
           userId,
-          perguntas.length ? perguntas : inline.perguntas,
-          respostas.length ? respostas : inline.respostas
+          perguntas,
+          respostas
         )
       );
     } else {
@@ -598,41 +611,24 @@ async function fetchCollectionByUser(
   return evaluations;
 }
 
-const isPersonalizedOverdue = (evaluation: PhysicalEvaluation): boolean => {
-  if (evaluation.type !== 'personalizada') return false;
-  const personalized = evaluation as PersonalizedEvaluation;
-  if (!personalized.prazoResposta) return false;
-  if (personalized.status === 'concluida' || personalized.status === 'nao_realizada') return false;
-  const answeredCount =
-    personalized.respostas?.filter((resposta) => {
-      if (resposta.resposta === undefined || resposta.resposta === null) return false;
-      if (typeof resposta.resposta === 'string') {
-        return resposta.resposta.trim().length > 0;
-      }
-      return true;
-    }).length || 0;
-  if (answeredCount > 0) return false;
-  return personalized.prazoResposta.getTime() < Date.now();
-};
-
-const applyPersonalizedOverdueStatus = (evaluation: PhysicalEvaluation): PhysicalEvaluation => {
-  if (!isPersonalizedOverdue(evaluation)) return evaluation;
-  return {
-    ...evaluation,
-    status: 'nao_realizada',
-  };
-};
+async function fetchCollectionByUser(userId: string, type: EvaluationType, fromServer = false) {
+  const ref = collection(db, 'users', userId, COLLECTION_MAP[type]);
+  const snapshot = await (fromServer ? getDocsFromServer(ref) : getDocs(ref));
+  return readEvaluationSnapshot(userId, type, snapshot);
+}
 
 async function fetchLegacyCollectionByUser(
   userId: string,
-  type: EvaluationType
+  type: EvaluationType,
+  fromServer = false
 ): Promise<PhysicalEvaluation[]> {
   const legacyName = LEGACY_COLLECTION_MAP[type];
   const ref = collection(db, legacyName);
+  const read = fromServer ? getDocsFromServer : getDocs;
 
   const snapshots = await Promise.all([
-    getDocs(query(ref, where('userId', '==', userId))),
-    getDocs(query(ref, where('uid', '==', userId))),
+    read(query(ref, where('userId', '==', userId))),
+    read(query(ref, where('uid', '==', userId))),
   ]);
 
   const evaluations: PhysicalEvaluation[] = [];
@@ -646,40 +642,98 @@ async function fetchLegacyCollectionByUser(
 
 export async function fetchEvaluations(
   userId: string,
-  type?: EvaluationType
+  type?: EvaluationType,
+  options?: { fromServer?: boolean }
 ): Promise<QueryResult<PhysicalEvaluation[]>> {
   try {
-    const evaluations: PhysicalEvaluation[] = [];
     const typesToFetch = type
       ? [type]
-      : (['online', 'personalizada', 'postural', 'fisica'] as EvaluationType[]);
+      : EVALUATION_TYPES;
 
-    for (const evalType of typesToFetch) {
-      const current = await fetchCollectionByUser(userId, evalType);
-      evaluations.push(...current);
+    const groups = await Promise.all(typesToFetch.map(async (evalType) => {
+      const current = await fetchCollectionByUser(userId, evalType, options?.fromServer);
 
       // Legacy root collections are optional. A denied legacy query must not
       // hide evaluations stored in the user's current subcollections.
       try {
-        const legacy = await fetchLegacyCollectionByUser(userId, evalType);
-        evaluations.push(...legacy);
+        const legacy = await fetchLegacyCollectionByUser(userId, evalType, options?.fromServer);
+        return [...current, ...legacy];
       } catch (error: any) {
         if (error?.code !== 'permission-denied') throw error;
+        return current;
       }
-    }
+    }));
+    const evaluations = groups.flat();
 
     const unique = new Map<string, PhysicalEvaluation>();
     evaluations.forEach((item) => {
       unique.set(`${item.type}-${item.id}`, item);
     });
 
-    const merged = Array.from(unique.values()).map(applyPersonalizedOverdueStatus);
+    const merged = Array.from(unique.values());
     merged.sort((a, b) => b.date.getTime() - a.date.getTime());
 
     return { data: merged, error: null };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    return { data: null, error: error.message, code: error.code };
   }
+}
+
+export function listenToEvaluationHistory(
+  userId: string,
+  onRows: (evaluations: PhysicalEvaluation[]) => void,
+  onError: (error: unknown) => void,
+) {
+  let active = true;
+  let legacyRows: PhysicalEvaluation[] | null = null;
+  const currentRows = new Map<EvaluationType, PhysicalEvaluation[]>();
+  const publish = () => {
+    if (!active || !legacyRows || currentRows.size !== EVALUATION_TYPES.length) return;
+    const entries = new Map<string, PhysicalEvaluation>();
+    for (const item of [...legacyRows, ...Array.from(currentRows.values()).flat()]) {
+      entries.set(`${item.type}-${item.id}`, item);
+    }
+    onRows([...entries.values()].sort((a, b) => b.date.getTime() - a.date.getTime()));
+  };
+
+  const reportError = (error: unknown) => {
+    if (!active) return;
+    active = false;
+    onError(error);
+  };
+  const stop = EVALUATION_TYPES.map((type) => {
+    let revision = 0;
+    return onSnapshot(collection(db, 'users', userId, COLLECTION_MAP[type]), { includeMetadataChanges: true },
+      (snapshot) => {
+        if (!active || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        const observedRevision = ++revision;
+        void readEvaluationSnapshot(userId, type, snapshot).then((rows) => {
+          if (!active || revision !== observedRevision) return;
+          currentRows.set(type, rows);
+          publish();
+        }, (error) => {
+          if (revision === observedRevision) reportError(error);
+        });
+      },
+      reportError,
+    );
+  });
+  void Promise.all(EVALUATION_TYPES.map(async (type) => {
+    try {
+      return await fetchLegacyCollectionByUser(userId, type, true);
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'permission-denied') return [];
+      throw error;
+    }
+  })).then((groups) => {
+    legacyRows = groups.flat();
+    publish();
+  }, reportError);
+
+  return () => {
+    active = false;
+    stop.forEach((unsubscribe) => unsubscribe());
+  };
 }
 
 export async function fetchEvaluationsForStudents(
@@ -708,53 +762,46 @@ export async function fetchEvaluationById(
 
     if (userId) {
       const docRef = doc(db, 'users', userId, collectionName, evaluationId);
-      const snapshot = await getDoc(docRef);
+      const snapshot = await getDocFromServer(docRef);
       if (snapshot.exists()) {
         if (type === 'personalizada') {
-          const { perguntas, respostas } = await fetchPersonalizedQuestions(snapshot.id);
-          const inline = buildInlinePersonalizedQuestions(snapshot.id, snapshot.data());
+          const { perguntas, respostas } = await fetchPersonalizedQuestions(userId, snapshot.id, snapshot.data(), true);
           return {
-            data: applyPersonalizedOverdueStatus(
-              mapEvaluationDoc(
-                type,
-                snapshot.id,
-                snapshot.data(),
-                userId,
-                perguntas.length ? perguntas : inline.perguntas,
-                respostas.length ? respostas : inline.respostas
-              )
+            data: mapEvaluationDoc(
+              type,
+              snapshot.id,
+              snapshot.data(),
+              userId,
+              perguntas,
+              respostas
             ),
             error: null,
           };
         }
         return {
-          data: applyPersonalizedOverdueStatus(
-            mapEvaluationDoc(type, snapshot.id, snapshot.data(), userId)
-          ),
+          data: mapEvaluationDoc(type, snapshot.id, snapshot.data(), userId),
           error: null,
         };
       }
     }
 
     if (options?.allowLegacyLookup === false) {
-      return { data: null, error: 'Avaliação não encontrada' };
+      return { data: null, error: 'Avaliação não encontrada', code: 'not-found' };
     }
 
     const legacyName = LEGACY_COLLECTION_MAP[type];
     const docRef = doc(db, legacyName, evaluationId);
-    const legacySnapshot = await getDoc(docRef);
+    const legacySnapshot = await getDocFromServer(docRef);
     if (!legacySnapshot.exists()) {
-      return { data: null, error: 'Avaliação não encontrada' };
+      return { data: null, error: 'Avaliação não encontrada', code: 'not-found' };
     }
 
     return {
-      data: applyPersonalizedOverdueStatus(
-        mapEvaluationDoc(type, legacySnapshot.id, legacySnapshot.data(), userId)
-      ),
+      data: mapEvaluationDoc(type, legacySnapshot.id, legacySnapshot.data(), userId),
       error: null,
     };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    return { data: null, error: error.message, code: error.code };
   }
 }
 
@@ -771,8 +818,9 @@ export async function createOnlineEvaluation(
     const docRef = await addDoc(evalRef, {
       uid: evaluation.userId,
       status: evaluation.status,
-      peso: evaluation.peso,
-      estatura: evaluation.altura,
+      ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
+      peso: evaluation.peso ?? null,
+      estatura: evaluation.altura ?? null,
       fotoDeFrente: evaluation.fotos?.frente || null,
       fotoDeCostas: evaluation.fotos?.costas || null,
       fotoDeLado: evaluation.fotos?.ladoDireito || evaluation.fotos?.ladoEsquerdo || null,
@@ -810,52 +858,50 @@ export async function createPersonalizedEvaluation(
       return { data: null, error: 'Usuário não identificado' };
     }
 
-    const evalRef = collection(db, 'users', evaluation.userId, collectionName);
-    const inlineQuestions = evaluation.perguntas?.map((pergunta) => ({
-      id: pergunta.id,
-      pergunta: pergunta.pergunta,
-      tipo: pergunta.tipo,
-      opcoes: pergunta.opcoes || [],
-      obrigatoria: pergunta.obrigatoria ?? false,
+    const docRef = doc(collection(db, 'users', evaluation.userId, collectionName));
+    const questionsRef = collection(docRef, PERSONALIZED_QUESTIONS);
+    const questions = evaluation.perguntas.map((question) => ({
+      ref: doc(questionsRef),
+      question: { pergunta: question.pergunta, tipo: question.tipo, opcoes: question.opcoes || [], obrigatoria: question.obrigatoria },
     }));
-    const docRef = await addDoc(evalRef, {
+    const inlineQuestions = questions.map(({ ref, question }) => ({ id: ref.id, ...question }));
+    const batch = writeBatch(db);
+    batch.set(docRef, {
       uid: evaluation.userId,
       nomeDaAvaliacao: 'Avaliacao personalizada',
+      ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
       observacao: evaluation.resultado || '',
       categoriaDaAvaliacao: 'Personalizada',
       dataDaAvaliacao: Timestamp.fromDate(evaluation.date || new Date()),
       status: evaluation.status,
       terminou: false,
-      perguntas: inlineQuestions || [],
+      perguntas: inlineQuestions,
       respostas: [],
       prazoResposta: evaluation.prazoResposta ? Timestamp.fromDate(evaluation.prazoResposta) : null,
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
 
-    if (evaluation.perguntas?.length) {
-      const perguntasRef = collection(db, 'users', evaluation.userId, collectionName, docRef.id, 'perguntasDasAvaliacoesPersonalizadas');
-      await Promise.all(
-        evaluation.perguntas.map((pergunta, index) =>
-          addDoc(perguntasRef, {
-            pergunta: pergunta.pergunta,
-            uidDaAvaliacao: docRef.id,
-            texto: pergunta.tipo === 'texto',
-            multiplaEscolha: pergunta.tipo === 'multipla_escolha',
-            numero: pergunta.tipo === 'escala',
-            sim: pergunta.tipo === 'sim_nao',
-            nao: false,
-            respostasMultiplas: pergunta.opcoes || [],
-            respostaAluno: null,
-            respostaCerta: null,
-          })
-        )
-      );
-    }
+    questions.forEach(({ ref, question }, ordem) => {
+      batch.set(ref, {
+        pergunta: question.pergunta,
+        uidDaAvaliacao: docRef.id,
+        ordem,
+        texto: question.tipo === 'texto',
+        multiplaEscolha: question.tipo === 'multipla_escolha',
+        numero: question.tipo === 'escala',
+        sim: question.tipo === 'sim_nao',
+        nao: false,
+        respostasMultiplas: question.opcoes,
+        obrigatoria: question.obrigatoria,
+      });
+    });
+    await batch.commit();
 
     const newEvaluation: PersonalizedEvaluation = {
       ...evaluation,
       id: docRef.id,
+      perguntas: inlineQuestions,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -885,7 +931,10 @@ export async function createPosturalEvaluation(
     const docRef = await addDoc(evalRef, {
       uid: evaluation.userId,
       dateForAvaliacaoPostural: Timestamp.fromDate(evaluation.date || new Date()),
+      ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
       status: evaluation.status,
+      ...(evaluation.recomendacoes?.length ? { recomendacoes: evaluation.recomendacoes } : {}),
+      observacoes: !hasFrontal && !hasPosterior && !hasLateral ? observacoes : null,
       fotoFrontal: evaluation.fotosPostura?.anterior || null,
       fotoPosterior: evaluation.fotosPostura?.posterior || null,
       fotoLateral: evaluation.fotosPostura?.lateralDireita || evaluation.fotosPostura?.lateralEsquerda || null,
@@ -922,8 +971,10 @@ export async function createPhysicalTestEvaluation(
     const docRef = await addDoc(evalRef, {
       uid: evaluation.userId,
       status: evaluation.status,
+      ...(evaluation.personalId ? { personalId: evaluation.personalId } : {}),
       peso: evaluation.composicaoCorporal?.peso || null,
       estatura: evaluation.composicaoCorporal?.altura || null,
+      imc: evaluation.composicaoCorporal?.imc ?? null,
       porcentualDeGordura: evaluation.composicaoCorporal?.percentualGordura || null,
       massaMagra: evaluation.composicaoCorporal?.massaMagra || null,
       massaGorda: evaluation.composicaoCorporal?.massaGorda || null,
@@ -947,7 +998,7 @@ export async function createPhysicalTestEvaluation(
       sexo: evaluation.sexo || null,
       idade: evaluation.idade || null,
       dataDaAvaliacao: Timestamp.fromDate(evaluation.date || new Date()),
-      observacoes: evaluation.composicaoCorporal ? 'Avaliacao fisica registrada.' : null,
+      observacoes: evaluation.resultado || (evaluation.composicaoCorporal ? 'Avaliacao fisica registrada.' : null),
       createdAt: Timestamp.now(),
       updatedAt: Timestamp.now(),
     });
@@ -971,59 +1022,101 @@ export async function submitPersonalizedAnswers(params: {
   answers: EvaluationAnswer[];
 }): Promise<QueryResult<void>> {
   try {
-    const collectionName = COLLECTION_MAP.personalizada;
-    if (!params.userId) {
-      return { data: null, error: 'Usuario nao identificado' };
+    if (!params.userId || params.userId !== getFirebaseAuth().currentUser?.uid) {
+      return { data: null, error: 'Sua sessão não está disponível. Entre novamente para responder.' };
     }
-    const respostasRef = collection(
-      db,
-      'users',
-      params.userId,
-      collectionName,
-      params.evaluationId,
-      'perguntasDasAvaliacoesPersonalizadas'
-    );
-    const respondedAt = Timestamp.now();
-    await Promise.all(
-      params.answers.map((answer) =>
-        updateDoc(doc(respostasRef, answer.questionId), {
-          respostaAluno: answer.resposta,
-          respondidoEm: respondedAt,
-        })
-      )
-    );
-    const evalRef = doc(db, 'users', params.userId, collectionName, params.evaluationId);
-    await updateDoc(evalRef, {
-      status: 'em_andamento',
-      terminou: true,
-      respondidoEm: respondedAt,
-      updatedAt: Timestamp.now(),
+    const evalRef = doc(db, 'users', params.userId, COLLECTION_MAP.personalizada, params.evaluationId);
+    const questions = await getDocsFromServer(collection(evalRef, PERSONALIZED_QUESTIONS));
+    await runTransaction(db, async (transaction) => {
+      const evaluation = await transaction.get(evalRef);
+      const record = evaluation.data();
+      if (!record) throw new Error('Avaliação não encontrada.');
+      const deadline = getEvaluationDate(record.prazoResposta) ?? getEvaluationDate(record.dataLimite);
+      if (deadline && deadline.getTime() <= Date.now()) throw new Error('O prazo para responder foi encerrado.');
+      const status = resolveEvaluationStatus('personalizada', record);
+      if (record.respondidoEm || record.terminou === true || ['concluida', 'cancelada', 'nao_realizada'].includes(status)) {
+        throw new Error('Esta avaliação já foi respondida ou encerrada.');
+      }
+      const existingQuestions = await Promise.all(questions.docs.map((item) => transaction.get(item.ref)));
+      const nested = existingQuestions.flatMap((item) => item.exists() ? [{ id: item.id, data: item.data() }] : []);
+      const { perguntas } = mergePersonalizedQuestions(evaluation.id, record, nested);
+      if (!perguntas.length) throw new Error('O personal ainda não adicionou perguntas.');
+      const values = new Map(params.answers.map((answer) => [answer.questionId, answer.resposta]));
+      const answers: EvaluationAnswer[] = [];
+      for (const question of perguntas) {
+        const value = values.get(question.id);
+        if (value === undefined || !hasEvaluationAnswer(value)) {
+          if (question.obrigatoria) throw new Error('Responda às perguntas obrigatórias.');
+          continue;
+        }
+        const isValid = question.tipo === 'texto' ? typeof value === 'string'
+          : question.tipo === 'escala' ? typeof value === 'number'
+          : question.tipo === 'sim_nao' ? typeof value === 'boolean'
+          : typeof value === 'string' && question.opcoes?.includes(value);
+        if (!isValid) throw new Error('Confira suas respostas e tente novamente.');
+        answers.push({ questionId: question.id, resposta: typeof value === 'string' ? value.trim() : value });
+      }
+      if (!answers.length) throw new Error('Preencha pelo menos uma resposta.');
+      const byId = new Map(existingQuestions.filter((item) => item.exists()).map((item) => [item.id, item.ref]));
+      for (const answer of answers) {
+        const ref = byId.get(answer.questionId);
+        if (ref) transaction.update(ref, { respostaAluno: answer.resposta, respondidoEm: serverTimestamp() });
+      }
+      transaction.update(evalRef, {
+        status: 'em_andamento',
+        terminou: true,
+        respostas: answers,
+        respondidoEm: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     });
     return { data: undefined, error: null };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    const message = error instanceof Error && !('code' in error) ? error.message
+      : 'Não foi possível enviar agora. Suas respostas continuam nesta tela.';
+    return { data: null, error: message };
   }
 }
 
 export async function confirmPersonalizedEvaluation(params: {
   evaluationId: string;
   userId: string;
+  feedback: string;
 }): Promise<QueryResult<void>> {
   try {
-    const collectionName = COLLECTION_MAP.personalizada;
-    if (!params.userId) {
-      return { data: null, error: 'Usuario nao identificado' };
+    const reviewerId = getFirebaseAuth().currentUser?.uid;
+    if (!reviewerId || !params.userId || reviewerId === params.userId) {
+      return { data: null, error: 'A devolutiva deve ser registrada pelo responsável pela avaliação.' };
     }
-    const evalRef = doc(db, 'users', params.userId, collectionName, params.evaluationId);
-    await updateDoc(evalRef, {
-      status: 'concluida',
-      terminou: true,
-      confirmadoEm: Timestamp.now(),
-      updatedAt: Timestamp.now(),
+    const feedback = params.feedback.trim();
+    if (!feedback) return { data: null, error: 'Escreva a devolutiva para concluir a avaliação.' };
+    const evalRef = doc(db, 'users', params.userId, COLLECTION_MAP.personalizada, params.evaluationId);
+    await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(evalRef);
+      const data = snapshot.data();
+      if (!data) throw new Error('Avaliação não encontrada.');
+      const status = resolveEvaluationStatus('personalizada', data);
+      if (data.confirmadoEm || data.devolutivaPersonal || ['concluida', 'cancelada', 'nao_realizada'].includes(status)) {
+        throw new Error('Esta avaliação já foi concluída ou encerrada. Atualize a página para ver o estado atual.');
+      }
+      const hasAnswers = buildInlinePersonalizedQuestions(snapshot.id, data).respostas.some((item) => hasEvaluationAnswer(item.resposta));
+      if (!data.respondidoEm && data.terminou !== true && !hasAnswers) {
+        throw new Error('A conclusão fica disponível após o envio das respostas pelo aluno.');
+      }
+      transaction.update(evalRef, {
+        status: 'concluida',
+        terminou: true,
+        devolutivaPersonal: feedback,
+        revisadoPor: reviewerId,
+        confirmadoEm: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     });
     return { data: undefined, error: null };
   } catch (error: any) {
-    return { data: null, error: error.message };
+    const message = error instanceof Error && !('code' in error) ? error.message
+      : 'Não foi possível concluir a avaliação. Sua devolutiva continua nesta tela.';
+    return { data: null, error: message };
   }
 }
 
