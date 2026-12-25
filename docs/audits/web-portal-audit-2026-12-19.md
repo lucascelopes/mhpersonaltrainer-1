@@ -1,5 +1,11 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Arquivos, suporte e notificações do Aluno em 25/12/2026
+
+Na sessão real do domínio oficial, **Meus arquivos** listou um documento e abriu sua ficha. O teste conferiu o atalho para abrir o arquivo. O suporte aberto pelo cartão de cobrança selecionou **Financeiro** e apresentou o formulário. Nenhum arquivo foi baixado, nenhum chamado foi enviado e nenhuma notificação foi marcada como lida.
+
+A caixa de notificações renderizava 315 itens não lidos na mesma lista. A interface passou a exibir 24 itens por vez e permite acrescentar outro bloco. Um teste de componentes com 315 registros fictícios confirmou a exibição inicial, a expansão, a busca de um registro no final do histórico, o filtro de não lidas e o recorte de sete dias.
+
 ## Assinatura no domínio oficial em 25/12/2026
 
 O Hosting oficial serve a versão `247cb465368e05af`, compilada a partir de `356ac51433d78434da36323cc0a12aa531ce307f`. A prévia e o domínio oficial serviram 11 páginas e 59 arquivos JavaScript e CSS idênticos à exportação. No Edge, uma sessão real de aluno confirmou o rótulo **Plano gratuito** nos créditos de IA e a orientação para procurar o suporte ao tentar abrir o Stripe. O status da assinatura carregou. A página do Stripe ainda não abriu.

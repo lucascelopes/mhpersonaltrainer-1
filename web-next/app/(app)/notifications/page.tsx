@@ -16,6 +16,7 @@ import styles from './page.module.css';
 
 const cacheScope = 'notifications:history';
 const INBOX_SYNC_TIMEOUT_MS = 8000;
+const NOTIFICATIONS_PER_BATCH = 24;
 const weekMs = 7 * 24 * 60 * 60 * 1000;
 const searchable = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -35,6 +36,7 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
   const [search, setSearch] = useState('');
   const [recentOnly, setRecentOnly] = useState(false);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(NOTIFICATIONS_PER_BATCH);
   const [markingId, setMarkingId] = useState<string>();
   const [readError, setReadError] = useState('');
   const marking = useRef(false);
@@ -102,6 +104,7 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
     if (recentOnly && !(row.data && row.data.getTime() >= cutoff)) return false;
     return !term || [row.titulo, row.descricao, row.tipo].some((value) => value && searchable(value).includes(term));
   });
+  const visibleRows = filtered.slice(0, visibleCount);
   const markRead = async (id: string) => {
     if (!ownerUid || !online || !receipts.serverConfirmed || marking.current) return;
     marking.current = true;
@@ -155,18 +158,30 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
         <div className={styles.controls}>
           <label>
             Buscar notificações
-            <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <input type="search" value={search} onChange={(event) => {
+              setSearch(event.target.value);
+              setVisibleCount(NOTIFICATIONS_PER_BATCH);
+            }} />
           </label>
           <div className="notifications-toggle" role="group" aria-label="Período">
-            <button type="button" className={!recentOnly ? 'is-active' : ''} aria-pressed={!recentOnly} onClick={() => setRecentOnly(false)}>
+            <button type="button" className={!recentOnly ? 'is-active' : ''} aria-pressed={!recentOnly} onClick={() => {
+              if (recentOnly) setVisibleCount(NOTIFICATIONS_PER_BATCH);
+              setRecentOnly(false);
+            }}>
               Todas
             </button>
-            <button type="button" className={recentOnly ? 'is-active' : ''} aria-pressed={recentOnly} onClick={() => setRecentOnly(true)}>
+            <button type="button" className={recentOnly ? 'is-active' : ''} aria-pressed={recentOnly} onClick={() => {
+              if (!recentOnly) setVisibleCount(NOTIFICATIONS_PER_BATCH);
+              setRecentOnly(true);
+            }}>
               Últimos 7 dias
             </button>
           </div>
           <button type="button" className="button secondary" aria-pressed={unreadOnly}
-            disabled={!receipts.hasSnapshot} onClick={() => setUnreadOnly((value) => !value)}>
+            disabled={!receipts.hasSnapshot} onClick={() => {
+              setUnreadOnly((value) => !value);
+              setVisibleCount(NOTIFICATIONS_PER_BATCH);
+            }}>
             Só não lidas
           </button>
         </div>
@@ -195,12 +210,13 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
               setSearch('');
               setRecentOnly(false);
               setUnreadOnly(false);
+              setVisibleCount(NOTIFICATIONS_PER_BATCH);
             }}>Limpar filtros</button>}
           </div>
         )}
         {filtered.length > 0 && (
-          <ul className={styles.list} aria-label="Notificações recebidas">
-            {filtered.map((row) => {
+          <ul id="notification-history" className={styles.list} aria-label="Notificações recebidas">
+            {visibleRows.map((row) => {
               const action = getNotificationAction(row, ownerUid, role);
               const unread = receipts.hasSnapshot && !readIds.has(row.id);
               return (
@@ -246,6 +262,17 @@ function NotificationInbox({ ownerUid }: { ownerUid: string }) {
               );
             })}
           </ul>
+        )}
+        {filtered.length > NOTIFICATIONS_PER_BATCH && (
+          <div className={styles.historyControls}>
+            <span className="subtle" role="status">{visibleRows.length} de {filtered.length} notificações</span>
+            {visibleRows.length < filtered.length && (
+              <button type="button" className="button secondary" aria-controls="notification-history"
+                onClick={() => setVisibleCount((count) => count + NOTIFICATIONS_PER_BATCH)}>
+                Ver mais notificações
+              </button>
+            )}
+          </div>
         )}
       </section>
     </PageShell>
