@@ -1,5 +1,11 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Assinatura no domínio oficial em 25/12/2026
+
+O Hosting oficial serve a versão `247cb465368e05af`, compilada a partir de `356ac51433d78434da36323cc0a12aa531ce307f`. A prévia e o domínio oficial serviram 11 páginas e 59 arquivos JavaScript e CSS idênticos à exportação. No Edge, uma sessão real de aluno confirmou o rótulo **Plano gratuito** nos créditos de IA e a orientação para procurar o suporte ao tentar abrir o Stripe. O status da assinatura carregou. A página do Stripe ainda não abriu.
+
+O inventário de produção confirmou `cancelSubscription` e `subscriptionStatus` em Node.js 22, na região `southamerica-east1`, e `stripeWebhook` em Node.js 20. As quatro funções `createWebSubscriptionCheckout`, `bookWebAppointment`, `listAgendaFitProfessionals` e `webAssistantReply` seguem ausentes. A consulta conferiu somente os nomes das variáveis de cobrança. `cancelSubscription` usa `STRIPE_LIVE_SECRET_KEY` na versão publicada e a correção lê o mesmo nome. A atualização seletiva precisa preservar essa configuração existente. O checkout ainda precisa dos cinco IDs de preços do catálogo no ambiente da nova função. A conexão Stripe solicitou nova autenticação, então os preços e a entrega dos eventos do webhook seguem sem confirmação. [Configuração das Functions de primeira geração](https://firebase.google.com/docs/functions/1st-gen/config-env-1st)
+
 ## Consulta da assinatura em produção em 24/12/2026
 
 Na sessão real de aluno, a página Assinatura exibia “A consulta de cobrança está indisponível”. A exportação anterior não apontava para o endereço das funções de cobrança. Após a publicação do Hosting e1cd625c8a6e3f88, a mesma sessão exibiu os detalhes de Sua assinatura e o botão Abrir portal do Stripe. A verificação confirmou 11 rotas e 61 arquivos do domínio oficial. O checkout novo ainda depende de createWebSubscriptionCheckout. Durante a verificação, a sessão não abriu o portal de cobrança, não alterou a assinatura e não efetuou pagamento.
