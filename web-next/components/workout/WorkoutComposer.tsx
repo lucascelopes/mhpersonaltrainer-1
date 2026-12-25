@@ -16,13 +16,15 @@ export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { ex
   const defaults = { reps: exercise.reps, load: exercise.load, interval: exercise.interval };
   const values = getEditableWorkoutSets(exercise.seriesValues, exercise.sets, defaults);
   const count = values.length;
-  const lastSet = values.at(-1) || defaults;
-  const duplicatedSet = useRef<number | null>(null);
+  const [removedSets, setRemovedSets] = useState<WorkoutSet[]>([]);
+  const restorableCount = count + removedSets.length;
+  const canDuplicate = restorableCount < 30;
+  const focusAtCount = useRef<number | null>(null);
   const lastRepetitions = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (duplicatedSet.current !== count) return;
-    duplicatedSet.current = null;
+    if (focusAtCount.current !== count) return;
+    focusAtCount.current = null;
     lastRepetitions.current?.focus();
   }, [count]);
 
@@ -39,12 +41,21 @@ export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { ex
   };
   const resize = (nextCount: number) => {
     if (nextCount === count) return;
-    commit(Array.from({ length: nextCount }, (_, index) => values[index] || { ...lastSet }));
+    if (nextCount < count) {
+      setRemovedSets([...values.slice(nextCount), ...removedSets]);
+      commit(values.slice(0, nextCount));
+      return;
+    }
+    const restoredCount = nextCount - count;
+    const retained = [...values, ...removedSets.slice(0, restoredCount)];
+    const lastSet = retained.at(-1) || defaults;
+    setRemovedSets(removedSets.slice(restoredCount));
+    commit(Array.from({ length: nextCount }, (_, index) => retained[index] || { ...lastSet }));
   };
 
   const duplicate = (index: number) => {
-    if (count >= 30) return;
-    duplicatedSet.current = count + 1;
+    if (!canDuplicate) return;
+    focusAtCount.current = count + 1;
     commit([...values, { ...values[index] }]);
   };
 
@@ -52,7 +63,7 @@ export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { ex
     <div className={styles.seriesControls}>
       <label className={styles.setCount}>Quantidade de séries
         <select value={count} onChange={(event) => resize(Number(event.target.value))}>
-          {Array.from({ length: Math.max(30, count) }, (_, index) => (
+          {Array.from({ length: Math.max(30, restorableCount) }, (_, index) => (
             <option value={index + 1} key={index + 1}>{index + 1}</option>
           ))}
         </select>
@@ -60,6 +71,14 @@ export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { ex
       <button type="button" className={styles.addSeries} disabled={count >= 30} onClick={() => resize(count + 1)}>
         Adicionar série
       </button>
+      {removedSets.length > 0 && (
+        <button type="button" className={styles.addSeries} onClick={() => {
+          focusAtCount.current = restorableCount;
+          resize(restorableCount);
+        }}>
+          Restaurar séries
+        </button>
+      )}
     </div>
     {values.map((series, index) => (
       <div className={styles.seriesRow} key={index}>
@@ -68,7 +87,7 @@ export function SeriesEditor<T extends SeriesDraft>({ exercise, onChange }: { ex
           type="button"
           className={styles.duplicateSeries}
           aria-label={`Duplicar série ${index + 1}`}
-          disabled={count >= 30}
+          disabled={!canDuplicate}
           onClick={() => duplicate(index)}
         >
           Duplicar
