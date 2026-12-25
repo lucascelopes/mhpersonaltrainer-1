@@ -1,5 +1,9 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Recuperação na abertura da sessão em 25/12/2026
+
+Se a abertura da sessão ou uma nova tentativa de verificar o perfil demora mais de oito segundos, o portal explica a espera e oferece recarregar a mesma página. A consulta continua em andamento e o portal abre normalmente se a resposta chegar. O teste simulou a demora, a resposta tardia, a confirmação de uma suspensão e a preservação do endereço completo ao redirecionar para o login. O botão de voltar à biblioteca administrativa após erro de um exercício passou a usar navegação interna.
+
 ## Recuperação do catálogo de exercícios em 25/12/2026
 
 A Biblioteca e o editor de treinos exibem os exercícios da última consulta durante uma falha temporária e consultam o servidor ao reconectar. Uma falha de rede não substitui o catálogo por uma lista vazia. O teste com respostas simuladas conferiu abertura imediata pelo cache, recuperação nos dois pontos de entrada, lista realmente vazia após resposta do servidor e descarte do cache quando o acesso é recusado.

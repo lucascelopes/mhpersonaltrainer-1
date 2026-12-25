@@ -221,7 +221,7 @@ function ExerciseEditor({ exerciseId }: { exerciseId: string }) {
               <button className="button" type="button" onClick={() => setAttempt((value) => value + 1)}>
                 Tentar novamente
               </button>
-              <a href="/admin/treinors" className="button secondary">Voltar à biblioteca</a>
+              <Link href="/admin/treinors" className="button secondary">Voltar à biblioteca</Link>
             </div>
           </div>
         )}
