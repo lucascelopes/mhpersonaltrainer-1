@@ -1,5 +1,12 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Revalidação no fim da rodada em 25/12/2026
+
+- **Site oficial.** O Hosting `71fc1e7f1690dbba` serviu as 22 páginas e os 78 arquivos JavaScript e CSS verificados. Na primeira tentativa, o endereço oficial retornou HTTP 523 no formulário de suporte. A conferência completa passou na repetição e também no endereço `web.app`. [HTTP 523](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-523/)
+- **Teste integrado.** Os 16 testes de autenticação, convites, agendamento e cobrança passaram com Auth e Firestore locais no projeto fictício `demo-mhportal-qa`. A cobrança e os eventos do Stripe foram simulados. Nenhum pagamento real foi efetuado.
+- **Perfis.** A sessão real disponível no Edge continua sendo de Aluno. A lista administrativa ficou restrita com essa sessão. As verificações autenticadas de Personal e Admin usaram contas de teste e precisam ser repetidas em produção com os papéis correspondentes.
+- **Produção.** O Firebase ainda não tem `createWebSubscriptionCheckout`, `bookWebAppointment`, `listAgendaFitProfessionals` e `webAssistantReply`. A Agenda tem zero índices compostos para `agendamento_mh_agendamento`. O Stripe solicitou nova autenticação e a atualização da função de cobrança aguarda autorização. Os testes locais não confirmam checkout, webhook nem portal de cartões em produção.
+
 ## Recuperação na abertura da sessão em 25/12/2026
 
 Se a abertura da sessão ou uma nova tentativa de verificar o perfil demora mais de oito segundos, o portal explica a espera e oferece recarregar a mesma página. A consulta continua em andamento e o portal abre normalmente se a resposta chegar. O teste simulou a demora, a resposta tardia, a confirmação de uma suspensão e a preservação do endereço completo ao redirecionar para o login. O botão de voltar à biblioteca administrativa após erro de um exercício passou a usar navegação interna.
