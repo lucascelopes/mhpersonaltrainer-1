@@ -281,6 +281,9 @@ export async function openBillingPortal(): Promise<string> {
     body: JSON.stringify({ action: 'portal' }),
   });
   const data = await response.json().catch(() => ({}));
+  if (!response.ok && /^subscriptionId ausente\.?$/i.test(data.error ?? '')) {
+    throw new Error('O portal do Stripe está indisponível no momento. Se precisar acessar faturas ou cartões, fale com o suporte financeiro.');
+  }
   if (!response.ok || !data.url) throw new Error(data.error || 'Não foi possível abrir o portal.');
   const url = new URL(data.url);
   if (url.protocol !== 'https:' || url.hostname !== 'billing.stripe.com') {

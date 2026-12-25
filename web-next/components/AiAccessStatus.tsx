@@ -33,10 +33,11 @@ export default function AiAccessStatus({
   return (
     <div className={clsx('ai-access-status', { 'is-compact': compact }, className)}>
       <div className="ai-access-head">
-        <span className="ai-premium-chip">
-          <PremiumStarIcon />
-          Premium
-        </span>
+        {access.premium ? (
+          <span className="ai-premium-chip"><PremiumStarIcon /> Premium</span>
+        ) : (
+          <span className="ai-access-mode">Plano gratuito</span>
+        )}
         {access.premium ? (
           <span className="ai-access-mode">Ilimitado</span>
         ) : (
