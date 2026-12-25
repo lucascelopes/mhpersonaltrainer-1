@@ -1,5 +1,9 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Recuperação do catálogo de exercícios em 25/12/2026
+
+A Biblioteca e o editor de treinos exibem os exercícios da última consulta durante uma falha temporária e consultam o servidor ao reconectar. Uma falha de rede não substitui o catálogo por uma lista vazia. O teste com respostas simuladas conferiu abertura imediata pelo cache, recuperação nos dois pontos de entrada, lista realmente vazia após resposta do servidor e descarte do cache quando o acesso é recusado.
+
 ## Listas de Usuários e Alunos do Admin em 25/12/2026
 
 As duas telas exibem até 30 cadastros por página no celular e no desktop. Busca, filtros e contagens continuam considerando todo o conjunto consultado. O teste de componentes com 128 cadastros fictícios conferiu a última página de alunos, a busca por nome sem acento, os filtros de perfil e acesso e a recuperação da lista após uma falha. A verificação com uma conta de administrador em produção segue pendente.
