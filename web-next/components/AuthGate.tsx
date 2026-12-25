@@ -9,6 +9,8 @@ import { loginLinkWithRedirect } from '@/lib/authRedirect';
 import PortalLoading from '@/components/PortalLoading';
 import styles from './AuthGate.module.css';
 
+const SLOW_SESSION_CHECK_MS = 8000;
+
 export default function AuthGate({ children }: { children: ReactNode }) {
   const { user, isAuthenticated, isLoading, hasProfileError, role, logout, retryProfile } = useAuth();
   const router = useRouter();
@@ -17,6 +19,15 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const uid = user?.uid;
   const checking = useRef(false);
   const [profileRetry, setProfileRetry] = useState<'idle' | 'offline' | 'checking' | 'failed'>('idle');
+  const [slowCheck, setSlowCheck] = useState(false);
+  const checkingSession = isLoading || (hasProfileError && profileRetry === 'checking');
+
+  useEffect(() => {
+    setSlowCheck(false);
+    if (!checkingSession) return;
+    const timeout = window.setTimeout(() => setSlowCheck(true), SLOW_SESSION_CHECK_MS);
+    return () => window.clearTimeout(timeout);
+  }, [checkingSession]);
 
   const retry = useCallback(async () => {
     if (checking.current) return;
@@ -71,6 +82,20 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       router.replace(loginLinkWithRedirect(loginPath, currentPath + search + hash));
     }
   }, [isAuthenticated, isLoading, hasProfileError, pathname, router]);
+
+  if (checkingSession && slowCheck) {
+    return (
+      <main className={styles.accessNotice}>
+        <section className={`card ${styles.accessCard}`} aria-labelledby="session-slow-heading">
+          <h1 id="session-slow-heading">A sessão está demorando para abrir</h1>
+          <p role="status">Ainda estamos verificando seu acesso. Você pode aguardar ou recarregar esta página.</p>
+          <button type="button" className="button primary" onClick={() => window.location.reload()}>
+            Recarregar página
+          </button>
+        </section>
+      </main>
+    );
+  }
 
   if (hasProfileError) {
     return (
