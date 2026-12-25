@@ -18,7 +18,7 @@ import {
 import { listAgendaFitProfessionals } from '@/lib/services/personalInvite';
 import styles from './directory.module.css';
 import { getStorageErrorMessage } from '@/lib/services/firebaseErrors';
-import { getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
+import { clearPersonalStudentsCache, getCachedPersonalStudents, rememberPersonalStudents } from '@/lib/personalStudentsCache';
 import { getCachedMemoryList, rememberMemoryList } from '@/lib/scopedMemoryListCache';
 
 type ServiceFormItem = {
@@ -84,6 +84,7 @@ type BalanceSummary = {
   total: number;
   lastPaymentAt: Date | null;
 };
+type HubSection = 'students' | 'appointments' | 'balance';
 
 const emptyService = (): ServiceFormItem => ({
   nome: '',
@@ -312,16 +313,13 @@ export default function MhAgendaFitPage() {
   const [cityOptionsForForm, setCityOptionsForForm] = useState<string[]>([]);
   const [cepMessage, setCepMessage] = useState('');
   const [myStudents, setMyStudents] = useState<Aluno[]>(() => user?.uid && isPersonal ? getCachedPersonalStudents(user.uid) || [] : []);
-  const [loadingMyStudents, setLoadingMyStudents] = useState(false);
+  const [loadingMyStudents, setLoadingMyStudents] = useState(() => Boolean(isPersonal && user?.uid && !getCachedPersonalStudents(user.uid)));
   const [myAppointments, setMyAppointments] = useState<Appointment[]>(() => user?.uid && isPersonal ? getCachedMemoryList<Appointment>(user.uid, 'agenda-fit:appointments') || [] : []);
-  const [loadingMyAppointments, setLoadingMyAppointments] = useState(false);
-  const [balanceSummary, setBalanceSummary] = useState<BalanceSummary>({
-    pending: 0,
-    paid: 0,
-    total: 0,
-    lastPaymentAt: null,
-  });
-  const [loadingBalance, setLoadingBalance] = useState(false);
+  const [loadingMyAppointments, setLoadingMyAppointments] = useState(() => Boolean(isPersonal && user?.uid && !getCachedMemoryList(user.uid, 'agenda-fit:appointments')));
+  const [balanceSummary, setBalanceSummary] = useState<BalanceSummary | null>(null);
+  const [loadingBalance, setLoadingBalance] = useState(() => Boolean(isPersonal && user?.uid));
+  const [hubErrors, setHubErrors] = useState<Partial<Record<HubSection, boolean>>>({});
+  const [hubAttempt, setHubAttempt] = useState(0);
   const [connectStatus, setConnectStatus] = useState<StripeConnectStatus | null>(null);
   const [connectLoading, setConnectLoading] = useState(false);
   const [connectMessage, setConnectMessage] = useState('');
@@ -520,55 +518,53 @@ export default function MhAgendaFitPage() {
       } as BalanceSummary;
     };
 
-    const loadPersonalHub = async () => {
-      if (!isPersonal || !user?.uid) {
+    const uid = isPersonal ? user?.uid : undefined;
+    const cachedStudents = uid ? getCachedPersonalStudents(uid) : null;
+    const cachedAppointments = uid ? getCachedMemoryList<Appointment>(uid, 'agenda-fit:appointments') : null;
+    setMyStudents(cachedStudents || []);
+    setMyAppointments(cachedAppointments || []);
+    setBalanceSummary(null);
+    setHubErrors({});
+    setLoadingMyStudents(Boolean(uid && !cachedStudents));
+    setLoadingMyAppointments(Boolean(uid && !cachedAppointments));
+    setLoadingBalance(Boolean(uid));
+    if (!uid) return;
+
+    const markError = (section: HubSection) => setHubErrors((current) => ({ ...current, [section]: true }));
+    void firestoreService.getAlunosDoPersonal(uid, { throwOnError: true }).then((students) => {
+      if (!active) return;
+      setMyStudents(students);
+      rememberPersonalStudents(uid, students);
+    }).catch((error) => {
+      if (!active) return;
+      if (error?.code === 'permission-denied') {
+        clearPersonalStudentsCache();
         setMyStudents([]);
-        setMyAppointments([]);
-        setBalanceSummary({ pending: 0, paid: 0, total: 0, lastPaymentAt: null });
+      }
+      markError('students');
+    }).finally(() => { if (active) setLoadingMyStudents(false); });
+
+    void fetchAppointments(uid, true).then((result) => {
+      if (!active) return;
+      if (result.error) {
+        markError('appointments');
         return;
       }
+      const appointments = (result.data || []).sort((a, b) => a.data.getTime() - b.data.getTime());
+      setMyAppointments(appointments);
+      rememberMemoryList(uid, 'agenda-fit:appointments', appointments);
+    }).catch(() => { if (active) markError('appointments'); })
+      .finally(() => { if (active) setLoadingMyAppointments(false); });
 
-      const cachedStudents = getCachedPersonalStudents(user.uid);
-      const cachedAppointments = getCachedMemoryList<Appointment>(user.uid, 'agenda-fit:appointments');
-      setMyStudents(cachedStudents || []);
-      setMyAppointments(cachedAppointments || []);
-      setLoadingMyStudents(!cachedStudents);
-      setLoadingMyAppointments(!cachedAppointments);
-      setLoadingBalance(true);
-      try {
-        const [students, appointmentsResult, balance] = await Promise.all([
-          firestoreService.getAlunosDoPersonal(user.uid, { throwOnError: true }),
-          fetchAppointments(user.uid, true),
-          loadBalance(user.codigoPersonal),
-        ]);
-        if (!active) return;
-        setMyStudents(students);
-        rememberPersonalStudents(user.uid, students);
-        if (!appointmentsResult.error) {
-          const appointments = (appointmentsResult.data || []).sort((a, b) => a.data.getTime() - b.data.getTime());
-          setMyAppointments(appointments);
-          rememberMemoryList(user.uid, 'agenda-fit:appointments', appointments);
-        } else {
-          setMyAppointments(cachedAppointments || []);
-        }
-        setBalanceSummary(balance);
-      } catch (error) {
-        if (!active) return;
-        if (!cachedStudents || (error as { code?: string })?.code === 'permission-denied') setMyStudents([]);
-        if (!cachedAppointments) setMyAppointments([]);
-      } finally {
-        if (!active) return;
-        setLoadingMyStudents(false);
-        setLoadingMyAppointments(false);
-        setLoadingBalance(false);
-      }
-    };
+    void loadBalance(user?.codigoPersonal).then((balance) => {
+      if (active) setBalanceSummary(balance);
+    }).catch(() => { if (active) markError('balance'); })
+      .finally(() => { if (active) setLoadingBalance(false); });
 
-    loadPersonalHub();
     return () => {
       active = false;
     };
-  }, [isPersonal, user?.uid, user?.codigoPersonal]);
+  }, [isPersonal, user?.uid, user?.codigoPersonal, hubAttempt]);
 
   useEffect(() => {
     let active = true;
@@ -1140,27 +1136,35 @@ export default function MhAgendaFitPage() {
               <div className="agenda-fit-overview-grid">
                 <article className="agenda-fit-overview-card card">
                   <span>Saldo recebido</span>
-                  <strong>{loadingBalance ? '...' : formatMoney(balanceSummary.paid)}</strong>
-                  <small>{balanceSummary.total} cobrancas no Agenda Fit</small>
+                  <strong>{balanceSummary ? formatMoney(balanceSummary.paid) : '—'}</strong>
+                  <small>{balanceSummary ? `${balanceSummary.total} cobranças no Agenda Fit` : loadingBalance ? 'Consultando recebimentos…' : 'Saldo indisponível'}</small>
                 </article>
                 <article className="agenda-fit-overview-card card">
                   <span>Pendente</span>
-                  <strong>{loadingBalance ? '...' : formatMoney(balanceSummary.pending)}</strong>
-                  <small>Ultimo registro {balanceSummary.lastPaymentAt ? toDayMonth(balanceSummary.lastPaymentAt) : '--'}</small>
+                  <strong>{balanceSummary ? formatMoney(balanceSummary.pending) : '—'}</strong>
+                  {balanceSummary?.lastPaymentAt && <small>Último registro {toDayMonth(balanceSummary.lastPaymentAt)}</small>}
                 </article>
                 <article className="agenda-fit-overview-card card">
                   <span>Alunos</span>
-                  <strong>{loadingMyStudents ? '...' : myStudents.length}</strong>
-                  <small>{activeStudentsCount} ativos</small>
+                  <strong>{loadingMyStudents || (hubErrors.students && !myStudents.length) ? '—' : myStudents.length}</strong>
+                  {(!hubErrors.students || myStudents.length > 0) && !loadingMyStudents && <small>{activeStudentsCount} ativos</small>}
                 </article>
                 <article className="agenda-fit-overview-card card">
                   <span>Agenda de hoje</span>
-                  <strong>{loadingMyAppointments ? '...' : todayAppointments}</strong>
+                  <strong>{loadingMyAppointments || (hubErrors.appointments && !myAppointments.length) ? '—' : todayAppointments}</strong>
                   <small>
                     <Link href="/schedule">Abrir aba Agenda</Link>
                   </small>
                 </article>
               </div>
+              {(hubErrors.students || hubErrors.appointments || hubErrors.balance) && (
+                <div className={`card ${styles.state}`}>
+                  <p role="alert">Não foi possível atualizar {[hubErrors.students && 'alunos', hubErrors.appointments && 'agenda', hubErrors.balance && 'recebimentos'].filter(Boolean).join(', ')}.</p>
+                  <button type="button" className="button secondary sm" onClick={() => setHubAttempt((attempt) => attempt + 1)}>
+                    Atualizar painel
+                  </button>
+                </div>
+              )}
 
               <article className="agenda-fit-payments-panel card">
                 <div className="agenda-fit-panel-head">
@@ -1227,7 +1231,7 @@ export default function MhAgendaFitPage() {
                       <Link key={key} href={`/schedule?date=${toDateParam(day)}`} className="agenda-fit-day-pill">
                         <span>{toWeekDay(day)}</span>
                         <strong>{toDayMonth(day)}</strong>
-                        <small>{count} agendamentos</small>
+                        <small>{loadingMyAppointments || (hubErrors.appointments && !myAppointments.length) ? '—' : `${count} agendamentos`}</small>
                       </Link>
                     );
                   })}
@@ -1249,7 +1253,7 @@ export default function MhAgendaFitPage() {
                         </div>
                       </Link>
                     ))
-                  ) : (
+                  ) : hubErrors.appointments ? null : (
                     <p className="subtle">Sem proximos atendimentos na agenda.</p>
                   )}
                 </div>
@@ -1285,7 +1289,7 @@ export default function MhAgendaFitPage() {
                         <em className={`students-status is-${student.status}`}>{student.status}</em>
                       </Link>
                     ))
-                  ) : (
+                  ) : hubErrors.students ? null : (
                     <p className="subtle">Nenhum aluno vinculado ainda.</p>
                   )}
                 </div>
