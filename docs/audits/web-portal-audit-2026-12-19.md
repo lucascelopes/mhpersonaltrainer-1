@@ -4,6 +4,8 @@
 
 Na sessão real de aluno, a página Assinatura exibia “A consulta de cobrança está indisponível”. A exportação anterior não apontava para o endereço das funções de cobrança. Após a publicação do Hosting e1cd625c8a6e3f88, a mesma sessão exibiu os detalhes de Sua assinatura e o botão Abrir portal do Stripe. A verificação confirmou 11 rotas e 61 arquivos do domínio oficial. O checkout novo ainda depende de createWebSubscriptionCheckout. Durante a verificação, a sessão não abriu o portal de cobrança, não alterou a assinatura e não efetuou pagamento.
 
+Na validação seguinte, o aviso do Windows já não bloqueava o Edge. Na conta real de aluno, o botão **Abrir portal do Stripe** retornou “subscriptionId ausente” e a página permaneceu no domínio oficial. A revisão chama `cancelSubscription` com `action: "portal"`, sem enviar um ID de assinatura. A função no repositório identifica o cliente pela conta autenticada e tem teste simulado que confirma a abertura do portal sem alterar a renovação. A versão publicada ainda rejeita esse pedido. A correção exige atualizar a função e verificar a abertura com uma conta real. A integração Stripe pediu nova autenticação, e o teste não gerou cobrança nem alterou a assinatura.
+
 ## Situação atual em 24/12/2026
 
 | Frente | Confirmado | Falta verificar ou ativar |
