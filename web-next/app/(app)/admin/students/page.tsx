@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
+import DirectoryResults from '@/components/admin/DirectoryResults';
 import DataTable from '@/components/data/DataTable';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
 import { getAdminDirectoryRole, normalizeDirectorySearch, type DirectoryAccount } from '@/lib/adminDirectoryRole';
@@ -88,10 +89,12 @@ function AdminStudents() {
                 </label>
               </div>
               {filteredStudents.length ? (
+                <DirectoryResults rows={filteredStudents} key={normalizeDirectorySearch(search)}>
+                {(visibleStudents) => (
                 <>
                   <div className={styles.desktop}>
                     <DataTable
-                      rows={filteredStudents}
+                      rows={visibleStudents}
                       columns={[
                         { key: 'displayName', label: 'Aluno', render: (row) => (
                           <Link className={styles.rowLink} href={`/admin/student/${encodeURIComponent(row.id)}`}>
@@ -105,7 +108,7 @@ function AdminStudents() {
                     />
                   </div>
                   <ul className={styles.mobileList} aria-label="Alunos cadastrados">
-                    {filteredStudents.map((student) => (
+                    {visibleStudents.map((student) => (
                       <li key={student.id}>
                         <article className={styles.mobileCard}>
                           <h3>{student.displayName}</h3>
@@ -135,6 +138,8 @@ function AdminStudents() {
                     ))}
                   </ul>
                 </>
+                )}
+                </DirectoryResults>
               ) : (
                 <p className={styles.empty} role="status">
                   {students.length ? 'Nenhum aluno corresponde à busca.' : 'Nenhum aluno cadastrado.'}
