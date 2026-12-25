@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Barbell } from '@phosphor-icons/react';
 import { useAuth } from '@/lib/auth';
@@ -24,6 +24,10 @@ export default function WorkoutCategoriesPage() {
   const [search, setSearch] = useState(previousFilters?.search || '');
   const [category, setCategory] = useState(previousFilters?.category || '');
   const [visible, setVisible] = useState(previousFilters?.visible || pageSize);
+  const retry = useCallback(() => {
+    setError(false);
+    setAttempt((value) => value + 1);
+  }, []);
 
   useEffect(() => rememberExerciseLibraryFilters(uid, { search, category, visible }), [uid, search, category, visible]);
 
@@ -35,13 +39,19 @@ export default function WorkoutCategoriesPage() {
         setError(false);
       }
     });
-    void refreshAvailableExercises().then(({ data }) => {
+    void refreshAvailableExercises().then(({ data, error, accessDenied }) => {
       if (!active) return;
-      if (data) setSnapshot({ items: data, savedAt: Date.now() });
-      setError(!data);
+      if (data && !error) setSnapshot(getCachedExerciseCatalog());
+      if (accessDenied) setSnapshot(null);
+      setError(Boolean(error));
     });
-    return () => { active = false; unsubscribe(); };
-  }, [attempt]);
+    window.addEventListener('online', retry);
+    return () => {
+      active = false;
+      unsubscribe();
+      window.removeEventListener('online', retry);
+    };
+  }, [attempt, retry]);
 
   const results = useMemo(() => (snapshot?.items || []).map((item) => ({
     item,
@@ -81,11 +91,10 @@ export default function WorkoutCategoriesPage() {
 
         {error && (
           <div className={`card ${styles.state}`}>
-            <p role="alert">Não foi possível atualizar a biblioteca.</p>
-            <button type="button" className="button secondary" onClick={() => {
-              setError(false);
-              setAttempt((value) => value + 1);
-            }}>Tentar novamente</button>
+            <p role="alert">{snapshot?.items.length
+              ? 'Não foi possível atualizar a biblioteca. Exibindo os exercícios da última consulta.'
+              : 'Não foi possível carregar a biblioteca.'}</p>
+            <button type="button" className="button secondary" onClick={retry}>Tentar novamente</button>
           </div>
         )}
         {!snapshot && !error && <p className="subtle" role="status">Buscando exercícios…</p>}

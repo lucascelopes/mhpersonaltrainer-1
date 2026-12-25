@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SyntheticEvent } from 'react';
 import { fetchAvailableExercises, refreshAvailableExercises } from '@/lib/services/workouts';
 import type { Exercise, WorkoutSet } from '@/lib/types/workout';
@@ -181,10 +181,13 @@ export default function WorkoutComposer({
     const load = catalogAttempt ? refreshAvailableExercises : fetchAvailableExercises;
     void load().then((result) => {
       if (!active) return;
+      if (result.data) setAvailableExercises(result.data);
+      if (result.accessDenied) setAvailableExercises([]);
       if (result.error) {
-        setLoadError('Não foi possível carregar o catálogo agora. Você ainda pode adicionar exercícios manualmente.');
+        setLoadError(result.data?.length
+          ? 'Não foi possível atualizar o catálogo. Os exercícios da última consulta continuam disponíveis.'
+          : 'Não foi possível carregar o catálogo agora. Você ainda pode adicionar exercícios manualmente.');
       } else {
-        setAvailableExercises(result.data || []);
         setLoadError('');
       }
       setLoading(false);
@@ -204,11 +207,16 @@ export default function WorkoutComposer({
     }
   }, [pendingTemplate]);
 
-  const reloadCatalog = () => {
+  const reloadCatalog = useCallback(() => {
     setLoadError('');
     setLoading(!getCachedExerciseCatalog());
     setCatalogAttempt((previous) => previous + 1);
-  };
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('online', reloadCatalog);
+    return () => window.removeEventListener('online', reloadCatalog);
+  }, [reloadCatalog]);
 
   const categories = useMemo(
     () => [...new Set(availableExercises.map((exercise) => String(exercise.colecao || '').trim()).filter(Boolean))]

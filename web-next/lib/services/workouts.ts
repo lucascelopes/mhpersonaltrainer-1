@@ -562,7 +562,7 @@ export const refreshAvailableExercises = (): Promise<QueryResult<Exercise[]>> =>
   const ownerUid = auth.currentUser?.uid;
   const request = (async (): Promise<QueryResult<Exercise[]>> => {
     try {
-      const snapshot = await getDocs(collection(db, 'treinors'));
+      const snapshot = await getDocsFromServer(collection(db, 'treinors'));
       const exercises = snapshot.docs.map((docSnap): Exercise => {
         const data = docSnap.data();
         return {
@@ -582,7 +582,15 @@ export const refreshAvailableExercises = (): Promise<QueryResult<Exercise[]>> =>
       if (generation === catalogGeneration && auth.currentUser?.uid === ownerUid) rememberExerciseCatalog(exercises);
       return { data: exercises, error: null };
     } catch (error: any) {
-      return { data: null, error: error.message };
+      if (auth.currentUser?.uid !== ownerUid) return changedWorkoutSession;
+      if (isWorkoutAccessDenied(error?.code)) {
+        if (generation === catalogGeneration) invalidateExerciseCatalog();
+        return { data: null, error: 'O catálogo está indisponível para esta conta.', accessDenied: true };
+      }
+      return {
+        data: getCachedExerciseCatalog()?.items ?? null,
+        error: 'Não foi possível atualizar o catálogo de exercícios.',
+      };
     }
   })();
   catalogRefresh = request;
