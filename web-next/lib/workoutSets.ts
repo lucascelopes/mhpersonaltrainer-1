@@ -55,6 +55,31 @@ export function getEditableWorkoutSets(
   return reps.map((value, index) => ({ reps: value, load: loads[index], interval: intervals[index] }));
 }
 
+export function getDisplayWorkoutSets(
+  saved: WorkoutSet[] | undefined,
+  count: number | string | undefined,
+  metrics: Partial<Record<keyof WorkoutSet, number | string>>,
+): WorkoutSet[] {
+  if (saved?.length) return saved;
+
+  const text = String(count ?? '').trim();
+  const size = Number(text);
+  if (!/^[1-9]\d*$/.test(text) || size > 30) return [];
+
+  const metricText = (value: number | string | undefined) => String(value ?? '').trim().replace(/^[-—]$/, '');
+  const defaults = {
+    reps: metricText(metrics.reps),
+    load: metricText(metrics.load),
+    interval: metricText(metrics.interval),
+  };
+  const fields = Object.values(defaults);
+  if (!fields.some(Boolean) || fields.some((value) => value.includes('/') && !splitWorkoutSetMetric(value, size))) {
+    return [];
+  }
+
+  return getEditableWorkoutSets(undefined, text, defaults);
+}
+
 type CompatibilityFields = Pick<UserWorkout, 'treino' | 'seriesRep' | 'repeticoes' | 'carga' | 'intervalo' | 'videoUrls'>;
 type NativeExercise = Record<string, unknown> & { nome?: string; exerciseId?: string };
 export type WorkoutExerciseOrder = {

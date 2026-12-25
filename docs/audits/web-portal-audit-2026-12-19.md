@@ -4,6 +4,8 @@
 
 Ao reduzir a quantidade de séries no editor, as últimas séries ficam disponíveis para restauração na edição atual. Voltar a aumentar a quantidade reaproveita os valores removidos antes de preencher séries novas. A ação **Restaurar séries** recoloca todas as séries removidas sem desfazer as edições das séries que permaneceram. Um teste de componentes conferiu duas reduções seguidas, a recuperação das métricas, a presença do foco na série recuperada e um cadastro legado com 31 séries.
 
+Ao consultar um treino antigo, a ficha apresenta séries numeradas quando o exercício registra uma quantidade válida e métricas que podem ser atribuídas às séries. Valores únicos são compartilhados. Listas com separação por barra só são distribuídas se a quantidade corresponder exatamente. A ficha conserva o resumo quando o formato é ambíguo e dá prioridade às séries explicitamente gravadas. O teste local conferiu dados antigos com valores iguais e distintos, valores incompletos, formatos ambíguos e os três rótulos numerados.
+
 ## Disponibilidade do domínio e compatibilidade da Agenda em 25/12/2026
 
 Após ocorrências isoladas de HTTP 522 e 525, três rodadas de consultas ao Início, às Notificações e à Assinatura retornaram 200 tanto no domínio oficial quanto no endereço `web.app`. O endereço com `www` redirecionou para o domínio oficial nas nove consultas. O Firebase confirmou domínio, propriedade e certificado ativos. A causa dos erros intermitentes continua sem confirmação. [HTTP 522](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-522/) · [HTTP 525](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-525/)
