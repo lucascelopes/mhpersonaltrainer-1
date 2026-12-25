@@ -1,5 +1,9 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Listas de Usuários e Alunos do Admin em 25/12/2026
+
+As duas telas exibem até 30 cadastros por página no celular e no desktop. Busca, filtros e contagens continuam considerando todo o conjunto consultado. O teste de componentes com 128 cadastros fictícios conferiu a última página de alunos, a busca por nome sem acento, os filtros de perfil e acesso e a recuperação da lista após uma falha. A verificação com uma conta de administrador em produção segue pendente.
+
 ## Recuperação de séries no editor de treino em 25/12/2026
 
 Ao reduzir a quantidade de séries no editor, as últimas séries ficam disponíveis para restauração na edição atual. Voltar a aumentar a quantidade reaproveita os valores removidos antes de preencher séries novas. A ação **Restaurar séries** recoloca todas as séries removidas sem desfazer as edições das séries que permaneceram. Um teste de componentes conferiu duas reduções seguidas, a recuperação das métricas, a presença do foco na série recuperada e um cadastro legado com 31 séries.

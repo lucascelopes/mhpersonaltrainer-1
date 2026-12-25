@@ -7,6 +7,7 @@ import PageShell from '@/components/PageShell';
 import AdminGate from '@/components/AdminGate';
 import DataTable from '@/components/data/DataTable';
 import AdminUserSheet, { type AdminUserSheetSeed } from '@/components/admin/AdminUserSheet';
+import DirectoryResults from '@/components/admin/DirectoryResults';
 import { formatDate, useCollectionData } from '@/lib/firestoreHooks';
 import { useAdminAccountStatus } from '@/components/admin/useAdminAccountStatus';
 import { getAdminDirectoryRole, normalizeDirectorySearch, type AdminDirectoryRole, type DirectoryAccount } from '@/lib/adminDirectoryRole';
@@ -220,14 +221,16 @@ function AdminUsersContent() {
             </div>
           </div>
           <p className="subtle" style={{ marginTop: 12 }}>
-            Mostrando {filteredRows.length} de {rows.length} {rows.length === 1 ? 'usuário' : 'usuários'}.
+            {filteredRows.length} de {rows.length} {rows.length === 1 ? 'usuário' : 'usuários'}.
           </p>
           {feedback && (
             <p className="subtle" role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>
           )}
+          <DirectoryResults rows={filteredRows} key={JSON.stringify([normalizeDirectorySearch(search), roleFilter, accessFilter])}>
+          {(visibleRows) => (<>
           <div className={`admin-users-desktop ${styles.desktop}`}>
             <DataTable
-              rows={filteredRows}
+              rows={visibleRows}
               columns={[
                 {
                   key: 'displayName',
@@ -280,9 +283,9 @@ function AdminUsersContent() {
               onRowClick={openUserSheet}
             />
           </div>
-          {filteredRows.length ? (
+          {visibleRows.length ? (
             <ul className={`admin-users-mobile-list ${styles.mobileList}`} aria-label="Usuários cadastrados">
-              {filteredRows.map((row) => (
+              {visibleRows.map((row) => (
                 <li key={row.id}>
                   <article className="admin-users-mobile-card">
                     <header className="admin-users-mobile-header">
@@ -331,6 +334,8 @@ function AdminUsersContent() {
           ) : (
             <p className={`subtle admin-users-mobile-empty ${styles.mobileEmpty}`}>Nenhum usuário encontrado.</p>
           )}
+          </>)}
+          </DirectoryResults>
         </div>
         <AdminUserSheet
           open={Boolean(sheetUser?.id)}
