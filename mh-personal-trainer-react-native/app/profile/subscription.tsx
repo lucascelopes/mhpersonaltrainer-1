@@ -336,19 +336,20 @@ export default function SubscriptionScreen() {
     if (!resolvedSubscriptionId) return;
 
     showAlert(
-      'Cancelar Assinatura',
-      'Tem certeza que deseja cancelar sua assinatura?',
+      'Desativar renovação',
+      'A assinatura termina no fim do período atual. Deseja desativar a renovação?',
       [
         { text: 'Não', style: 'cancel' },
         {
-          text: 'Sim, Cancelar',
+          text: 'Desativar renovação',
           style: 'destructive',
           onPress: async () => {
             setLoading(true);
             try {
-              await cancelSubscription(resolvedSubscriptionId);
+              const result = await cancelSubscription(resolvedSubscriptionId);
+              if (!result.success) throw new Error(result.error || 'Não foi possível desativar a renovação.');
               await loadSubscriptionStatus();
-              showAlert('Sucesso', 'Assinatura cancelada');
+              showAlert('Renovação desativada', 'A assinatura termina no fim do período atual.');
             } catch (error: any) {
               showAlert('Erro', error.message);
             } finally {
@@ -514,10 +515,10 @@ export default function SubscriptionScreen() {
               style={{ marginTop: spacing.md }}
             />
             <Button
-              title="Cancelar Assinatura"
+              title="Desativar renovação"
               onPress={handleCancelSubscription}
               variant="outline"
-              disabled={!resolvedSubscriptionId}
+              disabled={!resolvedSubscriptionId || loading}
               style={{ marginTop: spacing.md }}
             />
             <Button
@@ -525,7 +526,11 @@ export default function SubscriptionScreen() {
               variant="outline"
               disabled={!resolvedSubscriptionId}
               style={{ marginTop: spacing.md }}
-              onPress={() => { if (resolvedSubscriptionId) void openBillingPortal(resolvedSubscriptionId).then(url => Linking.openURL(url)).catch(error => showAlert('Erro', error.message)); }}
+              onPress={() => {
+                void openBillingPortal()
+                  .then(url => Linking.openURL(url))
+                  .catch(error => showAlert('Erro', error.message));
+              }}
             />
           </Card>
         )}
