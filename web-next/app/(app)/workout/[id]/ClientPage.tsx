@@ -39,7 +39,7 @@ import {
 } from '@/lib/services/workouts';
 import { SeriesEditor } from '@/components/workout/WorkoutComposer';
 import { WorkoutSetList } from '@/components/workout/WorkoutSetList';
-import { summarizeWorkoutSets, workoutExerciseLayout } from '@/lib/workoutSets';
+import { getDisplayWorkoutSets, summarizeWorkoutSets, workoutExerciseLayout } from '@/lib/workoutSets';
 import type { Exercise, UserWorkout, WorkoutExercise, WorkoutSet } from '@/lib/types/workout';
 import { useSearchParams, usePathname } from 'next/navigation';
 import { useRouter } from 'next/navigation';
@@ -1405,7 +1405,11 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId, fr
       .map((name, index) => ({
         id: `${studentWorkout.id}-${index}`,
         name: String(name || '').trim(),
-        sets: studentWorkout.seriesValues?.[index],
+        sets: getDisplayWorkoutSets(studentWorkout.seriesValues?.[index], studentWorkout.seriesRep?.[index], {
+          reps: studentWorkout.repeticoes?.[index],
+          load: studentWorkout.carga?.[index],
+          interval: studentWorkout.intervalo?.[index],
+        }),
         series: studentWorkout.seriesRep?.[index],
         reps: studentWorkout.repeticoes?.[index],
         carga: studentWorkout.carga?.[index],
@@ -1704,6 +1708,9 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId, fr
                   const videoUrl = exerciseMedia[index]?.videoUrl || catalogVideos.get(normalizeText(item || '')) || '';
                   const cachedVideoUrl = resolveVideoSrc(videoUrl);
                   const isVideoCached = Boolean(videoUrl && videoObjectUrlRef.current.has(videoUrl));
+                  const displaySets = isEditing ? [] : getDisplayWorkoutSets(exerciseSets[index], seriesRep[index], {
+                    reps: repeticoes[index], load: carga[index], interval: intervalo[index],
+                  });
                   return (
                     <div
                       key={index}
@@ -1809,7 +1816,7 @@ function WorkoutDetail({ workoutId, requestedStudentId, scopedUserId, userId, fr
                               <span className="workout-video-label">Video</span>
                             </div>
                           )}
-                          {exerciseSets[index]?.length ? <WorkoutSetList sets={exerciseSets[index]} /> : <div className="workout-metrics">
+                          {displaySets.length ? <WorkoutSetList sets={displaySets} /> : <div className="workout-metrics">
                             <div className="workout-metric">
                               <small>Series</small>
                               <strong>{seriesRep[index] || '-'}</strong>
