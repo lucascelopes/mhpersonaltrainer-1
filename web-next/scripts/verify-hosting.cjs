@@ -155,6 +155,11 @@ async function run() {
 
   const login = await verifyPageBundle('(auth)/login');
   check(!login.includes('Aluno (mobile)'), 'The old restricted student login label is present.');
+  const booking = await verifyPageBundle('(app)/schedule/create');
+  const usesLegacyBooking = booking.includes('Confira a agenda antes de tentar novamente.');
+  check(usesLegacyBooking !== release, release
+    ? 'Set NEXT_PUBLIC_WEB_BOOKING_MODE=transactional for the full release.'
+    : 'The production-compatible export must use the existing Firestore booking flow.');
   if (release) {
     const missing = expectedCallables.filter((name) => !callablesFound.has(name));
     check(missing.length === 0, `Release client is missing callable references: ${missing.join(', ')}.`);

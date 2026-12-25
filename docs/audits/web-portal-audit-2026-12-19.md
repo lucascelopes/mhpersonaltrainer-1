@@ -1,5 +1,11 @@
 # Auditoria do portal web MHPersonal — 19/12/2026
 
+## Disponibilidade do domínio e compatibilidade da Agenda em 25/12/2026
+
+Após ocorrências isoladas de HTTP 522 e 525, três rodadas de consultas ao Início, às Notificações e à Assinatura retornaram 200 tanto no domínio oficial quanto no endereço `web.app`. O endereço com `www` redirecionou para o domínio oficial nas nove consultas. O Firebase confirmou domínio, propriedade e certificado ativos. A causa dos erros intermitentes continua sem confirmação. [HTTP 522](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-522/) · [HTTP 525](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-525/)
+
+O pacote `317548e75da682d7` foi compilado sem a seleção do fluxo de Agenda compatível com a produção. O servidor ainda não tem a função transacional. A configuração da exportação foi corrigida para escolher o fluxo existente do Firestore para o projeto publicado. O teste de componentes com serviços simulados confirmou uma gravação no caminho compatível, nenhum envio em caso de conflito e nenhuma gravação direta quando o caminho transacional explicitamente selecionado falha. Nenhum compromisso real foi criado no teste.
+
 ## Arquivos, suporte e notificações do Aluno em 25/12/2026
 
 Na sessão real do domínio oficial, **Meus arquivos** listou um documento e abriu sua ficha. O teste conferiu o atalho para abrir o arquivo. O suporte aberto pelo cartão de cobrança selecionou **Financeiro** e apresentou o formulário. Nenhum arquivo foi baixado, nenhum chamado foi enviado e nenhuma notificação foi marcada como lida.
@@ -53,7 +59,7 @@ Com as contas fictícias autenticadas no Firebase local, o aluno consultou o tre
 
 ## Exportação para o Firebase atualmente publicado
 
-Para reproduzir a criação de compromissos já servida pelo Hosting, defina `NEXT_PUBLIC_WEB_BOOKING_MODE=legacy` ao gerar a exportação. O formulário consulta a agenda acessível de cada perfil antes de gravar. A compilação padrão usa a reserva transacional. Essa opção depende de `bookWebAppointment` e dos dois índices compostos da Agenda. A indisponibilidade da função nunca aciona uma gravação direta na mesma tentativa.
+Com a configuração pública do projeto `profissions-2746d`, a exportação de Hosting usa por padrão o fluxo compatível com o Firebase publicado. O formulário consulta a agenda acessível de cada perfil antes de gravar. A exportação completa para esse projeto pode usar `NEXT_PUBLIC_WEB_BOOKING_MODE=transactional` após publicar `bookWebAppointment` e os dois índices compostos da Agenda. A indisponibilidade da função nunca aciona uma gravação direta na mesma tentativa. O verificador de Hosting confere o fluxo de reserva pelo JavaScript da página de criação.
 
 ## Nova conferência do pacote completo em 22/12/2026
 
