@@ -44,6 +44,13 @@
   list-style: none;
 }
 
+.historyControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
 .item {
   min-width: 0;
   padding: 16px;
