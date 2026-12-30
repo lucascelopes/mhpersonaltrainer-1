@@ -15,9 +15,17 @@ const isRosterStudent = (data) => !enabled(data.admin) && !isAcademy(data) && cl
 
 
 function matchesRosterLink(data, personalId) {
+  const reference = data.personalAccount;
+  const legacyLink = typeof reference === 'string' ? reference.trim() : '';
   return (!data.personalAccountId || data.personalAccountId === personalId) &&
-    (!data.personalAccount?.id || data.personalAccount.id === personalId) &&
-    (!data.personalAccount?.path || data.personalAccount.path === `users/${personalId}`);
+    (!reference?.id || reference.id === personalId) &&
+    (!reference?.path || reference.path === `users/${personalId}`) &&
+    (!legacyLink || [personalId, `users/${personalId}`, `/users/${personalId}`].includes(legacyLink));
+}
+
+function hasDirectRosterLink(data, owner) {
+  return data.personalAccountId === owner.id || data.personalAccount?.id === owner.id ||
+    data.personalAccount?.path === owner.path;
 }
 
 function invalid(message) {
@@ -92,16 +100,19 @@ async function findLegacyInviteOwners(db, code, read) {
   return owners.filter(Boolean);
 }
 
+function rosterQueries(users, owner, code) {
+  return [
+    ...(code ? [users.where('codigoPersonal', 'in', code.variants)] : []),
+    users.where('personalAccountId', '==', owner.id),
+    users.where('personalAccount', '==', owner),
+    users.where('personalAccount.id', '==', owner.id),
+    users.where('personalAccount.path', '==', owner.path),
+  ];
+}
+
 async function linkedStudentCount(read, db, code, personalId, excludeStudentId) {
   const users = db.collection('users');
-  const owner = users.doc(personalId);
-  const snapshots = await Promise.all([
-    read(users.where('codigoPersonal', 'in', code.variants)),
-    read(users.where('personalAccountId', '==', personalId)),
-    read(users.where('personalAccount', '==', owner)),
-    read(users.where('personalAccount.id', '==', personalId)),
-    read(users.where('personalAccount.path', '==', owner.path)),
-  ]);
+  const snapshots = await Promise.all(rosterQueries(users, users.doc(personalId), code).map((query) => read(query)));
   const students = new Set();
   for (const { docs } of snapshots) {
     for (const snap of docs) {
@@ -315,11 +326,11 @@ async function listPersonalStudents(_data, context) {
   if (!personalIdentity) {
     throw new functions.https.HttpsError('permission-denied', 'Esta conta não pode consultar alunos.');
   }
-  const code = parseCode(personalIdentity.code);
-  const groups = await Promise.all(code.variants.map(async (value) => {
+  const code = personalIdentity.code ? parseCode(personalIdentity.code) : null;
+  const groups = await Promise.all(rosterQueries(db.collection('users'), ownerRef, code).map(async (query) => {
     const students = [];
     const pageSize = 200;
-    const base = db.collection('users').where('codigoPersonal', '==', value).limit(pageSize);
+    const base = query.limit(pageSize);
     let page = await base.get();
     while (true) {
       for (const item of page.docs) {
@@ -333,7 +344,7 @@ async function listPersonalStudents(_data, context) {
           photoUrl: typeof data.photo_url === 'string' ? data.photo_url : null,
           status: enabled(data.acessoSuspenso) ? 'inativo' : 'ativo',
           treinosConcluidos: Number(data.treinosConcluidos) || 0,
-          personalId: data.personalAccountId || data.personalAccount?.id || null,
+          personalId: hasDirectRosterLink(data, ownerRef) ? uid : null,
         });
       }
       if (page.size < pageSize) break;
@@ -369,8 +380,7 @@ async function setPersonalStudentStatus(data, context) {
     if (!studentSnap.exists || studentId === uid || !isRosterStudent(student)) {
       throw new functions.https.HttpsError('not-found', 'Aluno não encontrado.');
     }
-    const directLink = student.personalAccountId === uid || student.personalAccount?.id === uid ||
-      student.personalAccount?.path === ownerRef.path;
+    const directLink = hasDirectRosterLink(student, ownerRef);
     const codeValue = personalIdentity.code;
     const linkedByCode = Boolean(codeValue) && parseCode(codeValue).variants.includes(student.codigoPersonal);
     if (!matchesRosterLink(student, uid) || (!directLink && !linkedByCode)) {
@@ -455,8 +465,7 @@ async function readPersonalIdentity(db, uid, owner, read) {
 }
 
 async function resolvePersonalOwner(db, uid, owner) {
-  const identity = await readPersonalIdentity(db, uid, owner, (ref) => ref.get());
-  return identity?.code ? identity : null;
+  return readPersonalIdentity(db, uid, owner, (ref) => ref.get());
 }
 
 async function verifyInviteOwner(transaction, personal, code) {
