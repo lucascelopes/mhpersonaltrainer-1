@@ -14,7 +14,7 @@ function webhook(stripe, db) {
     'firebase-admin/firestore': { FieldValue, getFirestore: () => db },
     './runtime_config': { getConfigValue: () => '' },
     './billing_client': { createBillingClient: () => stripe },
-    './web_subscription_checkout': { WEB_SUBSCRIPTION_SOURCE: 'mh_web_subscription' },
+    './web_subscription_checkout': { WEB_SUBSCRIPTION_SOURCE: 'mh_web_subscription', NATIVE_SUBSCRIPTION_SOURCE: 'mh_native_subscription' },
   };
   const filename = require.resolve('../stripe_webhook.js');
   const sandbox = {
@@ -152,4 +152,58 @@ test('activates the web subscription after settlement and removes access after c
   assert.equal(updates.length, 2);
   assert.equal(profile.assinatura, false);
   assert.equal(profile.stripeSubscriptionStatus, 'canceled');
+});
+
+test('applies a native invoice to the recorded subscription and releases its attempt only at the end', async () => {
+  const stripe = new Stripe('local-test-api-key');
+  const user = 'users/test-student';
+  const attempt = 'web_subscription_checkout/test-student';
+  const profile = { assinatura: false, subscribeId: 'sub_native', stripeCustomerId: 'cus_native' };
+  const documents = {
+    [user]: profile,
+    [attempt]: { channel: 'native', id: 'native-attempt', subscriptionId: 'sub_native' },
+  };
+  const metadata = { source: 'mh_native_subscription', userId: 'test-student', attemptId: 'native-attempt' };
+  const active = {
+    id: 'sub_native', customer: 'cus_native', status: 'active', metadata,
+    items: { data: [{ price: { id: 'price_student', unit_amount: 2499, currency: 'brl' } }] },
+  };
+  let latest = active;
+  stripe.subscriptions.retrieve = async (id) => {
+    assert.equal(id, latest.id);
+    return latest;
+  };
+  const send = webhook(stripe, {
+    doc: (path) => path,
+    async runTransaction(write) {
+      await write({
+        get: async (path) => ({ data: () => documents[path] }),
+        update: (path, values) => Object.assign(documents[path], values),
+        delete: (path) => delete documents[path],
+      });
+    },
+    collection(name) {
+      assert.equal(name, 'payment_webhook_events');
+      return { doc: () => ({ set: async () => {} }) };
+    },
+  });
+  await send('invoice.paid', { parent: { subscription_details: { subscription: active.id } } });
+  assert.equal(profile.assinatura, true);
+
+  latest = { ...active, cancel_at_period_end: true };
+  await send('customer.subscription.updated', latest);
+  assert.equal(profile.stripeCancelAtPeriodEnd, true);
+  assert.equal(profile.assinatura, true);
+  assert.ok(documents[attempt]);
+
+  latest = { ...active, id: 'sub_previous', status: 'canceled' };
+  await send('customer.subscription.deleted', latest);
+  assert.equal(profile.assinatura, true);
+  assert.ok(documents[attempt]);
+
+  latest = { ...active, status: 'canceled' };
+  await send('customer.subscription.deleted', latest);
+  assert.equal(profile.assinatura, false);
+  assert.equal(profile.stripeSubscriptionStatus, 'canceled');
+  assert.equal(documents[attempt], undefined);
 });

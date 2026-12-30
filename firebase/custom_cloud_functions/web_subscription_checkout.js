@@ -5,6 +5,7 @@ const { createBillingClient } = require("./billing_client");
 const { classifyPersonalProfile } = require("./profile_role");
 
 const SOURCE = "mh_web_subscription";
+const NATIVE_SOURCE = "mh_native_subscription";
 const RETURN_URL = "https://mhpersonaltrainer.com.br/profile/subscription";
 const CATALOG = new Map([
   ["mensal", ["STRIPE_PRICE_ID_MENSAL", 3000, 1, "price_1RQ5T8P3w93hGHYv4fn9DkQQ"]],
@@ -56,7 +57,7 @@ async function findBillingCustomer(stripe, profile, identity, nativeAttemptId) {
   const subscriptions = stripe.subscriptions.list({ customer: customer.id, status: "all", limit: 25 });
   for await (const subscription of subscriptions) {
     if (nativeAttemptId && subscription.status === "incomplete" &&
-        subscription.metadata?.source === "mh_native_subscription" &&
+        subscription.metadata?.source === NATIVE_SOURCE &&
         subscription.metadata?.attemptId === nativeAttemptId) continue;
     if (!CLOSED_STATUSES.has(subscription.status)) {
       throw failure("failed-precondition", "Você já tem uma assinatura ou pagamento em andamento. Veja Sua assinatura.");
@@ -174,5 +175,6 @@ exports.createWebSubscriptionCheckout = functions
   });
 
 exports.WEB_SUBSCRIPTION_SOURCE = SOURCE;
+exports.NATIVE_SUBSCRIPTION_SOURCE = NATIVE_SOURCE;
 
 exports.billingCheckout = { CATALOG, allowedPlan, enabled, findBillingCustomer, validatedPriceId };

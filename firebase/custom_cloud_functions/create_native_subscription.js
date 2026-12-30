@@ -3,10 +3,9 @@ const cors = require("cors")({ origin: true });
 const { getAuth } = require("firebase-admin/auth");
 const { getFirestore } = require("firebase-admin/firestore");
 const { createBillingClient, billingMode } = require("./billing_client");
-const { billingCheckout } = require("./web_subscription_checkout");
+const { billingCheckout, NATIVE_SUBSCRIPTION_SOURCE } = require("./web_subscription_checkout");
 const { CATALOG, allowedPlan, enabled, findBillingCustomer, validatedPriceId } = billingCheckout;
 
-const SOURCE = "mh_native_subscription";
 const failure = (code, message) => new functions.https.HttpsError(code, message);
 const finiteStatuses = { unauthenticated: 401, "permission-denied": 403, "invalid-argument": 400,
   "failed-precondition": 409, unavailable: 503 };
@@ -90,7 +89,7 @@ async function prepareNativeSubscription(request) {
         items: [{ price: priceId }],
         payment_behavior: "default_incomplete",
         payment_settings: { save_default_payment_method: "on_subscription" },
-        metadata: { source: SOURCE, userId: identity.uid, attemptId: attempt.id },
+        metadata: { source: NATIVE_SUBSCRIPTION_SOURCE, userId: identity.uid, attemptId: attempt.id },
         expand,
       }, { idempotencyKey: "mh-native-subscription-" + attempt.id });
   const intent = subscription.latest_invoice?.payment_intent;

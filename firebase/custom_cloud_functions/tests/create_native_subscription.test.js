@@ -51,7 +51,7 @@ function fixture() {
     },
     "firebase-admin/firestore": { getFirestore: () => db },
     "./billing_client": { createBillingClient: () => stripe, billingMode: () => "test" },
-    "./web_subscription_checkout": { billingCheckout: {
+    "./web_subscription_checkout": { NATIVE_SUBSCRIPTION_SOURCE: "mh_native_subscription", billingCheckout: {
       CATALOG: new Set(["aluno-mensal", "mensal"]),
       allowedPlan: (profile, plan) => profile.accountType === "aluno" && plan === "aluno-mensal",
       enabled: (flag) => flag === true,

@@ -3,7 +3,7 @@ const { getApps, initializeApp } = require("firebase-admin/app");
 const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const { getConfigValue } = require("./runtime_config");
 const { createBillingClient } = require("./billing_client");
-const { WEB_SUBSCRIPTION_SOURCE } = require("./web_subscription_checkout");
+const { WEB_SUBSCRIPTION_SOURCE, NATIVE_SUBSCRIPTION_SOURCE } = require("./web_subscription_checkout");
 
 if (!getApps().length) {
   initializeApp();
@@ -182,6 +182,25 @@ const updateWebSubscription = async (subscription, source, session) => {
   });
 };
 
+const updateNativeSubscription = async (subscription, source) => {
+  const { userId, attemptId } = subscription.metadata || {};
+  if (!userId || !attemptId || !subscription.customer) return;
+  const ref = firestore.doc("users/" + userId);
+  const attemptRef = firestore.doc("web_subscription_checkout/" + userId);
+  const ended = subscription.status === "canceled" || subscription.status === "incomplete_expired";
+  await firestore.runTransaction(async (transaction) => {
+    const profile = (await transaction.get(ref)).data();
+    if (!profile || (profile.subscribeId || profile.subscriptionId) !== subscription.id ||
+        (profile.stripeCustomerId || profile.customer || profile.customerId) !== subscription.customer) return;
+
+    const attempt = ended ? (await transaction.get(attemptRef)).data() : null;
+    transaction.update(ref, subscriptionFields(subscription, source));
+    if (attempt?.channel === "native" && attempt.id === attemptId && attempt.subscriptionId === subscription.id) {
+      transaction.delete(attemptRef);
+    }
+  });
+};
+
 const isCheckoutSettled = (status) => status === "paid" || status === "no_payment_required";
 
 const markInvoicePaymentAsPaid = async ({ studentId, paymentId, stripeStatus, sessionId, paymentIntentId }) => {
@@ -253,11 +272,16 @@ const handleCheckoutSessionCompleted = async (session, source) => {
 
 const handleSubscriptionEvent = async (subscription, source, current = false) => {
   if (!subscription?.id) return;
-  if (subscription.metadata?.source === WEB_SUBSCRIPTION_SOURCE) {
+  const billingSource = subscription.metadata?.source;
+  if (billingSource === WEB_SUBSCRIPTION_SOURCE || billingSource === NATIVE_SUBSCRIPTION_SOURCE) {
     const latest = current ? subscription : await stripe.subscriptions.retrieve(subscription.id, {
       expand: ["items.data.price"],
     });
-    await updateWebSubscription(latest, source);
+    if (latest.metadata?.source === WEB_SUBSCRIPTION_SOURCE) {
+      await updateWebSubscription(latest, source);
+    } else if (latest.metadata?.source === NATIVE_SUBSCRIPTION_SOURCE) {
+      await updateNativeSubscription(latest, source);
+    }
     return;
   }
   const customerId = subscription?.customer || null;
@@ -266,7 +290,8 @@ const handleSubscriptionEvent = async (subscription, source, current = false) =>
 };
 
 const handleInvoiceEvent = async (invoice, source) => {
-  const subscriptionId = invoice?.subscription || null;
+  const subscriptionRef = invoice?.parent?.subscription_details?.subscription || invoice?.subscription;
+  const subscriptionId = typeof subscriptionRef === "string" ? subscriptionRef : subscriptionRef?.id;
   if (!subscriptionId) return;
 
   const subscription = await stripe.subscriptions.retrieve(subscriptionId, {
