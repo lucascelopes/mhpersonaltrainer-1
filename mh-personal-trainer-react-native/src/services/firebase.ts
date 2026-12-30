@@ -1,8 +1,8 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 // @ts-ignore - getReactNativePersistence exists in RN bundle but missing from TS definitions
-import { initializeAuth, getReactNativePersistence, getAuth, Auth } from 'firebase/auth';
-import { getFirestore, Firestore } from 'firebase/firestore';
-import { getStorage, FirebaseStorage } from 'firebase/storage';
+import { connectAuthEmulator, initializeAuth, getReactNativePersistence, getAuth, Auth } from 'firebase/auth';
+import { connectFirestoreEmulator, getFirestore, Firestore } from 'firebase/firestore';
+import { connectStorageEmulator, getStorage, FirebaseStorage } from 'firebase/storage';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -73,6 +73,10 @@ export function initializeFirebase() {
   }
 
   assertFirebaseConfig();
+  const useQaEmulators = __DEV__ && process.env.EXPO_PUBLIC_FIREBASE_EMULATORS === 'true';
+  if (useQaEmulators && firebaseConfig.projectId !== 'demo-mhportal-qa') {
+    throw new Error('Firebase QA requires the demo project.');
+  }
 
   const isNewApp = getApps().length === 0;
 
@@ -80,6 +84,10 @@ export function initializeFirebase() {
     app = initializeApp(firebaseConfig);
   } else {
     app = getApp();
+  }
+
+  if (useQaEmulators && app.options.projectId !== firebaseConfig.projectId) {
+    throw new Error('Firebase QA requires the demo project.');
   }
 
   if (!auth) {
@@ -103,14 +111,19 @@ export function initializeFirebase() {
         }
       }
     }
+    if (useQaEmulators && !auth.emulatorConfig) {
+      connectAuthEmulator(auth, 'http://127.0.0.1:9097', { disableWarnings: true });
+    }
   }
 
   if (!db) {
     db = getFirestore(app);
+    if (useQaEmulators) connectFirestoreEmulator(db, '127.0.0.1', 8087);
   }
 
   if (!storage) {
     storage = getStorage(app);
+    if (useQaEmulators) connectStorageEmulator(storage, '127.0.0.1', 9197);
   }
 
   initialized = true;
