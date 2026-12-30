@@ -84,9 +84,11 @@ test('keeps assigned strength and cardio workouts consistent between web and mob
     ]);
 
     const [trainerDb, studentDb] = await Promise.all(credentials.map(client));
+    const workoutMetrics = loadService('mh-personal-trainer-react-native/src/utils/workoutMetrics.ts');
     const loadNativeWorkouts = (db) => loadService('mh-personal-trainer-react-native/src/services/workouts.ts', {
       './firebase': { db },
       '../utils/date': loadService('mh-personal-trainer-react-native/src/utils/date.ts'),
+      '../utils/workoutMetrics': workoutMetrics,
     });
     const trainerWorkouts = loadNativeWorkouts(trainerDb);
     const studentWorkouts = loadNativeWorkouts(studentDb);
