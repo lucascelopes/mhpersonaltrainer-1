@@ -1,6 +1,7 @@
 const functions = require("firebase-functions/v1");
 const cors = require("cors")({ origin: true });
 const admin = require("firebase-admin");
+const Stripe = require("stripe");
 const { getConfigValue } = require("./runtime_config");
 
 if (!admin.apps.length) {
@@ -13,9 +14,7 @@ const stripeSecret =
   getConfigValue(["stripe", "secret"], "") ||
   "";
 
-const stripe = require("stripe")(stripeSecret, {
-  apiVersion: "2022-11-15",
-});
+let stripe;
 
 exports.stripeConnectStatus = functions
   .region("southamerica-east1")
@@ -28,14 +27,6 @@ exports.stripeConnectStatus = functions
       }
 
       try {
-        if (!stripeSecret) {
-          return res.status(500).json({
-            error: "Stripe nao configurado",
-            details:
-              "Defina STRIPE_SECRET_KEY ou functions.config().stripe.secret no ambiente da function.",
-          });
-        }
-
         const { userId, accountId: bodyAccountId } = req.body || {};
         let accountId = bodyAccountId;
 
@@ -48,11 +39,19 @@ exports.stripeConnectStatus = functions
         }
 
         if (!accountId) {
-          return res.status(400).json({
-            error: "Account ID ausente.",
+          if (!userId) return res.status(400).json({ error: "Account ID ausente." });
+          return res.status(200).json({
+            accountId: null,
+            chargesEnabled: false,
+            payoutsEnabled: false,
+            detailsSubmitted: false,
           });
         }
+        if (!stripeSecret) {
+          return res.status(500).json({ error: "Stripe nao configurado" });
+        }
 
+        stripe ||= new Stripe(stripeSecret, { apiVersion: "2022-11-15" });
         const account = await stripe.accounts.retrieve(accountId);
         return res.status(200).json({
           accountId: account.id,
@@ -63,10 +62,7 @@ exports.stripeConnectStatus = functions
         });
       } catch (err) {
         console.error("Erro ao consultar status do Stripe Connect:", err);
-        return res.status(500).json({
-          error: "Erro ao consultar status do Stripe",
-          details: err.message,
-        });
+        return res.status(500).json({ error: "Erro ao consultar status do Stripe" });
       }
     });
   });
