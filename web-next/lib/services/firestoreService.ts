@@ -28,6 +28,7 @@ import { fetchEvaluations } from './evaluations';
 import type { OnlineEvaluation, PhysicalEvaluation, PhysicalTestEvaluation } from '@/lib/types/evaluation';
 import { isPremiumUserRecord } from './aiAccess';
 import { clearPersonalStudentsCache, getCachedPersonalStudents } from '../personalStudentsCache';
+import { hasDirectPersonalLink } from '../personalRosterLink';
 import { clearDashboardCache } from '../dashboardCache';
 import { forgetDocument, rememberDocument } from '../firestoreSnapshotCache';
 import { getAdminDirectoryRole } from '../adminDirectoryRole';
@@ -340,17 +341,15 @@ async function getCodigoPersonal(uid: string): Promise<string | null> {
   }
 }
 
-function hasDirectPersonalLink(data: DocumentData, uid: string) {
-  const reference = data.personalAccount;
-  return data.personalAccountId === uid ||
-    (typeof reference?.path === 'string' ? reference.path === `users/${uid}` : reference?.id === uid);
+function isLinkedStudent(data: DocumentData, uid: string) {
+  return hasDirectPersonalLink(data, uid) && getAdminDirectoryRole(data) === 'aluno';
 }
 
 export async function confirmLinkedStudent(personalId: string, studentId: string) {
   if (!personalId || !studentId || studentId.includes('/') || personalId === studentId) return null;
   const student = await getDocFromServer(doc(getFirebaseDb(), 'users', studentId));
   const data = student.data();
-  if (!data || student.metadata.hasPendingWrites || !hasDirectPersonalLink(data, personalId)) return null;
+  if (!data || student.metadata.hasPendingWrites || !isLinkedStudent(data, personalId)) return null;
   return { id: student.id, nome: data.display_name || data.displayName || 'Aluno' };
 }
 
@@ -384,7 +383,9 @@ async function getAlunosDoPersonal(uid: string, options?: {
     const usersRef = collection(db, 'users');
     const alunosMap = new Map((options?.linkedStudents ?? []).map((student) => [student.id, student]));
     const addAluno = (docSnap: { id: string; data: () => DocumentData }) => {
-      if (docSnap.id !== uid) alunosMap.set(docSnap.id, mapRosterStudent(docSnap, uid));
+      if (docSnap.id !== uid && isLinkedStudent(docSnap.data(), uid)) {
+        alunosMap.set(docSnap.id, mapRosterStudent(docSnap, uid));
+      }
     };
 
     const personalAccountRef = collection(db, 'users', uid, 'personalAccount');
@@ -541,11 +542,12 @@ async function listenToAlunosDoPersonal(
       { includeMetadataChanges: true },
       (snapshot) => {
         if (!active || getFirebaseAuth().currentUser?.uid !== uid || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-        const linkedIds = new Set(snapshot.docs.map((entry) => entry.id));
+        const confirmed = snapshot.docs.filter((entry) => entry.id !== uid && isLinkedStudent(entry.data(), uid));
+        const linkedIds = new Set(confirmed.map((entry) => entry.id));
         linkedStudents?.forEach((student) => {
           if (!linkedIds.has(student.id)) forgetDocument(uid, `users/${student.id}`);
         });
-        linkedStudents = snapshot.docs.filter((entry) => entry.id !== uid).map((entry) => {
+        linkedStudents = confirmed.map((entry) => {
           rememberDocument(uid, `users/${entry.id}`, { ...entry.data(), id: entry.id });
           return mapRosterStudent(entry, uid);
         });
@@ -1056,12 +1058,7 @@ async function removeStudentFromPersonal(personalId: string, studentId: string):
       ...rosterRefs.map((reference) => transaction.get(reference)),
     ]);
     const data = student.data();
-    const linkedId = data?.personalAccountId;
-    const reference = data?.personalAccount;
-    const matchesReference = reference?.path ? reference.path === personalRef.path
-      : !reference?.id || reference.id === personalId;
-    if (!personal.exists() || !data || !hasDirectPersonalLink(data, personalId) ||
-        (linkedId && linkedId !== personalId) || !matchesReference) {
+    if (!personal.exists() || !data || !isLinkedStudent(data, personalId)) {
       throw new Error('O vínculo deste aluno mudou. Atualize a ficha antes de tentar novamente.');
     }
 
