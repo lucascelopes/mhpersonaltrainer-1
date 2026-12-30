@@ -42,18 +42,18 @@ function webhook(stripe, db) {
   };
 }
 
-test('records a delayed invoice payment only after the signed settlement event', async () => {
+test('records a delayed invoice payment once, after the session, amount and currency match', async () => {
   const stripe = new Stripe('local-test-api-key');
   const payments = [];
   const events = [];
-  const payment = { Pago: false };
+  const payment = { Pago: false, valorDaCombranca: '120,50', stripe_session_id: 'cs_test_invoice' };
   const db = {
     doc(path) {
       assert.equal(path, 'users/test-student/pagamentos/test-invoice');
       return { path };
     },
     async runTransaction(write) {
-      await write({
+      return write({
         get: async () => ({ data: () => ({ ...payment }) }),
         update: (_ref, value) => {
           payments.push(value);
@@ -67,14 +67,21 @@ test('records a delayed invoice payment only after the signed settlement event',
     },
   };
   const send = webhook(stripe, db);
-  const sendEvent = (type, paymentStatus) => send(type, {
+  const sendEvent = (type, paymentStatus, checkout = {}) => send(type, {
     id: 'cs_test_invoice',
     mode: 'payment',
     payment_status: paymentStatus,
     metadata: { studentId: 'test-student', paymentId: 'test-invoice' },
+    amount_total: 12050,
+    currency: 'brl',
+    ...checkout,
   });
 
   await sendEvent('checkout.session.completed', 'unpaid');
+  await sendEvent('checkout.session.completed', 'no_payment_required', { amount_total: 0 });
+  await sendEvent('checkout.session.async_payment_succeeded', 'paid', { amount_total: 11950 });
+  await sendEvent('checkout.session.async_payment_succeeded', 'paid', { currency: 'usd' });
+  await sendEvent('checkout.session.async_payment_succeeded', 'paid', { id: 'cs_test_different' });
   assert.equal(payments.length, 0);
   await sendEvent('checkout.session.async_payment_succeeded', 'paid');
   await sendEvent('checkout.session.async_payment_succeeded', 'paid');
@@ -82,8 +89,10 @@ test('records a delayed invoice payment only after the signed settlement event',
   assert.equal(payments[0].Pago, true);
   assert.equal(payments[0].stripeSessionId, 'cs_test_invoice');
   assert.ok(payments[0].updatedAt.isEqual(FieldValue.serverTimestamp()));
-  assert.equal(events.length, 3);
-  assert.ok(events.every((event) => event.status === 'processed'));
+  assert.deepEqual(events.filter((event) => event.status === 'needs_review').map((event) => event.details), [
+    'invoice_amount_mismatch', 'invoice_amount_mismatch', 'invoice_session_mismatch',
+  ]);
+  assert.equal(events.filter((event) => event.status === 'processed').length, 4);
 });
 
 test('activates the web subscription after settlement and removes access after cancellation', async () => {

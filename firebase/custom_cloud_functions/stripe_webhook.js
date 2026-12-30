@@ -203,18 +203,31 @@ const updateNativeSubscription = async (subscription, source) => {
 
 const isCheckoutSettled = (status) => status === "paid" || status === "no_payment_required";
 
-const markInvoicePaymentAsPaid = async ({ studentId, paymentId, stripeStatus, sessionId, paymentIntentId }) => {
+const markInvoicePaymentAsPaid = async ({ studentId, paymentId, sessionId, paymentIntentId, amountTotal, currency }) => {
   if (!studentId || !paymentId || !sessionId) return;
   const ref = firestore.doc(`users/${studentId}/pagamentos/${paymentId}`);
-  await firestore.runTransaction(async (transaction) => {
+  return firestore.runTransaction(async (transaction) => {
     const payment = (await transaction.get(ref)).data();
-    if (!payment || (payment.stripeSessionId === sessionId &&
-        (payment.Pago === true || payment.pago === true) &&
-        isCheckoutSettled(payment.stripeStatus))) return;
+    if (!payment) return "invoice_missing";
+
+    const recordedSession = payment.stripeSessionId || payment.stripe_session_id;
+    if (recordedSession && recordedSession !== sessionId) return "invoice_session_mismatch";
+    if (payment.Pago === true || payment.pago === true) {
+      if (recordedSession === sessionId) return;
+      return "invoice_already_paid";
+    }
+
+    const value = payment.valorDaCombranca;
+    const price = typeof value === "string" ? Number(value.trim().replace(",", ".")) : value;
+    if (typeof price !== "number") return "invoice_amount_mismatch";
+    const expectedCents = Math.round(price * 100);
+    if (currency !== "brl" || !Number.isSafeInteger(expectedCents) || expectedCents <= 0 ||
+        amountTotal !== expectedCents) return "invoice_amount_mismatch";
+
     transaction.update(ref, {
       Pago: true,
       pago: true,
-      stripeStatus,
+      stripeStatus: "paid",
       stripeSessionId: sessionId,
       stripePaymentIntentId: paymentIntentId || null,
       updatedAt: FieldValue.serverTimestamp(),
@@ -228,16 +241,16 @@ const handleCheckoutSessionCompleted = async (session, source) => {
   const settled = isCheckoutSettled(session?.payment_status);
 
   if (mode === "payment") {
-    if (!settled) return;
+    if (session.payment_status !== "paid") return;
     const metadata = session?.metadata || {};
-    await markInvoicePaymentAsPaid({
+    return markInvoicePaymentAsPaid({
       studentId: metadata.studentId,
       paymentId: metadata.paymentId,
-      stripeStatus: session.payment_status,
       sessionId: session?.id,
       paymentIntentId: session?.payment_intent || null,
+      amountTotal: session.amount_total,
+      currency: session.currency,
     });
-    return;
   }
 
   if (mode !== "subscription") return;
@@ -367,10 +380,11 @@ exports.stripeWebhook = functions
     }
 
     try {
+      let invoiceReview;
       switch (event.type) {
         case "checkout.session.completed":
         case "checkout.session.async_payment_succeeded":
-          await handleCheckoutSessionCompleted(event.data.object, event.type);
+          invoiceReview = await handleCheckoutSessionCompleted(event.data.object, event.type);
           break;
         case "customer.subscription.created":
         case "customer.subscription.updated":
@@ -390,7 +404,7 @@ exports.stripeWebhook = functions
           break;
       }
 
-      await storeWebhookAudit(event, "processed", null);
+      await storeWebhookAudit(event, invoiceReview ? "needs_review" : "processed", invoiceReview);
       return res.status(200).json({ received: true });
     } catch (err) {
       console.error("Erro ao processar webhook Stripe:", event.type, err);
