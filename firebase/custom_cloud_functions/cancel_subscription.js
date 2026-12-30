@@ -7,6 +7,7 @@ const stripe = createBillingClient();
 
 exports.cancelSubscription = functions
   .region("southamerica-east1")
+  .runWith({ secrets: ["MH_STRIPE_BILLING_KEY"] })
   .https.onRequest((req, res) => {
     cors(req, res, async () => {
       if (req.method !== "POST") {

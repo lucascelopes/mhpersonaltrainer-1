@@ -12,6 +12,7 @@ if (!getApps().length) {
 const firestore = getFirestore();
 
 const stripeWebhookSecret =
+  process.env.MH_STRIPE_WEBHOOK_SIGNING_SECRET ||
   process.env.STRIPE_WEBHOOK_SECRET ||
   getConfigValue(["stripe", "webhook_secret"], "") ||
   "";
@@ -22,6 +23,7 @@ const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing", "past_due"])
 
 const PRICE_PLAN_MAP = {
   price_1RjKmIP3w93hGHYvwnQ25m13: "Mensal",
+  price_1RQ5T8P3w93hGHYv4fn9DkQQ: "Mensal",
   price_1RQ5T8P3w93hGHYvCfnTTdnp: "Bimestral",
   price_1RQ5T8P3w93hGHYve8VegKff: "Semestral",
   price_1RQ5T8P3w93hGHYvld6PCdaY: "Anual",
@@ -308,6 +310,7 @@ const handleConnectedAccountEvent = async (event, source) => {
 
 exports.stripeWebhook = functions
   .region("southamerica-east1")
+  .runWith({ secrets: ["MH_STRIPE_BILLING_KEY", "MH_STRIPE_WEBHOOK_SIGNING_SECRET"] })
   .https.onRequest(async (req, res) => {
     if (req.method !== "POST") {
       return res.status(405).send("Method not allowed");

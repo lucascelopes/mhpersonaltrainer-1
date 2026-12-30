@@ -9,7 +9,7 @@ const signingSecret = 'local-test-webhook-secret';
 
 function webhook(stripe, db) {
   const dependencies = {
-    'firebase-functions/v1': { region: () => ({ https: { onRequest: (handler) => handler } }) },
+    'firebase-functions/v1': { region: () => ({ runWith: () => ({ https: { onRequest: (handler) => handler } }) }) },
     'firebase-admin/app': { getApps: () => [{}] },
     'firebase-admin/firestore': { FieldValue, getFirestore: () => db },
     './runtime_config': { getConfigValue: () => '' },

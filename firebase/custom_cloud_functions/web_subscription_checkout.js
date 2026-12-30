@@ -7,11 +7,11 @@ const { classifyPersonalProfile } = require("./profile_role");
 const SOURCE = "mh_web_subscription";
 const RETURN_URL = "https://mhpersonaltrainer.com.br/profile/subscription";
 const CATALOG = new Map([
-  ["mensal", ["STRIPE_PRICE_ID_MENSAL", 3000, 1]],
-  ["bimestral", ["STRIPE_PRICE_ID_BIMESTRAL", 5400, 2]],
-  ["semestral", ["STRIPE_PRICE_ID_SEMESTRAL", 15000, 6]],
-  ["anual", ["STRIPE_PRICE_ID_ANUAL", 30000, 12]],
-  ["aluno-mensal", ["STRIPE_PRICE_ID_ALUNO_MENSAL", 2499, 1]],
+  ["mensal", ["STRIPE_PRICE_ID_MENSAL", 3000, 1, "price_1RQ5T8P3w93hGHYv4fn9DkQQ"]],
+  ["bimestral", ["STRIPE_PRICE_ID_BIMESTRAL", 5400, 2, "price_1RQ5T8P3w93hGHYvCfnTTdnp"]],
+  ["semestral", ["STRIPE_PRICE_ID_SEMESTRAL", 15000, 6, "price_1RQ5T8P3w93hGHYve8VegKff"]],
+  ["anual", ["STRIPE_PRICE_ID_ANUAL", 30000, 12, "price_1RQ5T8P3w93hGHYvld6PCdaY"]],
+  ["aluno-mensal", ["STRIPE_PRICE_ID_ALUNO_MENSAL", 2499, 1, "price_1UsLxLP3w93hGHYvVpBxtdTh"]],
 ]);
 const CLOSED_STATUSES = new Set(["canceled", "incomplete_expired"]);
 const enabled = (value) => value === true || value === "true" || value === 1;
@@ -86,8 +86,9 @@ async function checkout(data, context) {
   if (enabled(profile.assinatura)) {
     throw failure("failed-precondition", "Sua conta já tem uma assinatura. Veja Sua assinatura.");
   }
-  const [configKey, amount, months] = CATALOG.get(plan);
-  const priceId = process.env[configKey]?.trim();
+  const [configKey, amount, months, productionPriceId] = CATALOG.get(plan);
+  const isProduction = process.env.GCLOUD_PROJECT === "profissions-2746d" && process.env.FUNCTIONS_EMULATOR !== "true";
+  const priceId = process.env[configKey]?.trim() || (isProduction ? productionPriceId : undefined);
   const stripe = createBillingClient();
   if (!stripe || !priceId) throw failure("unavailable", "Pagamento indisponível para este plano.");
   const price = await stripe.prices.retrieve(priceId);
@@ -152,6 +153,7 @@ async function checkout(data, context) {
 
 exports.createWebSubscriptionCheckout = functions
   .region("southamerica-east1")
+  .runWith({ secrets: ["MH_STRIPE_BILLING_KEY"] })
   .https.onCall(async (data, context) => {
     try {
       return await checkout(data, context);

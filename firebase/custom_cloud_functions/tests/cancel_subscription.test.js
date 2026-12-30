@@ -44,7 +44,7 @@ function billingFixture() {
 
   const filename = require.resolve('../cancel_subscription.js');
   const dependencies = {
-    'firebase-functions/v1': { region: () => ({ https: { onRequest: (handler) => handler } }) },
+    'firebase-functions/v1': { region: () => ({ runWith: () => ({ https: { onRequest: (handler) => handler } }) }) },
     cors: () => (_request, _response, next) => next(),
     'firebase-admin': admin,
     './billing_client': { createBillingClient: () => stripe },

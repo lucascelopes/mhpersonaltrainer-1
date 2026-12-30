@@ -2,7 +2,8 @@ const Stripe = require("stripe");
 const { getConfigValue } = require("./runtime_config");
 
 function createBillingClient() {
-  const key = process.env.STRIPE_SECRET_KEY || process.env.STRIPE_LIVE_SECRET_KEY ||
+  const key = process.env.MH_STRIPE_BILLING_KEY || process.env.STRIPE_SECRET_KEY ||
+    process.env.STRIPE_LIVE_SECRET_KEY ||
     getConfigValue(["stripe", "secret"], "");
   if (!key) return null;
 
