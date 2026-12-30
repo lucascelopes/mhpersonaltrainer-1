@@ -27,7 +27,8 @@
 
 @media (max-width: 900px) {
   .keyboardOpen :global(.personal-bottom-nav),
-  .keyboardOpen :global(.chat-fab) {
+  .keyboardOpen :global(.chat-fab),
+  .workoutComposer :global(.chat-widget) {
     visibility: hidden;
   }
 }

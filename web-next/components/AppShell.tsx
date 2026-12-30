@@ -33,6 +33,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const isStudent = role === 'aluno';
   const isPersonal = role === 'personal' || role === 'professor';
   const isAdmin = role === 'admin';
+  const isWorkoutComposer = pathname === '/workout/create';
   const personalName = user?.displayName?.trim() || 'MH Personal';
   const personalInitials = personalName.split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join('').toUpperCase();
   const personalPage = isPersonal ? getPersonalNavigation(pathname).title : '';
@@ -100,7 +101,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className={clsx('app-shell', { 'app-shell-personal': isPersonal, 'app-shell-academy': role === 'academy', 'app-shell-admin': isAdmin }, keyboardOpen && styles.keyboardOpen)}>
+    <div className={clsx('app-shell', { 'app-shell-personal': isPersonal, 'app-shell-academy': role === 'academy', 'app-shell-admin': isAdmin }, keyboardOpen && styles.keyboardOpen, isWorkoutComposer && styles.workoutComposer)}>
       {skipLink}
       <AppSidebar personalMenuRef={isPersonal ? personalMenuRef : undefined} />
       {isPersonal ? (

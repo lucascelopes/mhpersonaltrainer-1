@@ -50,10 +50,15 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [ready, setReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
   const [socialError, setSocialError] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setReady(true);
+  }, []);
 
   useEffect(() => {
     if (internalAuthRedirect(redirectParam, '')) return;
@@ -200,7 +205,7 @@ export default function LoginPage() {
               Esqueci a senha
             </Link>
             {error && <p className="auth-error" role="alert">{error}</p>}
-            <button type="submit" className="auth-submit" disabled={loading || socialLoading !== null}>
+            <button type="submit" className="auth-submit" disabled={!ready || loading || socialLoading !== null}>
               {loading ? 'Entrando...' : 'Entrar'}
               <ArrowRight className={styles.mobileButtonIcon} aria-hidden="true" />
             </button>
