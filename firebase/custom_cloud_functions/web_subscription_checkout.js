@@ -28,7 +28,7 @@ function allowedPlan(profile, plan, token) {
   return isProfessional ? plan !== "aluno-mensal" : plan === "aluno-mensal";
 }
 
-async function findBillingCustomer(stripe, profile, identity) {
+async function findBillingCustomer(stripe, profile, identity, nativeAttemptId) {
   const email = identity.email.trim().toLowerCase();
   const profileCustomer = profile.stripeCustomerId || profile.customer || profile.customerId;
   const subscriptionId = profile.subscribeId || profile.subscriptionId;
@@ -55,11 +55,28 @@ async function findBillingCustomer(stripe, profile, identity) {
   }
   const subscriptions = stripe.subscriptions.list({ customer: customer.id, status: "all", limit: 25 });
   for await (const subscription of subscriptions) {
+    if (nativeAttemptId && subscription.status === "incomplete" &&
+        subscription.metadata?.source === "mh_native_subscription" &&
+        subscription.metadata?.attemptId === nativeAttemptId) continue;
     if (!CLOSED_STATUSES.has(subscription.status)) {
       throw failure("failed-precondition", "Você já tem uma assinatura ou pagamento em andamento. Veja Sua assinatura.");
     }
   }
   return customer.id;
+}
+
+async function validatedPriceId(stripe, plan) {
+  const [configKey, amount, months, productionPriceId] = CATALOG.get(plan);
+  const isProduction = process.env.GCLOUD_PROJECT === "profissions-2746d" && process.env.FUNCTIONS_EMULATOR !== "true";
+  const priceId = process.env[configKey]?.trim() || (isProduction ? productionPriceId : undefined);
+  if (!priceId) throw failure("unavailable", "Pagamento indisponível para este plano.");
+  const price = await stripe.prices.retrieve(priceId);
+  const recurringMonths = price.recurring?.interval_count * ({ month: 1, year: 12 }[price.recurring?.interval] || 0);
+  if (!price.active || price.currency !== "brl" || price.unit_amount !== amount || recurringMonths !== months ||
+      price.recurring?.usage_type !== "licensed") {
+    throw failure("unavailable", "Pagamento indisponível para este plano.");
+  }
+  return priceId;
 }
 
 async function checkout(data, context) {
@@ -86,17 +103,9 @@ async function checkout(data, context) {
   if (enabled(profile.assinatura)) {
     throw failure("failed-precondition", "Sua conta já tem uma assinatura. Veja Sua assinatura.");
   }
-  const [configKey, amount, months, productionPriceId] = CATALOG.get(plan);
-  const isProduction = process.env.GCLOUD_PROJECT === "profissions-2746d" && process.env.FUNCTIONS_EMULATOR !== "true";
-  const priceId = process.env[configKey]?.trim() || (isProduction ? productionPriceId : undefined);
   const stripe = createBillingClient();
-  if (!stripe || !priceId) throw failure("unavailable", "Pagamento indisponível para este plano.");
-  const price = await stripe.prices.retrieve(priceId);
-  const recurringMonths = price.recurring?.interval_count * ({ month: 1, year: 12 }[price.recurring?.interval] || 0);
-  if (!price.active || price.currency !== "brl" || price.unit_amount !== amount || recurringMonths !== months ||
-      price.recurring?.usage_type !== "licensed") {
-    throw failure("unavailable", "Pagamento indisponível para este plano.");
-  }
+  if (!stripe) throw failure("unavailable", "Pagamento indisponível.");
+  const priceId = await validatedPriceId(stripe, plan);
 
   const customer = await findBillingCustomer(stripe, profile, identity);
   const now = Math.floor(Date.now() / 1000);
@@ -115,7 +124,7 @@ async function checkout(data, context) {
     }
     const previous = currentAttempt.data();
     if (previous?.expiresAt > now) {
-      if (previous.plan !== plan || previous.priceId !== priceId || previous.customer !== customer) {
+      if (previous.channel === "native" || previous.plan !== plan || previous.priceId !== priceId || previous.customer !== customer) {
         throw failure("failed-precondition", "Já existe um checkout em andamento. Retome o plano anterior ou aguarde sua expiração.");
       }
       return previous;
@@ -165,3 +174,5 @@ exports.createWebSubscriptionCheckout = functions
   });
 
 exports.WEB_SUBSCRIPTION_SOURCE = SOURCE;
+
+exports.billingCheckout = { CATALOG, allowedPlan, enabled, findBillingCustomer, validatedPriceId };

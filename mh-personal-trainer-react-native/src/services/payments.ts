@@ -1,8 +1,8 @@
+import { getFirebaseApp, getFirebaseAuth } from './firebase';
+
 const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || '';
-const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '';
+const STRIPE_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || '';
 const STRIPE_FUNCTIONS_BASE_URL = process.env.EXPO_PUBLIC_STRIPE_FUNCTIONS_URL || '';
-const STRIPE_SUBSCRIPTION_ENDPOINT =
-  process.env.EXPO_PUBLIC_STRIPE_SUBSCRIPTION_ENDPOINT || 'createInscricao';
 const STRIPE_CONNECT_STATUS_ENDPOINT =
   process.env.EXPO_PUBLIC_STRIPE_CONNECT_STATUS_ENDPOINT || 'stripeConnectStatus';
 const STRIPE_CONNECT_ONBOARDING_ENDPOINT =
@@ -35,13 +35,13 @@ const WEB_APP_BASE_URL =
 const WEB_STRIPE_PAYMENT_LAUNCHER_PATH =
   process.env.EXPO_PUBLIC_WEB_PAYMENT_LAUNCHER_PATH || '/stripe/mobile-checkout';
 const STRIPE_PRICE_ID_MENSAL =
-  process.env.EXPO_PUBLIC_STRIPE_PRICE_ID_MENSAL || 'price_1R5Bvz00hfXDRSJ7GQVCLUO2';
+  process.env.EXPO_PUBLIC_STRIPE_PRICE_ID_MENSAL || 'price_1RQ5T8P3w93hGHYv4fn9DkQQ';
 const STRIPE_PRICE_ID_BIMESTRAL =
-  process.env.EXPO_PUBLIC_STRIPE_PRICE_ID_BIMESTRAL || 'price_1R5Bvz00hfXDRSJ7fe8G4TtZ';
+  process.env.EXPO_PUBLIC_STRIPE_PRICE_ID_BIMESTRAL || 'price_1RQ5T8P3w93hGHYvCfnTTdnp';
 const STRIPE_PRICE_ID_SEMESTRAL =
-  process.env.EXPO_PUBLIC_STRIPE_PRICE_ID_SEMESTRAL || 'price_1R5Bvz00hfXDRSJ7SqLAi5oG';
+  process.env.EXPO_PUBLIC_STRIPE_PRICE_ID_SEMESTRAL || 'price_1RQ5T8P3w93hGHYve8VegKff';
 const STRIPE_PRICE_ID_ANUAL =
-  process.env.EXPO_PUBLIC_STRIPE_PRICE_ID_ANUAL || 'price_1R5Bvz00hfXDRSJ7rgHUdZNm';
+  process.env.EXPO_PUBLIC_STRIPE_PRICE_ID_ANUAL || 'price_1RQ5T8P3w93hGHYvld6PCdaY';
 
 type StripeCheckoutRedirectSource = 'subscription' | 'payment';
 
@@ -180,30 +180,6 @@ export function buildStripeWebCheckoutLauncherUrl(
   return url.toString();
 }
 
-function buildSubscriptionPayload(
-  userId: string,
-  email: string,
-  name: string,
-  priceId: string,
-  planId?: string
-) {
-  const normalizedPlanId = String(planId || '').trim();
-  const normalizedPriceId = String(priceId || '').trim();
-  const sharedPayload = {
-    userId,
-    email,
-    name,
-    ...(normalizedPriceId ? { priceId: normalizedPriceId, price_id: normalizedPriceId } : {}),
-    ...(normalizedPlanId ? { planId: normalizedPlanId, plan_id: normalizedPlanId } : {}),
-    stripeMode: STRIPE_MODE,
-    stripe_mode: STRIPE_MODE,
-  };
-  const useAlunoPayload = STRIPE_SUBSCRIPTION_ENDPOINT.toLowerCase().includes('aluno');
-  if (useAlunoPayload) {
-    return { ...sharedPayload, nome: name };
-  }
-  return sharedPayload;
-}
 
 function buildStripeModePayload<T extends Record<string, any>>(payload: T): T & {
   stripeMode: 'test' | 'live' | undefined;
@@ -455,68 +431,32 @@ export async function createPaymentIntent(
 }
 
 export async function createSubscription(
-  userId: string,
-  email: string,
-  name: string,
-  priceId: string,
-  planId?: string
+  planId: string,
 ): Promise<{ data: SubscriptionResult | null; error: string | null }> {
   try {
-    const identity = normalizeSubscriptionIdentity(email, name);
-    const planInput = normalizeSubscriptionPlanInput(priceId, planId);
-    if (!identity.email) {
-      return {
-        data: null,
-        error: 'Complete seu perfil com um email valido antes de assinar.',
-      };
+    const token = await getFirebaseAuth().currentUser?.getIdToken();
+    if (!token) throw new Error('Entre novamente na conta para assinar.');
+    if (!STRIPE_MODE || !STRIPE_PUBLISHABLE_KEY.startsWith('pk_' + STRIPE_MODE + '_')) {
+      throw new Error('O ambiente de pagamento desta versão do app está incorreto.');
     }
-    if (!planInput.priceId && !planInput.planId) {
-      return {
-        data: null,
-        error: 'O plano selecionado ainda nao esta configurado para assinatura.',
-      };
-    }
-    if (!STRIPE_FUNCTIONS_BASE_URL && !API_BASE_URL) {
-      throw new Error('API URL not configured');
-    }
-    if (!STRIPE_FUNCTIONS_BASE_URL && API_BASE_URL.includes('api.stripe.com')) {
-      throw new Error('Stripe functions URL not configured');
-    }
-    const subscriptionUrl = STRIPE_FUNCTIONS_BASE_URL
-      ? buildStripeFunctionUrl(STRIPE_SUBSCRIPTION_ENDPOINT)
-      : `${API_BASE_URL}/api/payments/create-subscription`;
-    const payload = STRIPE_FUNCTIONS_BASE_URL
-      ? buildSubscriptionPayload(
-          userId,
-          identity.email,
-          identity.name,
-          planInput.priceId,
-          planInput.planId
-        )
-      : buildStripeModePayload({
-          userId,
-          email: identity.email,
-          name: identity.name,
-          ...(planInput.priceId ? { priceId: planInput.priceId } : {}),
-          ...(planInput.planId ? { planId: planInput.planId } : {}),
-        });
-    const response = await fetch(subscriptionUrl, {
+    const projectId = getFirebaseApp().options.projectId;
+    if (!projectId || !/^[a-z0-9-]+$/.test(projectId)) throw new Error('Pagamento indisponível.');
+    const endpoint = 'https://southamerica-east1-' + projectId + '.cloudfunctions.net/createNativeSubscription';
+    const response = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ planId, stripeMode: STRIPE_MODE }),
     });
-
     if (!response.ok) {
-      throw new Error(await getHttpErrorMessage(response, 'Failed to create subscription'));
+      throw new Error(await getHttpErrorMessage(response, 'Não foi possível preparar o pagamento'));
     }
-
     const data = await response.json();
-    if (data?.error) {
-      return { data: null, error: extractErrorMessageFromPayload(data, 'Failed to create subscription') };
+    if (!data?.clientSecret || data.stripeMode !== STRIPE_MODE) {
+      throw new Error('O ambiente do pagamento não corresponde ao app.');
     }
     return { data, error: null };
-  } catch (error: any) {
-    return { data: null, error: error.message };
+  } catch (error) {
+    return { data: null, error: error instanceof Error ? error.message : 'Pagamento indisponível.' };
   }
 }
 
@@ -1011,4 +951,19 @@ export function formatCurrency(value: number, currency: string = 'BRL'): string 
     currency,
   }).format(value);
 }
-import { getFirebaseAuth } from './firebase';
+
+export const alunoPremiumPlan: (typeof subscriptionPlans)[number] = {
+  id: 'aluno-mensal',
+  name: 'Assistente Premium',
+  price: 24.99,
+  interval: '/mês',
+  priceId: process.env.EXPO_PUBLIC_STRIPE_PRICE_ID_ALUNO_MENSAL || 'price_1UsLxLP3w93hGHYvVpBxtdTh',
+  paymentLink: process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_ALUNO_MENSAL || '',
+  highlight: true,
+  features: [
+    'Assistente IA premium sem personal',
+    'Treinos, ajustes e dúvidas com IA',
+    'Acesso completo aos recursos de IA do app',
+    'Cancelamento quando quiser',
+  ],
+};

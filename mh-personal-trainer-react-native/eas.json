@@ -5,6 +5,7 @@
   },
   "build": {
     "preview": {
+      "environment": "preview",
       "android": {
         "buildType": "apk"
       },
@@ -19,11 +20,11 @@
         "EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_test_51R56vnP3w93hGHYvnyzlTzxRB9SLq3hIyBxLbZ642X7n4K0WTNQPNyS1Y1KPuq7MX3WSxz8MFeyjW6puFd0Ew9aX00XAFFYZMD",
         "EXPO_PUBLIC_API_URL": "https://api.stripe.com",
         "EXPO_PUBLIC_STRIPE_FUNCTIONS_URL": "https://southamerica-east1-profissions-2746d.cloudfunctions.net",
-        "EXPO_PUBLIC_STRIPE_SUBSCRIPTION_ENDPOINT": "createInscricao",
         "EXPO_PUBLIC_STRIPE_SETUP_INTENT_ENDPOINT": "createSetupIntent"
       }
     },
     "production": {
+      "environment": "production",
       "android": {
         "buildType": "app-bundle"
       },
@@ -35,10 +36,9 @@
         "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "733790875876",
         "EXPO_PUBLIC_FIREBASE_APP_ID": "1:733790875876:web:57d4a8a1271e8bfec53cf1",
         "EXPO_PUBLIC_FIREBASE_MEASUREMENT_ID": "G-TX29X2CZTT",
-        "EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_test_51R56vnP3w93hGHYvnyzlTzxRB9SLq3hIyBxLbZ642X7n4K0WTNQPNyS1Y1KPuq7MX3WSxz8MFeyjW6puFd0Ew9aX00XAFFYZMD",
+        "EXPO_PUBLIC_STRIPE_MODE": "live",
         "EXPO_PUBLIC_API_URL": "https://api.stripe.com",
         "EXPO_PUBLIC_STRIPE_FUNCTIONS_URL": "https://southamerica-east1-profissions-2746d.cloudfunctions.net",
-        "EXPO_PUBLIC_STRIPE_SUBSCRIPTION_ENDPOINT": "createInscricao",
         "EXPO_PUBLIC_STRIPE_SETUP_INTENT_ENDPOINT": "createSetupIntent"
       }
     }

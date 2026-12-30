@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "scripts": {
+    "eas-build-pre-install": "node ./scripts/verify-native-stripe-config.cjs",
     "start": "node ./scripts/expo-start.js",
     "android": "expo run:android",
     "ios": "expo run:ios",

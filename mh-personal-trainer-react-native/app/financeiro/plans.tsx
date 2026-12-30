@@ -12,6 +12,7 @@ import {
   formatCurrency,
   getSubscriptionStatus,
   subscriptionPlans,
+  alunoPremiumPlan,
 } from '../../src/services/payments';
 import {
   isTerminalSubscriptionStatus,
@@ -33,23 +34,24 @@ const descriptions: Record<string, string> = {
   anual: 'Pagamento anual',
 };
 
-const localPlans = subscriptionPlans.map((plan) => ({
+const withLabels = (plan: (typeof subscriptionPlans)[number]) => ({
   ...plan,
   intervalLabel: intervalLabels[plan.id] || plan.interval,
   description: descriptions[plan.id] || `Pagamento recorrente ${plan.name.toLowerCase()}`,
-}));
+});
+
+const personalPlans = subscriptionPlans.map(withLabels);
+const studentPlans = [withLabels(alunoPremiumPlan)];
 
 export default function PlanoAssinaturaScreen() {
   const { colors, spacing, borderRadius, typography, isDark } = useTheme();
-  const { user } = useAuthStore();
+  const { user, role } = useAuthStore();
+  const localPlans = role === 'personal' || role === 'professor' ? personalPlans : studentPlans;
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
   const pageGradient = getCleanPalette(isDark).surfaceGradient;
   const userRecord = (user || {}) as Record<string, any>;
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null);
   const [subscriptionStatus, setSubscriptionStatus] = useState<any | null>(null);
-  const apiBaseUrl = process.env.EXPO_PUBLIC_API_URL || '';
-  const stripeFunctionsUrl = process.env.EXPO_PUBLIC_STRIPE_FUNCTIONS_URL || '';
-  const hasStripeEndpoint = !!stripeFunctionsUrl || !!apiBaseUrl;
   const subscriptionStatusValue =
     subscriptionStatus?.status || subscriptionStatus?.subscriptionStatus || userRecord.stripeSubscriptionStatus || '';
   const currentPlan = resolveSubscribedPlan(localPlans, [
@@ -110,6 +112,7 @@ export default function PlanoAssinaturaScreen() {
     if (!currentPlan || currentPlan.id !== plan.id) return false;
     if (!hasSubscriptionEvidence) return false;
     if (!subscriptionStatusValue) return true;
+    if (String(subscriptionStatusValue).toLowerCase() === 'incomplete') return false;
     return !isTerminalSubscriptionStatus(subscriptionStatusValue);
   };
 
@@ -129,10 +132,6 @@ export default function PlanoAssinaturaScreen() {
       showAlreadySubscribedAlert(plan);
       return;
     }
-    if (!plan.priceId) {
-      showAlert('Plano indisponível', 'O `priceId` deste plano ainda não foi configurado.');
-      return;
-    }
     if (Platform.OS === 'web') {
       if (await openExternalUrl(plan.paymentLink, true)) {
         return;
@@ -140,23 +139,9 @@ export default function PlanoAssinaturaScreen() {
       showAlert('Stripe', 'Pagamento via Stripe nao esta disponivel no web. Use o app mobile.');
       return;
     }
-    if (!hasStripeEndpoint) {
-      showAlert(
-        'Stripe nao configurado',
-        'Defina EXPO_PUBLIC_STRIPE_FUNCTIONS_URL (ou EXPO_PUBLIC_API_URL com /api/payments) no arquivo .env para ativar as assinaturas.'
-      );
-      return;
-    }
-
     setLoadingPlan(plan.id);
     try {
-      const result = await createSubscription(
-        user.uid,
-        user.email,
-        user.displayName,
-        plan.priceId,
-        plan.id
-      );
+      const result = await createSubscription(plan.id);
 
       if (result.error) {
         throw new Error(result.error);
@@ -191,8 +176,8 @@ export default function PlanoAssinaturaScreen() {
 
       await loadSubscriptionStatus();
       showAlert(
-        'Pagamento confirmado',
-        'Sua assinatura foi processada. Se o status ainda nao mudar, atualize a tela em alguns segundos.'
+        'Pagamento enviado',
+        'A assinatura será ativada quando o Stripe confirmar o pagamento.'
       );
     } catch (error: any) {
       showAlert('Erro', error.message || 'Não foi possível criar a assinatura.');

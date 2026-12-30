@@ -48,7 +48,7 @@ const getWebAccessAllowed = (width: number) => {
 export default function RootLayout() {
   const { colorScheme, language } = useAppStore();
   const { setUser, setLoading } = useAuthStore();
-  const stripePublishableKey = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY || '';
+  const stripePublishableKey = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || '';
   const webLandingUrl = (process.env.EXPO_PUBLIC_WEB_LANDING_URL || '').trim();
   const { width } = useWindowDimensions();
   const colors = getThemeColors(colorScheme);

@@ -1,10 +1,21 @@
 const Stripe = require("stripe");
 const { getConfigValue } = require("./runtime_config");
 
-function createBillingClient() {
-  const key = process.env.MH_STRIPE_BILLING_KEY || process.env.STRIPE_SECRET_KEY ||
+function billingKey() {
+  return process.env.MH_STRIPE_BILLING_KEY || process.env.STRIPE_SECRET_KEY ||
     process.env.STRIPE_LIVE_SECRET_KEY ||
     getConfigValue(["stripe", "secret"], "");
+}
+
+function billingMode() {
+  const key = billingKey();
+  if (/^[rs]k_live_/.test(key)) return "live";
+  if (/^(?:[rs]k|rkcs)_test_/.test(key)) return "test";
+  return null;
+}
+
+function createBillingClient() {
+  const key = billingKey();
   if (!key) return null;
 
   const options = { apiVersion: "2022-11-15", timeout: 15000 };
@@ -16,4 +27,4 @@ function createBillingClient() {
   return new Stripe(key, options);
 }
 
-module.exports = { createBillingClient };
+module.exports = { createBillingClient, billingMode };

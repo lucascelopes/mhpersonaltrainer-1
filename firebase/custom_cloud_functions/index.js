@@ -5,6 +5,7 @@ if (getApps().length === 0) {
 
 const createInscricao = require("./create_inscricao.js");
 exports.createInscricao = createInscricao.createInscricao;
+exports.createNativeSubscription = require("./create_native_subscription").createNativeSubscription;
 
 const createSetupIntent = require("./create_setup_intent.js");
 exports.createSetupIntent = createSetupIntent.createSetupIntent;

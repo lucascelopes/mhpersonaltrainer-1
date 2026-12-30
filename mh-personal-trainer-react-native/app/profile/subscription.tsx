@@ -12,6 +12,7 @@ import { useAuth } from '../../src/hooks/useAuth';
 import { useTheme } from '../../src/hooks/useTheme';
 import {
   subscriptionPlans,
+  alunoPremiumPlan,
   formatCurrency,
   createSubscription,
   cancelSubscription,
@@ -85,32 +86,7 @@ export default function SubscriptionScreen() {
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [subscriptionStatus, setSubscriptionStatus] = useState<any | null>(null);
   const [subscriptionLoading, setSubscriptionLoading] = useState(false);
-  const apiBaseUrl = process.env.EXPO_PUBLIC_API_URL || '';
-  const stripeFunctionsUrl = process.env.EXPO_PUBLIC_STRIPE_FUNCTIONS_URL || '';
-  const hasStripeEndpoint = !!stripeFunctionsUrl || !!apiBaseUrl;
   const isPersonal = role === 'personal' || role === 'professor';
-  const defaultPlan = subscriptionPlans[0];
-  const alunoPremiumPlan: (typeof subscriptionPlans)[number] = {
-    id: 'aluno-mensal',
-    name: 'Assistente Premium',
-    price: 24.99,
-    interval: '/mês',
-    priceId:
-      process.env.EXPO_PUBLIC_STRIPE_PRICE_ID_ALUNO_MENSAL ||
-      defaultPlan?.priceId ||
-      '',
-    paymentLink:
-      process.env.EXPO_PUBLIC_STRIPE_PAYMENT_LINK_ALUNO_MENSAL ||
-      defaultPlan?.paymentLink ||
-      '',
-    highlight: true,
-    features: [
-      'Assistente IA premium sem personal',
-      'Treinos, ajustes e dúvidas com IA',
-      'Acesso completo aos recursos de IA do app',
-      'Cancelamento quando quiser',
-    ],
-  };
   const availablePlans = isPersonal ? subscriptionPlans : [alunoPremiumPlan];
   const highlightPlan = availablePlans.find((plan) => plan.highlight) || availablePlans[0];
   const freeCreditsPerDay = isPersonal ? aiAccess.dailyLimit || 8 : 8;
@@ -219,14 +195,12 @@ export default function SubscriptionScreen() {
     const fallbackName = resolveCheckoutEmail().split('@')[0] || '';
     return String(user?.displayName || fallbackName).trim();
   };
-  const resolvePlanPriceId = (plan: (typeof availablePlans)[number]) =>
-    String(plan.priceId || (plan.id === 'aluno-mensal' ? defaultPlan?.priceId || '' : '')).trim();
-
   const shouldPreventCheckoutForPlan = (plan: (typeof availablePlans)[number]) => {
     if (!currentPlan || currentPlan.id !== plan.id) return false;
     if (!hasSubscriptionEvidence) return false;
     const normalizedStatus = subscriptionStatusValue || user?.stripeSubscriptionStatus;
     if (!normalizedStatus) return true;
+    if (String(normalizedStatus).toLowerCase() === 'incomplete') return false;
     return !isTerminalSubscriptionStatus(normalizedStatus);
   };
 
@@ -235,10 +209,7 @@ export default function SubscriptionScreen() {
       subscriptionStatusValue || user?.stripeSubscriptionStatus || ''
     ).toLowerCase();
     const statusLabel = formatStatusLabel(normalizedStatus || 'active');
-    const description =
-      normalizedStatus === 'incomplete'
-        ? `Você já iniciou o plano ${plan.name}. Atualize a assinatura antes de tentar pagar novamente.`
-        : `Você já possui o plano ${plan.name}${statusLabel !== '-' ? ` (${statusLabel})` : ''}.`;
+    const description = `Você já possui o plano ${plan.name}${statusLabel !== '-' ? ` (${statusLabel})` : ''}.`;
 
     showAlert('Plano já assinado', `${description} Não é preciso abrir outro checkout agora.`);
   };
@@ -247,17 +218,12 @@ export default function SubscriptionScreen() {
     if (!user) return;
     const checkoutEmail = resolveCheckoutEmail();
     const checkoutName = resolveCheckoutName();
-    const resolvedPriceId = resolvePlanPriceId(plan);
     if (!user.uid || !checkoutEmail || !checkoutName) {
       showAlert('Atenção', 'Complete seu perfil com email e nome antes de assinar.');
       return;
     }
     if (shouldPreventCheckoutForPlan(plan)) {
       showAlreadySubscribedAlert(plan);
-      return;
-    }
-    if (!resolvedPriceId && !plan.id) {
-      showAlert('Plano indisponível', 'O `priceId` deste plano ainda não foi configurado.');
       return;
     }
     if (Platform.OS === 'web') {
@@ -267,25 +233,11 @@ export default function SubscriptionScreen() {
       showAlert('Stripe', 'O pagamento via Stripe não está disponível na web. Use o app mobile.');
       return;
     }
-    if (!hasStripeEndpoint) {
-      showAlert(
-        'Stripe não configurado',
-        'Defina EXPO_PUBLIC_STRIPE_FUNCTIONS_URL (ou EXPO_PUBLIC_API_URL com /api/payments) no arquivo .env para ativar as assinaturas.'
-      );
-      return;
-    }
-
     setSelectedPlan(plan.id);
     setLoading(true);
 
     try {
-      const result = await createSubscription(
-        user.uid,
-        checkoutEmail,
-        checkoutName,
-        resolvedPriceId,
-        plan.id
-      );
+      const result = await createSubscription(plan.id);
 
       if (result.error) {
         throw new Error(result.error);
@@ -321,8 +273,8 @@ export default function SubscriptionScreen() {
       await loadSubscriptionStatus();
       await refreshUser?.();
       showAlert(
-        'Pagamento confirmado',
-        'Sua assinatura foi processada. Se o status ainda não mudar, atualize a tela em alguns segundos.'
+        'Pagamento enviado',
+        'A assinatura será ativada quando o Stripe confirmar o pagamento.'
       );
     } catch (error: any) {
       showAlert('Erro', error.message || 'Erro ao processar assinatura');
