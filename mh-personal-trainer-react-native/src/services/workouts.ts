@@ -7,6 +7,7 @@ import {
   updateDoc,
   deleteDoc,
   onSnapshot,
+  runTransaction,
   query,
   where,
   orderBy,
@@ -15,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { parseDateString } from '../utils/date';
+import { changePrescribedWorkoutLoad } from '../utils/workoutMetrics';
 import {
   AerobicWorkout,
   AerobicWorkoutItem,
@@ -523,6 +525,43 @@ export async function updateUserWorkout(
     return { data: undefined, error: null };
   } catch (error: any) {
     return { data: null, error: error.message };
+  }
+}
+
+export async function updateUserWorkoutSetLoad(
+  userId: string,
+  workoutId: string,
+  exercise: Pick<WorkoutExercise, 'exerciseId' | 'nome'>,
+  setIndex: number,
+  weight: number,
+): Promise<QueryResult<void>> {
+  try {
+    const ref = doc(db, 'users', userId, 'createTreinos', workoutId);
+    await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists()) throw new Error('Treino não encontrado');
+      const current = mapAssignedWorkout(workoutId, snapshot.data());
+      const exercises = current.exerciseConfigs;
+      const index = current.treino.findIndex((name, i) =>
+        name === exercise.nome && (exercises?.[i]?.exerciseId || workoutId + '-' + i) === exercise.exerciseId
+      );
+      if (index < 0) throw new Error('O exercício foi alterado. Reabra o treino para ajustar a carga.');
+      if (!exercises) {
+        const carga = current.treino.map((_, i) => (i === index ? weight : current.carga?.[i] ?? ''));
+        transaction.update(ref, workoutUpdates({ carga }));
+        return;
+      }
+      const updated = changePrescribedWorkoutLoad(exercises[index], setIndex, weight);
+      if (!updated) throw new Error('A série foi alterada. Reabra o treino para ajustar a carga.');
+      transaction.update(ref, workoutUpdates({
+        treino: current.treino,
+        carga: current.treino.map((_, i) => (i === index ? updated.carga ?? '' : current.carga?.[i] ?? '')),
+        exerciseConfigs: exercises.map((entry, i) => i === index ? updated : entry),
+      }));
+    });
+    return { data: undefined, error: null };
+  } catch (error) {
+    return { data: null, error: error instanceof Error ? error.message : 'Não foi possível salvar a carga.' };
   }
 }
 

@@ -4,7 +4,10 @@ import { showAlert } from '@utils/alert';
 import {
   coerceMetricValue,
   formatMetricText,
+  normalizeWeight,
+  resolveWorkoutSetLoad,
   toNumericMetric,
+  workoutLoadOverrideKey,
 } from '@utils/workoutMetrics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -16,7 +19,7 @@ import { ExerciseMedia } from '../src/components/workout/ExerciseMedia';
 import { WorkoutTimer } from '../src/components/workout/WorkoutTimer';
 import { spacing, borderRadius } from '../src/theme';
 import { WorkoutExercise, SetProgress, ExerciseProgress } from '../src/types/workout';
-import { fetchAvailableExercises, fetchUserWorkoutById, updateUserWorkout } from '../src/services/workouts';
+import { fetchAvailableExercises, fetchUserWorkoutById, updateUserWorkout, updateUserWorkoutSetLoad } from '../src/services/workouts';
 import { useAuthStore } from '../src/store/authStore';
 import { submitWorkoutFeedback } from '../src/services/feedback';
 import * as Location from 'expo-location';
@@ -61,11 +64,6 @@ const PARTY_STALE_SECONDS = 90;
 const PARTY_SYNC_INTERVAL_MS = 12000;
 const PARTY_FLOATING_WIDTH = 78;
 const PARTY_FLOATING_HEIGHT = 94;
-
-const normalizeWeight = (value: number) => {
-  const sanitized = Math.max(0, Number.isFinite(value) ? value : 0);
-  return Math.round(sanitized * 10) / 10;
-};
 
 const formatWeightKg = (value: number) => {
   const normalized = normalizeWeight(value);
@@ -131,7 +129,7 @@ export default function StartWorkoutScreen() {
   const isPausedRef = useRef(false);
   const locationWatcherRef = useRef<Location.LocationSubscription | null>(null);
   const presenceSyncRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const persistedWorkoutLoadRef = useRef<Record<string, number>>({});
+  const pendingLoadWrite = useRef(Promise.resolve());
   const elapsedSecondsRef = useRef(0);
   const totalCargaKgRef = useRef(0);
   const completedSetCountRef = useRef(0);
@@ -312,12 +310,7 @@ export default function StartWorkoutScreen() {
           extraFields: storedConfig?.extraFields || [],
         };
       });
-      const initialOverrides = exercises.reduce<Record<string, number>>((acc, exercise) => {
-        acc[exercise.exerciseId] = normalizeWeight(toNumericMetric(exercise.carga, 0));
-        return acc;
-      }, {});
-      persistedWorkoutLoadRef.current = initialOverrides;
-      setExerciseWeightOverrides(initialOverrides);
+      setExerciseWeightOverrides({});
       setWorkout({ id: loadedWorkout.id, name: loadedWorkout.nomeDoTreino, exercises });
       if (role === 'aluno') {
         void markWorkoutNotificationsAsSeen(targetUserId, loadedWorkout.id);
@@ -397,16 +390,6 @@ export default function StartWorkoutScreen() {
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const resolveExerciseWeight = useCallback(
-    (exercise?: WorkoutExercise) => {
-      if (!exercise) return 0;
-      const override = exerciseWeightOverrides[exercise.exerciseId];
-      if (override !== undefined) return normalizeWeight(override);
-      return normalizeWeight(toNumericMetric(exercise.carga, 0));
-    },
-    [exerciseWeightOverrides]
-  );
-
   const getExerciseMediaUri = (exercise?: WorkoutExercise | null) =>
     exercise?.videoUrl || exercise?.gifUrl || '';
 
@@ -420,49 +403,6 @@ export default function StartWorkoutScreen() {
     const normalizedSuffix = suffix.toLowerCase().replace(/\s/g, '');
     return normalizedLabel.endsWith(normalizedSuffix) ? label : `${label}${suffix}`;
   };
-
-  const buildCargaPayloadFromOverrides = useCallback(
-    (overrides: Record<string, number>) => {
-      if (!workout) return [];
-      return workout.exercises.map((exercise) =>
-        normalizeWeight(
-          overrides[exercise.exerciseId] !== undefined
-            ? overrides[exercise.exerciseId]
-            : toNumericMetric(exercise.carga, 0)
-        )
-      );
-    },
-    [workout]
-  );
-
-  const persistWorkoutCarga = useCallback(
-    async (nextOverrides: Record<string, number>) => {
-      if (!workout || !targetUserId) return;
-      const changedKeys = Object.keys(nextOverrides);
-      if (!changedKeys.length) return;
-
-      const hasAnyChange = changedKeys.some(
-        (key) => normalizeWeight(nextOverrides[key]) !== normalizeWeight(persistedWorkoutLoadRef.current[key] ?? 0)
-      );
-      if (!hasAnyChange) return;
-
-      const payload = buildCargaPayloadFromOverrides(nextOverrides);
-      const exerciseConfigs = workout.exercises.map((exercise) => ({
-        ...exercise,
-        carga: normalizeWeight(
-          nextOverrides[exercise.exerciseId] !== undefined
-            ? nextOverrides[exercise.exerciseId]
-            : toNumericMetric(exercise.carga, 0)
-        ),
-      }));
-      await updateUserWorkout(targetUserId, workout.id, {
-        carga: payload,
-        exerciseConfigs,
-      });
-      persistedWorkoutLoadRef.current = { ...nextOverrides };
-    },
-    [buildCargaPayloadFromOverrides, targetUserId, workout]
-  );
 
   const countCompletedExercises = useCallback(
     (progressMap: Map<string, ExerciseProgress>) =>
@@ -487,10 +427,7 @@ export default function StartWorkoutScreen() {
   const currentSeriesLabel = formatMetricText(currentExercise?.series);
   const currentDisplayedSeriesLabel =
     currentExtraSeriesCount > 0 ? String(currentSeriesCount) : currentSeriesLabel;
-  const currentWeightKg = currentSetDetail?.carga !== undefined &&
-    exerciseWeightOverrides[currentExercise?.exerciseId || ''] === undefined
-    ? normalizeWeight(toNumericMetric(currentSetDetail.carga, 0))
-    : resolveExerciseWeight(currentExercise);
+  const currentWeightKg = resolveWorkoutSetLoad(currentExercise, currentSetIndex, exerciseWeightOverrides);
   const currentCargaLabel = currentExercise ? formatWeightKg(currentWeightKg) : '';
   const currentExerciseMediaUri = getExerciseMediaUri(currentExercise);
   const currentExerciseMediaIsGifOnly = isGifOnlyExerciseMedia(currentExercise);
@@ -578,29 +515,18 @@ export default function StartWorkoutScreen() {
     (nextWeight: number) => {
       if (!currentExercise) return;
       const sanitized = normalizeWeight(nextWeight);
-      setExerciseProgress((prev) => {
-        const existing = prev.get(currentExercise.exerciseId);
-        if (!existing || existing.sets.length === 0) return prev;
-        const updated = new Map(prev);
-        updated.set(currentExercise.exerciseId, {
-          ...existing,
-          sets: existing.sets.map((setItem) => ({
-            ...setItem,
-            weight: sanitized,
-          })),
-        });
-        return updated;
-      });
-      setExerciseWeightOverrides((prev) => {
-        const next = {
-          ...prev,
-          [currentExercise.exerciseId]: sanitized,
-        };
-        void persistWorkoutCarga(next);
-        return next;
+      const key = workoutLoadOverrideKey(currentExercise, currentSetIndex);
+      setExerciseWeightOverrides((prev) => ({ ...prev, [key]: sanitized }));
+      const isExtraSet = currentExercise.seriesDetalhes?.length &&
+        currentSetIndex >= currentExercise.seriesDetalhes.length;
+      if (!workout || !targetUserId || isExtraSet) return;
+
+      pendingLoadWrite.current = pendingLoadWrite.current.then(async () => {
+        const result = await updateUserWorkoutSetLoad(targetUserId, workout.id, currentExercise, currentSetIndex, sanitized);
+        if (result.error) showAlert('Carga', 'A carga desta sessão foi ajustada, mas não foi possível salvar no treino.');
       });
     },
-    [currentExercise, persistWorkoutCarga]
+    [currentExercise, currentSetIndex, targetUserId, workout]
   );
 
   const handleDecreaseWeight = () => {
@@ -759,12 +685,7 @@ export default function StartWorkoutScreen() {
     const exerciseId = currentExercise.exerciseId;
     const setDetail = currentExercise.seriesDetalhes?.[currentSetIndex];
     const repsValue = toNumericMetric(setDetail?.repeticoes ?? currentExercise.repeticoes, 0);
-    const savedWeightOverride = exerciseWeightOverrides[exerciseId];
-    const weightValue = savedWeightOverride !== undefined
-      ? normalizeWeight(savedWeightOverride)
-      : setDetail?.carga !== undefined
-      ? normalizeWeight(toNumericMetric(setDetail.carga, 0))
-      : resolveExerciseWeight(currentExercise);
+    const weightValue = currentWeightKg;
     const totalSets = currentSeriesCount;
     const intervalValue = setDetail?.intervalo ?? currentExercise.intervalo;
     const intervalLabel = formatMetricText(intervalValue);
@@ -817,8 +738,7 @@ export default function StartWorkoutScreen() {
     currentSetIndex,
     currentSeriesCount,
     exerciseProgress,
-    exerciseWeightOverrides,
-    resolveExerciseWeight,
+    currentWeightKg,
     syncPartyPresenceNow,
     totalExercises,
   ]);
@@ -924,11 +844,6 @@ export default function StartWorkoutScreen() {
         lastSessionSkippedExercisesCount: snapshot.skippedExercisesCount,
         lastSessionSkippedExerciseIds: snapshot.skippedExerciseIds,
         ...(snapshot.sessionStatus === 'completed' ? { lastCompletedAt: sessionAt } : {}),
-        carga: buildCargaPayloadFromOverrides(exerciseWeightOverrides),
-        exerciseConfigs: workout.exercises.map((exercise) => ({
-          ...exercise,
-          carga: resolveExerciseWeight(exercise),
-        })),
       });
       await syncWorkoutNotificationStatus({
         userId: targetUserId,
@@ -939,10 +854,7 @@ export default function StartWorkoutScreen() {
       return snapshot;
     },
     [
-      buildCargaPayloadFromOverrides,
       buildSessionSnapshot,
-      exerciseWeightOverrides,
-      resolveExerciseWeight,
       role,
       targetUserId,
       workout,
@@ -1239,7 +1151,7 @@ export default function StartWorkoutScreen() {
                 <View>
                   <Text style={[styles.loadEditorTitle, { color: colors.primaryText }]}>Carga atual</Text>
                   <Text style={[styles.loadEditorHint, { color: colors.secondaryText }]}>
-                    Ajuste a carga para metrica do personal e IA.
+                    {currentExercise.seriesDetalhes?.length ? 'Ajuste a carga desta série.' : 'Ajuste a carga do exercício.'}
                   </Text>
                 </View>
                 <Text style={[styles.loadEditorValue, { color: colors.primary }]}>
