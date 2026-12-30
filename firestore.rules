@@ -41,6 +41,7 @@ service cloud.firestore {
     function hasStudentLink(data) {
       return hasString(data, 'personalAccountId') ||
         hasString(data, 'nameDoSeuPersonal') ||
+        hasString(data, 'personalAccount') ||
         hasNestedPersonalId(data) ||
         hasPersonalReference(data);
     }
@@ -49,30 +50,36 @@ service cloud.firestore {
       return hasField(data, field) && data[field] != null && data[field] != '';
     }
 
+    function hasProfileValue(data, field) {
+      return hasField(data, field) && data[field] != null && data[field] != false &&
+        (!(data[field] is string) || !data[field].matches('[[:space:]]*')) &&
+        (!(data[field] is list) || data[field].size() > 0);
+    }
+
     function hasStudentProfileData(data) {
-      return hasValue(data, 'objetivoNoApp') ||
-        hasValue(data, 'expericencia') ||
-        hasValue(data, 'experiencia') ||
-        hasValue(data, 'equipamento') ||
-        hasValue(data, 'tempoPorSessao') ||
-        hasValue(data, 'diasDeTreino') ||
-        hasValue(data, 'limitacao') ||
-        hasValue(data, 'peso') ||
-        hasValue(data, 'altura') ||
-        hasValue(data, 'nivelDeAtividade');
+      return hasProfileValue(data, 'objetivoNoApp') ||
+        hasProfileValue(data, 'expericencia') ||
+        hasProfileValue(data, 'experiencia') ||
+        hasProfileValue(data, 'equipamento') ||
+        hasProfileValue(data, 'tempoPorSessao') ||
+        hasProfileValue(data, 'diasDeTreino') ||
+        hasProfileValue(data, 'limitacao') ||
+        hasProfileValue(data, 'peso') ||
+        hasProfileValue(data, 'altura') ||
+        hasProfileValue(data, 'nivelDeAtividade');
     }
 
     function hasPersonalProfileData(data) {
-      return hasValue(data, 'codigoPersonalRef') ||
-        hasValue(data, 'codigoPersonalTexto') ||
-        hasValue(data, 'cref') ||
-        hasValue(data, 'bio') ||
-        hasValue(data, 'especializacao') ||
-        hasValue(data, 'servicos') ||
-        hasValue(data, 'horarioAtendimento') ||
-        hasValue(data, 'stripeAccountId') ||
-        hasValue(data, 'stripeAtivo') ||
-        hasValue(data, 'chavePixDoPersonal') ||
+      return hasProfileValue(data, 'codigoPersonalRef') ||
+        hasProfileValue(data, 'codigoPersonalTexto') ||
+        hasProfileValue(data, 'cref') ||
+        hasProfileValue(data, 'bio') ||
+        hasProfileValue(data, 'especializacao') ||
+        hasProfileValue(data, 'servicos') ||
+        hasProfileValue(data, 'horarioAtendimento') ||
+        hasProfileValue(data, 'stripeAccountId') ||
+        hasProfileValue(data, 'stripeAtivo') ||
+        hasProfileValue(data, 'chavePixDoPersonal') ||
         (hasField(data, 'alunos') && data.alunos is list && data.alunos.size() > 0);
     }
 
@@ -82,7 +89,7 @@ service cloud.firestore {
 
     function isExplicitPersonalData(data) {
       return !hasStudentLink(data) &&
-        !(hasField(data, 'accountType') && data.accountType == 'aluno') &&
+        !(hasString(data, 'accountType') && data.accountType.lower().matches('[[:space:]]*aluno[[:space:]]*')) &&
         ((hasField(data, 'professorAccount') && isTruthy(data.professorAccount)) ||
           (hasField(data, 'accountType') && data.accountType == 'personal')) &&
         (
